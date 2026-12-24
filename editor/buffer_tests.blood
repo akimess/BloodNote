@@ -65,3 +65,9 @@ test "Windows and old Mac line endings become plain newlines" {
     assert normalize("\r\n\r\n") == "\n\n"
     assert normalize("plain text") == "plain text"
 }
+
+test "copied text gets Windows line endings, and pasting takes them off again" {
+    assert crlf("a\n\nb") == "a\r\n\r\nb"
+    assert crlf("one line") == "one line"
+    assert normalize(crlf("* one\ncafé 日本 👋\n")) == "* one\ncafé 日本 👋\n"
+}

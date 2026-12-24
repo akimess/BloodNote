@@ -1,17 +1,15 @@
 # BloodNote on Windows: instructions for Claude
 
 BloodNote is developed on Linux. Your job is to build it on this Windows PC, test it, and report what
-happens. **It has never been built or run on Windows**, so a failure is a useful result, not a
-mistake on your side.
+happens. A failure is a useful result, not a mistake on your side.
 
 What is known so far:
 
-- The Blood code compiles for Windows from Linux, up to the steps that need Microsoft's tools.
-- All 21 tests pass on Linux.
-- Another user reports that Blood's interface library builds and draws correctly on Windows 11 with
-  Clang 21.1.8 and Windows SDK 10.0.26100.
-- `tools\windows.ps1` was written on Linux and has not run on Windows. If it breaks, fix it and say
-  what you changed.
+- It built, passed its tests and ran well on Windows 11 on 24 December 2026, with Clang 21.1.8 and
+  Windows SDK 10.0.26100. `reports/windows.md` has the details. Compare your results with it, then
+  replace it with your own.
+- Not tried yet: Windows 10, other graphics cards, a PC without the Visual C++ runtime, and
+  Chinese, Japanese or Korean input.
 
 ## Ground rules
 
@@ -57,7 +55,7 @@ fine. Use a normal PowerShell, not a Developer one. The first run downloads Bloo
 | Step | Command | Expect |
 |---|---|---|
 | Check | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 check` | `ok: check` |
-| Test | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 test` | `passed=21 failed=0` |
+| Test | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 test` | `failed=0`, and every test picked has passed |
 | Build | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 build` | `build\bloodnote.exe` exists |
 
 If a step fails, save the full output and still try the next one: the app may build even if the tests
@@ -93,11 +91,11 @@ Ask the user to try anything you can't drive yourself, and mark those results as
 | 1 | Start the app | A dark page headed "A first look", in iA Writer Quattro (a clean typeface with wide, even letters) |
 | 2 | Look closely at the text | Sharp, at this screen's scaling. Note the scaling percentage |
 | 3 | Press Ctrl+T twice | Changes to a warm light page, then back. The title bar follows |
-| 4 | Press Ctrl+End, type a few lines | Every letter appears, and the page follows the red cursor |
+| 4 | Press Ctrl+End, type until the page scrolls, then Ctrl+Home | Every letter appears, the page follows the red cursor, and Ctrl+Home returns to the very top |
 | 5 | On a new line, type `* one`, Enter, `two`, Enter, Enter, `after` | The second line starts with `* ` by itself, and the list ends before `after` |
 | 6 | Press Ctrl+Z until nothing changes, then Ctrl+Y | The original text comes back exactly, then the edits return |
 | 7 | Click, double-click a word, drag over several lines | The cursor lands where clicked, the word is selected, the lines are selected |
-| 8 | Copy, cut and paste, also to and from Notepad | Text is unchanged, including `café 日本 👋` and line breaks |
+| 8 | Copy, cut and paste, also to and from Notepad | Text is unchanged, including `café 日本 👋`. Copied line breaks are CRLF on the clipboard |
 | 9 | Look at `日本 👋` in BloodNote | Real characters. They show as empty boxes on Linux |
 | 10 | Scroll with the wheel, both ways | Moves every notch |
 | 11 | Resize the window, narrow and wide | Text wraps again, and the column stays centred |

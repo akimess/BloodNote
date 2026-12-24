@@ -95,7 +95,7 @@ test "the page follows the caret and never scrolls past its ends" {
         let _ = e.input(mouse(.Wheel { dx: 0.0, dy: 99999.0, precise: true }, 0.0, 0.0))
         assert e.scroll == ABOVE + 101.0 * 30.0 + BELOW - 600.0
         let _ = e.input(key(.Home, CTRL))
-        assert e.scroll <= ABOVE
+        assert e.scroll == 0.0
         let _ = e.input(mouse(.Wheel { dx: 0.0, dy: -99999.0, precise: true }, 0.0, 0.0))
         assert e.scroll == 0.0
     }

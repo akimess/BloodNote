@@ -69,7 +69,9 @@ fn Editor.reveal(mut e: Editor) {
     let s = e.lay.locate(e.buf.sel.caret)
     let h = look(e.lay.paras[s.para].kind).height
     let y = ABOVE + s.y
-    if y - MARGIN < e.scroll { e.scroll_to(y - MARGIN) }
+    // The first line brings back all the space above it, so the page returns to its very top.
+    let above: f32 = if s.y <= 0.0 { 0.0 } else { y - MARGIN }
+    if above < e.scroll { e.scroll_to(above) }
     else if y + h + MARGIN > e.scroll + e.view_h { e.scroll_to(y + h + MARGIN - e.view_h) }
 }
 

@@ -146,3 +146,6 @@ pub fn normalize(text: str) -> str {
     out.push(text[from..n])
     out
 }
+
+/// `text` with Windows line endings, for the clipboard there. `normalize` undoes it.
+pub fn crlf(text: str) -> str { std.text.replace(text, "\n", "\r\n") }

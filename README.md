@@ -51,6 +51,7 @@ On Arch or Omarchy, install [Blood 0.0.22](https://github.com/anomalyco/blood/re
 
 ```sh
 tools/setup-linux.sh                                       # clang, lld and wgpu-native; asks for your password
+blood pkg fetch
 BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote
 ./build/bloodnote
 ```

@@ -33,6 +33,8 @@ list and quick search.
 | Test | `tools\windows.ps1 test` | `BLOOD_CC="$PWD/tools/cc" blood test` |
 | Build | `tools\windows.ps1 build` | `BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote` |
 
+On Linux, run `blood pkg fetch` once in a fresh clone. The Windows script does it for you.
+
 `blood lint` also reports on Blood's own packages. Only lines about `bloodnote` or files in this
 repository matter.
 

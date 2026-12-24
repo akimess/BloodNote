@@ -22,7 +22,11 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
     match msg {
         .Start => cmds.focus(editor_id())
         .Editor(ev) => match s.ed.input(ev) {
-            .Copy(text) => { let _ = ui.engine.host_clipboard_write(s.host, text) }
+            .Copy(text) => {
+                // Some Windows programs show text without CRLF as one long line.
+                let out: str = if std.os.target() is .Windows { bloodnote.editor.crlf(text) } else { text.clone() }
+                let _ = ui.engine.host_clipboard_write(s.host, out)
+            }
             .Paste => if ui.engine.host_clipboard_read(s.host) is .Some(text) { s.ed.type_text(text) }
             .Nothing => ()
         }

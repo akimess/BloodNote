@@ -106,3 +106,24 @@ test "typing in a read-only note warns, and undoing it lets the writer move on" 
         }?
     }
 }
+
+test "the offer to discard changes is on screen for as long as it stands" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        std.sys.write_text(NOTES, "a file where the folder should be")?
+        let s = blank()
+        s.ed.type_text("precious")
+        let _ = s.may_quit()
+        assert s.notice.ends_with("Close again to discard changes")
+        // Neither another try at saving nor a look at another window takes it away.
+        for _ in 0..PATIENCE { s.tick() }
+        assert s.notice.ends_with("Close again to discard changes")
+        s.focus(true)
+        s.focus(false)
+        assert s.notice.ends_with("Close again to discard changes")
+        // More typing takes the offer back, on screen and in fact.
+        s.ed.type_text("!")
+        for _ in 0..PATIENCE { s.tick() }
+        assert s.alarm && !s.notice.contains("Close again") && !s.may_quit()
+        assert s.may_quit()
+    }
+}

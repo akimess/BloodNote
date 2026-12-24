@@ -1,0 +1,123 @@
+namespace bloodnote
+
+priv fn write_note(name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(NOTES)?
+    let path = std.path.join(NOTES, "${name}.md")
+    std.sys.write_text(path, text)?
+    std.sys.Fs.set_times(path, .Now, .Now)?
+}
+
+/// Types `text` as the whole query, and names the matches in order.
+priv fn ask(mut s: State, text: str) -> str {
+    s.find.field.set(text)
+    s.seek()
+    let out: str = ""
+    for h in s.find.hits {
+        if out != "" { out.push(", ") }
+        out.push(h.title)
+    }
+    out
+}
+
+test "search finds notes by any words, in any order, in names and text" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        write_note("Trip", "# Trip\nFlights to Berlin on the 4th")?
+        write_note("Berlin", "# Berlin\nmuseums")?
+        write_note("Old Berlin", "# Old Berlin\nphotos")?
+        write_note("Покупки", "# Покупки\nХлеб и МОЛОКО")?
+        let s = blank()
+        s.start_search()
+        assert ask(mut s, "berlin") == "Berlin, Old Berlin, Trip"
+        assert ask(mut s, "BERLIN  flights ") == "Trip"
+        assert ask(mut s, "erl") == "Old Berlin, Berlin, Trip"
+        assert ask(mut s, "молоко") == "Покупки" && s.find.hits[0].found == "МОЛОКО"
+        assert ask(mut s, "berlin zebra") == ""
+        // Nothing typed yet: the notes changed last.
+        assert ask(mut s, " ") == "Покупки, Old Berlin, Berlin, Trip"
+    }
+}
+
+test "a match is shown as it is written, without Markdown markers" {
+    let d = Doc.new("Trip.md", "# Trip\n\n- Pack the Passport\n")
+    let h = d.hit(words_of("passport"))
+    assert h.before == "Pack the " && h.found == "Passport" && h.after == ""
+    assert h.at is .Some(at) && d.text[at..at + 8] == "Passport"
+    // A match in the name shows how the note goes on, and does not move the cursor.
+    let named = d.hit(words_of("trip"))
+    assert named.before == "" && named.found == "" && named.after == "Pack the Passport" && named.at is .None
+    // Of two words, the one the name does not explain is shown.
+    assert d.hit(words_of("trip pack")).found == "Pack"
+    assert Doc.new("Empty.md", "").hit([]).after == ""
+}
+
+test "a match far along a line keeps a few whole words before it" {
+    let d = Doc.new("a.md", "a\nthe quick brown fox jumps over the lazy dog and naps")
+    let h = d.hit(words_of("dog"))
+    assert h.before == "…jumps over the lazy " && h.found == "dog" && h.after == " and naps"
+}
+
+test "letters that change length in small letters do not shift the match" {
+    let d = Doc.new("a.md", "a\nİİİİ Kelvin ȺȺ needle end")
+    let h = d.hit(words_of("needle"))
+    assert h.found == "needle" && h.after == " end"
+    assert h.at is .Some(at) && d.text[at..at + 6] == "needle"
+}
+
+test "opening a match goes to the words, and the note before it is saved" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let long: str = "# Long\n"
+        for _ in 0..90u64 { long.push("line\n") }
+        long.push("the needle is here")
+        write_note("Long", long)?
+        let s = blank()
+        s.ed.type_text("Draft with a thimble")
+        s.start_search()
+        // The page is searched as it stands, and is not offered before anything is typed.
+        assert ask(mut s, "") == "Long" && read("Draft with a thimble.md") == "Draft with a thimble"
+        assert ask(mut s, "thimble") == "Draft with a thimble"
+        assert ask(mut s, "needle") == "Long"
+        s.open_hit(0)
+        assert !s.finding && s.title() == "Long" && s.ed.scroll > 0.0
+        let at = s.ed.buf.sel.caret
+        assert s.ed.buf.sel.is_empty() && s.ed.buf.text[at..at + 6] == "needle"
+        // A match that is not there does nothing.
+        s.start_search()
+        let _ = ask(mut s, "nothing like it")
+        s.open_hit(0)
+        assert s.finding && s.title() == "Long"
+    }
+}
+
+test "search never leaves a note that cannot be saved" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        write_note("Other", "Other\nneedle")?
+        let s = blank()
+        s.restock()
+        s.start_search()
+        let _ = ask(mut s, "needle")
+        std.sys.Fs.remove_tree(NOTES)?
+        std.sys.write_text(NOTES, "in the way")?
+        s.ed.type_text("precious")
+        s.open_hit(0)
+        assert s.ed.buf.text == "precious" && s.unsaved() && s.alarm
+        assert s.ed.buf.sel.caret == 8
+    }
+}
+
+test "the picked match stays in view, also in a low window" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        for i in 10..40u64 { write_note("n${i}", "n${i}")? }
+        let s = blank()
+        s.start_search()
+        assert s.find.hits.len() == 30 && s.hits_seen() == HITS_SEEN
+        for _ in 0..50u64 { s.pick_hit(true) }
+        assert s.find.pick == 29 && s.find.top == (30 - HITS_SEEN).to_f32() * HIT_H
+        for _ in 0..50u64 { s.pick_hit(false) }
+        assert s.find.pick == 0 && s.find.top == 0.0
+        s.win_h = 320.0
+        let seen = s.hits_seen()
+        assert seen >= 4 && s.finder_top() + FIELD_H + seen.to_f32() * HIT_H + 13.0 <= 320.0
+        s.scroll_hits(99999.0)
+        assert s.find.top == (30 - seen).to_f32() * HIT_H
+    }
+}

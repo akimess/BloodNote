@@ -1,0 +1,246 @@
+/// Quick search: finding a note by its name, or by any words in it.
+namespace bloodnote
+
+const FINDER: f32 = 560.0
+const FINDER_TOP: f32 = 84.0
+const FIELD_H: f32 = 52.0
+const HIT_H: f32 = 38.0
+/// Rows on show before the matches scroll, in a window tall enough for them.
+const HITS_SEEN: u64 = 9
+/// The most matches kept. More than this calls for another word, not more scrolling.
+const HITS: u64 = 100
+/// Letters kept in front of a match, so it has some context.
+const LEAD: u64 = 24
+/// The longest piece of a line worth showing.
+const SNIPPET: u64 = 160
+
+/// A note as search sees it, with small-letter copies to compare against.
+pub struct Doc {
+    /// The file's name.
+    name: str
+    text: str
+    title_low: str
+    text_low: str
+}
+
+pub struct Hit {
+    name: str
+    title: str
+    /// The line that matches, or else the note's first line after its title.
+    before: str
+    found: str
+    after: str
+    /// Where the match is in the text, when it is not just in the title.
+    at: Option<u64>
+}
+
+pub struct Search {
+    field: ui.TextField = ui.TextField {}
+    docs: Vec<Doc> = []
+    hits: Vec<Hit> = []
+    pick: u64 = 0
+    /// How far the matches are scrolled, in points.
+    top: f32 = 0.0
+}
+
+pub fn Doc.new(name: str, text: str) -> Doc {
+    let title: str = if name.len() > 3 { name[0..name.len() - 3].clone() } else { name.clone() }
+    Doc { name: name.clone(), text: text.clone(), title_low: std.text.lower(title), text_low: std.text.lower(text) }
+}
+
+/// How well a note matches, or nothing if one of the words is missing. Names count for more than
+/// text, and the start of a word for more than its middle.
+pub fn Doc.score(d: Doc, words: Vec<str>) -> Option<u64> {
+    let sum: u64 = 0
+    for w in words {
+        sum += if d.title_low.starts_with(w) { 1000 }
+            else if starts_a_word(d.title_low, w) { 800 }
+            else if std.text.contains(d.title_low, w) { 600 }
+            else if std.text.contains(d.text_low, w) { 1 }
+            else { return .None }
+    }
+    .Some(sum)
+}
+
+fn starts_a_word(s: str, w: str) -> bool {
+    let from: u64 = 0
+    while try { std.text.find_from(s, w, from)? } is .Ok(at) {
+        if at == 0 || is_gap(s.byte(at - 1)) { return true }
+        from = at + w.len()
+    }
+    false
+}
+
+fn is_gap(c: u8) -> bool { c < 0x80 && !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') }
+
+/// The words of a query, in small letters.
+pub fn words_of(query: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let low = std.text.lower(query)
+    let from: u64 = 0
+    for i in 0..low.len() + 1 {
+        if i == low.len() || low.byte(i) == ' ' {
+            if i > from { out.push(low[from..i].clone()) }
+            from = i + 1
+        }
+    }
+    out
+}
+
+/// The place in `text` that byte `off` of its small-letter copy came from. A few letters change
+/// length in small letters, so the two can drift apart.
+fn origin(text: str, low: str, off: u64) -> u64 {
+    if text.len() == low.len() { return bloodnote.editor.snap(text, off) }
+    let at: u64 = 0
+    let seen: u64 = 0
+    while at < text.len() {
+        let end = at + 1
+        while end < text.len() && text.byte(end) & 0xc0 == 0x80 { end += 1 }
+        seen += std.text.lower(text[at..end]).len()
+        if seen > off { return at }
+        at = end
+    }
+    text.len()
+}
+
+fn line_end(text: str, from: u64) -> u64 {
+    let i = from
+    while i < text.len() && text.byte(i) != '\n' { i += 1 }
+    i
+}
+
+/// Where the text after the title line starts.
+fn body_of(text: str) -> u64 {
+    let from: u64 = 0
+    while from < text.len() {
+        let end = line_end(text, from)
+        if std.text.trim(text[from..end]) != "" { return if end < text.len() { end + 1 } else { end } }
+        from = end + 1
+    }
+    text.len()
+}
+
+/// What to show for a note that matches.
+pub fn Doc.hit(d: Doc, words: Vec<str>) -> Hit {
+    let title: str = if d.name.len() > 3 { d.name[0..d.name.len() - 3].clone() } else { d.name.clone() }
+    let h = Hit { name: d.name.clone(), title, before: "", found: "", after: "", at: .None }
+    let body = body_of(d.text)
+    let body_low = body_of(d.text_low)
+    // A word the name does not explain says the most about why this note is here.
+    for in_title in [false, true] {
+        for w in words {
+            if std.text.contains(d.title_low, w) != in_title { continue }
+            let .Ok(low) = try { std.text.find_from(d.text_low, w, body_low)? } else { continue }
+            let lo = origin(d.text, d.text_low, low)
+            let hi = origin(d.text, d.text_low, low + w.len())
+            h.at = .Some(lo)
+            h.quote(d.text, lo, if hi > lo { hi } else { lo })
+            return h
+        }
+    }
+    // The match is in the title line, so show how the note goes on.
+    while body < d.text.len() && std.text.trim(d.text[body..line_end(d.text, body)]) == "" { body = line_end(d.text, body) + 1 }
+    if body < d.text.len() {
+        let (_, mark) = bloodnote.editor.classify(d.text[body..line_end(d.text, body)])
+        h.quote(d.text, body + mark, body + mark)
+    }
+    h
+}
+
+/// Fills in the line around `lo..hi`, without its Markdown marker.
+fn Hit.quote(mut h: Hit, text: str, lo: u64, hi: u64) {
+    let start = lo
+    while start > 0 && text.byte(start - 1) != '\n' { start -= 1 }
+    let end = line_end(text, hi)
+    let (_, mark) = bloodnote.editor.classify(text[start..end])
+    if start + mark <= lo { start += mark }
+    let cut = lo - start > LEAD
+    if cut {
+        start = bloodnote.editor.snap(text, lo - LEAD)
+        // Begin at a whole word where there is one.
+        for i in start..lo { if text.byte(i) == ' ' { start = i + 1; break } }
+    }
+    if end - hi > SNIPPET { end = bloodnote.editor.snap(text, hi + SNIPPET) }
+    if lo == hi && start < lo { start = lo }
+    h.before = if cut { "…" } else { "" }
+    h.before.push(text[start..lo])
+    h.found = text[lo..hi].clone()
+    h.after = std.text.trim_end(text[hi..end]).clone()
+}
+
+/// Looks through the notes again for what the field says now.
+pub fn State.seek(mut s: State) {
+    let words = words_of(s.find.field.value)
+    let ranked: Vec<(u64, u64)> = []
+    for i in 0..s.find.docs.len() {
+        // Without a query this is a way back to recent notes, and the open one is no news.
+        if words.len() == 0 && s.find.docs[i].name == s.note.name { continue }
+        if s.find.docs[i].score(words) is .Some(n) { ranked.push((n, i)) }
+    }
+    // Equal matches stay in order, last changed first.
+    ranked.sort_by({ a, b => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } })
+    let hits: Vec<Hit> = []
+    for (_, i) in ranked { if hits.len() < HITS { hits.push(s.find.docs[i].hit(words)) } }
+    s.find.hits = move hits
+    s.find.pick = 0
+    s.find.top = 0.0
+}
+
+pub fn State.start_search(mut s: State) needs { std.sys.Fs } {
+    // The page is written first, so it can be found by what it says now. If that fails it stays
+    // on the page with its warning, and is searched as it is there.
+    let _ = s.keep(true)
+    s.restock()
+    let docs: Vec<Doc> = []
+    for name in s.names {
+        if name == s.note.name { docs.push(Doc.new(name, s.ed.buf.text)) }
+        else if bloodnote.library.open(s.note.dir, name) is .Some(n) { docs.push(Doc.new(name, n.saved)) }
+        // Even a file that cannot be read has a name to go by.
+        else { docs.push(Doc.new(name, "")) }
+    }
+    s.find = Search { docs }
+    s.finding = true
+    s.seek()
+}
+
+pub fn State.end_search(mut s: State) {
+    s.finding = false
+    s.find = Search {}
+}
+
+/// Rows of matches that fit in the window.
+pub fn State.hits_seen(s: State) -> u64 {
+    let room = s.win_h - s.finder_top() - FIELD_H - 24.0
+    let fit = if room > HIT_H { (room / HIT_H).to_u64() } else { 1 }
+    if fit < HITS_SEEN { fit } else { HITS_SEEN }
+}
+
+pub fn State.finder_top(s: State) -> f32 { if s.win_h < 480.0 { 24.0 } else { FINDER_TOP } }
+
+pub fn State.scroll_hits(mut s: State, by: f32) {
+    let n = s.find.hits.len()
+    let seen = s.hits_seen()
+    let max: f32 = if n > seen { (n - seen).to_f32() * HIT_H } else { 0.0 }
+    s.find.top += by
+    if s.find.top > max { s.find.top = max }
+    if s.find.top < 0.0 { s.find.top = 0.0 }
+}
+
+pub fn State.pick_hit(mut s: State, down: bool) {
+    if down && s.find.pick + 1 < s.find.hits.len() { s.find.pick += 1 }
+    if !down && s.find.pick > 0 { s.find.pick -= 1 }
+    let y = s.find.pick.to_f32() * HIT_H
+    let last = (s.hits_seen() - 1).to_f32() * HIT_H
+    if y < s.find.top { s.scroll_hits(y - s.find.top) }
+    else if y > s.find.top + last { s.scroll_hits(y - last - s.find.top) }
+}
+
+/// Opens a match, at the words that were looked for.
+pub fn State.open_hit(mut s: State, i: u64) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if i >= s.find.hits.len() { return }
+    let name = s.find.hits[i].name.clone()
+    let at = s.find.hits[i].at
+    s.end_search()
+    s.open_note(name)
+    if at is .Some(off) && s.note.name == name { s.ed.go_to(off) }
+}

@@ -74,6 +74,13 @@ fn Editor.scroll_to(mut e: Editor, y: f32) {
     if e.scroll < 0.0 { e.scroll = 0.0 }
 }
 
+/// Puts the cursor at `off` and brings it into view.
+pub fn Editor.go_to(mut e: Editor, off: u64) {
+    e.buf.move_to(off, false)
+    e.goal = .None
+    e.reveal()
+}
+
 fn Editor.reveal(mut e: Editor) {
     let s = e.lay.locate(e.buf.sel.caret)
     let h = look(e.lay.paras[s.para].kind).height

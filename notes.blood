@@ -68,9 +68,20 @@ pub fn State.scroll_list(mut s: State, by: f32) {
     if s.list_scroll < 0.0 { s.list_scroll = 0.0 }
 }
 
+/// Whether the open note's title is on screen when the list is.
+fn State.sees_place(s: State) -> bool {
+    let y = LIST_ABOVE + (s.place() ?? 0).to_f32() * ROW_H - s.list_scroll
+    y + ROW_H > 0.0 && y < s.win_h
+}
+
 /// Scrolls the list just enough to show the open note.
 fn State.show_place(mut s: State) {
     let row = s.place() ?? 0
+    // The first title brings back the space above it.
+    if row == 0 {
+        s.list_scroll = 0.0
+        return
+    }
     let y = LIST_ABOVE + row.to_f32() * ROW_H
     if y - ROW_H < s.list_scroll { s.scroll_list(y - ROW_H - s.list_scroll) }
     else if y + ROW_H * 2.0 > s.list_scroll + s.win_h { s.scroll_list(y + ROW_H * 2.0 - s.win_h - s.list_scroll) }

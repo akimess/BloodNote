@@ -2,20 +2,24 @@
 namespace bloodnote
 
 const FIELD: str = "editor"
+const QUERY: str = "query"
+/// Height of a message of one line, and of each line in it.
 const NOTICE_H: f32 = 48.0
+const NOTICE_LINE: f32 = 22.0
 const LIST_LEFT: f32 = 30.0
 
 /// The editor's node, for giving it the keyboard.
 pub fn editor_id() -> ui.Id { ui.key("root").child("page").child(FIELD) }
 
+/// The search field's node.
+pub fn search_id() -> ui.Id { ui.key("root").child("search").child("place").child("panel").child("top").child("in").child(QUERY) }
+
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
     v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
+        app_keys(mut v)
         let ctrl = ui.Mods { cmd: true }
         let alt = ui.Mods { opt: true }
-        v.key(.Char { ch: 't' }, ctrl, .FlipTheme)
-        v.key(.Char { ch: 'n' }, ctrl, .New)
-        v.key(.Char { ch: 'q' }, ctrl, .Quit)
         v.key(.Char { ch: '\\' }, ctrl, .ToggleList)
         v.key(.Escape, ui.Mods {}, .HideList)
         v.key(.Up, alt, .Step { down: false })
@@ -23,11 +27,91 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.row("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: s.page_left(), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.stack(FIELD, ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 draw_page(s.ed, t, mut v)
-                if s.notice != "" { draw_notice(s, t, mut v) }
             }
             v.on_input { move e => if s.ed.takes(e) { .Send(.Editor(move e)) } else { .Pass } }
         }
         if s.listing { draw_list(s, t, mut v) }
+        if s.notice != "" { draw_notice(s, t, mut v) }
+        if s.finding { draw_search(s, t, mut v) }
+    }
+}
+
+/// Keys that work everywhere, also while search covers the rest.
+fn app_keys(mut v: ui.View<Msg>) {
+    let ctrl = ui.Mods { cmd: true }
+    v.key(.Char { ch: 't' }, ctrl, .FlipTheme)
+    v.key(.Char { ch: 'n' }, ctrl, .New)
+    v.key(.Char { ch: 'p' }, ctrl, .Find)
+    v.key(.Char { ch: 'q' }, ctrl, .Quit)
+}
+
+/// Quick search: a field, and the notes that match it.
+fn draw_search(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let w = if s.win_w < FINDER + 32.0 { s.win_w - 32.0 } else { FINDER }
+    let left = std.f32.round((s.win_w - w) * 0.5)
+    let n = s.find.hits.len()
+    let first = (s.find.top / HIT_H + 0.5).to_u64()
+    let end = first + s.hits_seen()
+    if end > n { end = n }
+    let rows = if n == 0 { 1 } else { end - first }
+    let h = FIELD_H + rows.to_f32() * HIT_H + 13.0
+    v.stack("search", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        app_keys(mut v)
+        v.key(.Escape, ui.Mods {}, .EndFind)
+        v.key(.Up, ui.Mods {}, .PickHit { down: false })
+        v.key(.Down, ui.Mods {}, .PickHit { down: true })
+        v.key(.Enter, ui.Mods {}, .OpenPick)
+        v.rect("veil", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg.with_alpha(0.6)) }) })
+        v.on_click(.EndFind)
+        v.row("place", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left, top: s.finder_top(), right: 0.0, bottom: 0.0 } }) { mut v =>
+            let look = ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 10.0, clip_children: true }
+            v.col("panel", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(look) }) { mut v =>
+                draw_field(s, t, w, mut v)
+                block("rule", 0.0, 0.0, w, 1.0, ui.Style { bg: .Some(t.edge) }, mut v)
+                v.rect("gap", ui.Box { w: .Fill, h: .Fixed(5.0) })
+                if n == 0 {
+                    let say = if s.find.docs.len() == 0 { "No notes yet" } else if words_of(s.find.field.value).len() == 0 { "No other notes yet" } else { "Nothing found" }
+                    words("none", say, 20.0, HIT_H, ui.Font.sized(15.0, bloodnote.editor.FACE_TEXT), t.dim, mut v)
+                }
+                for i in first..end { draw_hit(s.find.hits[i], i, i == s.find.pick, w, t, mut v) }
+            }
+            v.on_input { move e =>
+                if e.kind is .Wheel { dy, precise, .. } { .Send(.ScrollHits(if precise { dy } else { dy * 3.0 })) } else { .Pass }
+            }
+        }
+    }
+}
+
+fn draw_field(s: State, t: bloodnote.theme.Theme, w: f32, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(17.0, bloodnote.editor.FACE_TEXT)
+    v.stack("top", ui.Box { w: .Fixed(w), h: .Fixed(FIELD_H) }) { mut v =>
+        v.row("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 12.0, top: 10.0, right: 12.0, bottom: 10.0 } }) { mut v =>
+            let look = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.find.field.value == "" { t.dim } else { t.text }), caret_ink: .Some(t.accent), font }
+            v.text_field(QUERY, "Find a note", s.find.field, ui.FieldSpec { h: .Fixed(FIELD_H - 20.0), style: v.style(look) }) { move c => .Seek(move c) }
+        }
+    }
+}
+
+fn draw_hit(h: Hit, row: u64, picked: bool, w: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    v.stack_ix(row, ui.Box { w: .Fixed(w), h: .Fixed(HIT_H) }) { mut v =>
+        v.on_click(.OpenHit(row))
+        if picked { block("here", 6.0, 11.0, 2.0, 16.0, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v) }
+        let font = ui.Font.sized(15.0, bloodnote.editor.FACE_TEXT)
+        let small = ui.Font.sized(13.0, bloodnote.editor.FACE_TEXT)
+        let title = fit(h.title, w * 0.45, font, mut v)
+        let ink = if picked { t.text } else { t.dim }
+        line_of("title", title, 20.0, w * 0.45 + 24.0, HIT_H, ui.Style { font, color: .Some(ink), hover_color: .Some(t.text), inherit_hover: true }, mut v)
+        let x = 20.0 + v.measure_text(title, font) + 16.0
+        let room = w - 20.0 - x
+        let before = fit(h.before, room, small, mut v)
+        words("before", before, x, HIT_H, small, t.dim, mut v)
+        if before != h.before { return }
+        let mid = v.measure_text(h.before, small)
+        let found = fit(h.found, room - mid, small, mut v)
+        words("found", found, x + mid, HIT_H, small, t.text, mut v)
+        if found != h.found { return }
+        let past = v.measure_text("${h.before}${h.found}", small)
+        words("after", fit(h.after, room - past, small, mut v), x + past, HIT_H, small, t.dim, mut v)
     }
 }
 
@@ -78,13 +162,52 @@ fn fit(text: str, room: f32, font: ui.Font, mut v: ui.View<Msg>) -> str {
     out
 }
 
-/// One quiet line along the bottom, for when something went wrong with a file.
+/// A quiet message along the bottom, for when something went wrong with a file. It wraps, because a
+/// warning that runs out of the window is no warning.
 fn draw_notice(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
-    let above = s.ed.view_h - NOTICE_H
-    block("notice-bg", 0.0, above, s.ed.view_w, NOTICE_H, ui.Style { bg: .Some(t.bg) }, mut v)
-    v.row("notice", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } }) { mut v =>
-        words("notice-text", s.notice, s.ed.left(), NOTICE_H, ui.Font.sized(14.0, bloodnote.editor.FACE_TEXT), if s.alarm { t.accent } else { t.dim }, mut v)
+    let font = ui.Font.sized(14.0, bloodnote.editor.FACE_TEXT)
+    // Where the list covers the page, the message goes over both.
+    let edge = s.page_left()
+    let x = if s.listing && s.covers() { 24.0 } else { edge + s.ed.left() }
+    let room = s.win_w - x - 24.0
+    if room > s.ed.lay.width { room = s.ed.lay.width }
+    let lines = wrap(s.notice, room, { part => v.measure_text(part, font) })
+    let h = NOTICE_H + (lines.len().to_f32() - 1.0) * NOTICE_LINE
+    let top = s.win_h - h
+    block("notice-bg", edge, top, s.win_w - edge, h, ui.Style { bg: .Some(t.bg) }, mut v)
+    let pad = ui.Insets { left: 0.0, top: top + (NOTICE_H - NOTICE_LINE) * 0.5, right: 0.0, bottom: 0.0 }
+    v.col("notice", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
+        for i in 0..lines.len() {
+            v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(NOTICE_LINE) }) { mut v =>
+                words("line", lines[i], x, NOTICE_LINE, font, if s.alarm { t.accent } else { t.dim }, mut v)
+            }
+        }
     }
+}
+
+/// Breaks `text` into lines no wider than `room`, between words where it can.
+fn wrap(text: str, room: f32, width: |str| -> f32) -> Vec<str> {
+    let out: Vec<str> = []
+    let line: str = ""
+    for word in text.split(" ") {
+        let next: str = if line == "" { word.clone() } else { "${line} ${word}" }
+        if width(next) <= room {
+            line = next
+            continue
+        }
+        if line != "" { out.push(line.clone()) }
+        let rest: str = word.clone()
+        while rest != "" && width(rest) > room {
+            let least = std.text.next_grapheme(rest, 0)
+            let n = rest.len()
+            while n > least && width(rest[0..n].clone()) > room { n = std.text.prev_grapheme(rest, n) }
+            out.push(rest[0..n].clone())
+            rest = rest[n..rest.len()].clone()
+        }
+        line = rest
+    }
+    if line != "" { out.push(line) }
+    out
 }
 
 /// The lines on screen, placed from the first visible one.

@@ -159,3 +159,31 @@ test "saving moves a note to the top on this computer's own disk" {
         }?
     }
 }
+
+test "the list follows a note that moves to the top, unless the reader scrolled away" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, bloodnote.editor.Metrics.Fixed } {
+        std.r#test.with_temp_dir("bloodnote") { root =>
+            let s = blank()
+            s.note.dir = root.clone()
+            for i in 10..60u64 {
+                let path = std.path.join(root, "n${i}.md")
+                std.sys.write_text(path, "n${i}\n")?
+                std.sys.Fs.set_times(path, .Omit, .At(std.time.Timestamp { ns: i.to_i64() * 1000000000 }))?
+            }
+            s.show_list(true)
+            s.open_note("n12.md")
+            assert s.list_scroll > 0.0 && s.place() is .Some(47)
+            s.ed.buf.move_to(s.ed.buf.len(), false)
+            s.ed.type_text("more")
+            assert s.keep(false)
+            assert s.place() is .Some(0) && s.list_scroll == 0.0
+            s.open_note("n13.md")
+            s.scroll_list(-99999.0)
+            s.scroll_list(200.0)
+            s.ed.buf.move_to(s.ed.buf.len(), false)
+            s.ed.type_text("more")
+            assert s.keep(false)
+            assert s.place() is .Some(0) && s.list_scroll == 200.0
+        }?
+    }
+}

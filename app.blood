@@ -7,7 +7,6 @@ const TICK_MS: i64 = 800
 const PATIENCE: u64 = 6
 const NOTICE_MS: i64 = 9000
 
-@derive(Eq)
 pub enum Msg {
     /// The window is up; give the page the keyboard.
     Start
@@ -23,6 +22,16 @@ pub enum Msg {
     ToggleList
     HideList
     ScrollList(f32)
+    /// Open quick search, or put it away.
+    Find
+    EndFind
+    /// The search field was edited.
+    Seek(ui.FieldChange)
+    PickHit { down: bool }
+    ScrollHits(f32)
+    /// Open the picked match.
+    OpenPick
+    OpenHit(u64)
     /// The notice with this number has been up long enough.
     Hush(u64)
     FlipTheme
@@ -49,6 +58,9 @@ pub struct State {
     /// The files in the notes folder, last changed first.
     names: Vec<str> = []
     parked: Vec<Parked> = []
+    /// Quick search is open.
+    finding: bool = false
+    find: Search = Search {}
     /// A line shown at the bottom of the window, and its number.
     notice: str = ""
     notices: u64 = 0
@@ -81,7 +93,7 @@ pub fn State.keep(mut s: State, leaving: bool) -> bool needs { std.sys.Fs } {
     let written = s.unsaved()
     match try { s.note.save(s.ed.buf.text, settled)? } {
         .Ok(.Protected) => {
-            s.tell("Not saved: ${s.title()} is read-only", true)
+            s.warn("Not saved: ${s.title()} is read-only")
             false
         }
         .Ok(how) => {
@@ -89,16 +101,27 @@ pub fn State.keep(mut s: State, leaving: bool) -> bool needs { std.sys.Fs } {
             s.refused = .None
             // Writing a note moves it to the top of the list.
             let first = s.names.len() > 0 && s.names[0] == s.note.name
-            if s.note.name != before || (written && s.note.name != "" && !first) { s.restock() }
+            if s.note.name != before || (written && s.note.name != "" && !first) {
+                // The list goes along, unless the reader has scrolled off to look at other notes.
+                let seen = s.sees_place()
+                s.restock()
+                if seen { s.show_place() }
+            }
             if how is .Apart(name) { s.tell("Changed elsewhere too. Yours is now ${name}", false) }
             else if s.alarm { s.tell("", false) }
             true
         }
         .Err(e) => {
-            s.tell("Not saved: ${e.kind.message()}", true)
+            s.warn("Not saved: ${e.kind.message()}")
             false
         }
     }
+}
+
+/// Says that saving failed. While closing again would discard the changes, it says that as well.
+fn State.warn(mut s: State, why: str) {
+    let offer = s.refused is .Some(rev) && rev == s.ed.buf.rev
+    s.tell(if offer { "${why}. Close again to discard changes" } else { why }, true)
 }
 
 /// Saves once typing pauses, or after a few seconds without a pause.
@@ -130,7 +153,7 @@ pub fn State.may_quit(mut s: State) -> bool needs { std.sys.Fs } {
     if s.keep(true) || asked { return true }
     s.refused = .Some(s.ed.buf.rev)
     let why = s.notice.clone()
-    s.tell("${why}. Close again to discard changes", true)
+    s.warn(why)
     false
 }
 
@@ -166,10 +189,12 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             s.win_w = w
             s.win_h = h
             s.arrange()
+            s.scroll_hits(0.0)
             s.focus(focused)
         }
         .Tick => s.tick()
         .New => {
+            s.end_search()
             s.fresh()
             cmds.focus(editor_id())
         }
@@ -185,6 +210,26 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         }
         .HideList => if s.listing { s.show_list(false) }
         .ScrollList(by) => s.scroll_list(by)
+        .Find => {
+            if s.finding { s.end_search() } else { s.start_search() }
+            cmds.focus(if s.finding { search_id() } else { editor_id() })
+        }
+        .EndFind => {
+            s.end_search()
+            cmds.focus(editor_id())
+        }
+        .Seek(change) => if s.find.field.apply_change(change) is .Changed | .Cut { s.seek() }
+        .PickHit { down } => s.pick_hit(down)
+        .ScrollHits(by) => s.scroll_hits(by)
+        .OpenPick => {
+            let i = s.find.pick
+            s.open_hit(i)
+            if !s.finding { cmds.focus(editor_id()) }
+        }
+        .OpenHit(i) => {
+            s.open_hit(i)
+            cmds.focus(editor_id())
+        }
         .Hush(n) => if n == s.notices && !s.alarm { s.notice = "" }
         .FlipTheme => s.theme = if s.theme.dark { bloodnote.theme.paper() } else { bloodnote.theme.night() }
         .Quit => if s.may_quit() { cmds.quit() }

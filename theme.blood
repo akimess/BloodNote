@@ -7,6 +7,8 @@ pub struct Theme {
     bg: ui.Color
     /// Behind the list of notes.
     panel: ui.Color
+    /// Hairlines, and the picked row in search.
+    edge: ui.Color
     text: ui.Color
     /// Secondary text: quotes, and the other notes in the list.
     dim: ui.Color
@@ -25,6 +27,7 @@ pub fn blend(dark: bool, bg: u32, fg: u32, accent: u32) -> Theme {
         dark
         bg: b
         panel: ui.Color.mix_srgb(b, f, 0.035)
+        edge: ui.Color.mix_srgb(b, f, 0.12)
         text: f
         // Dark on light needs more ink for the same contrast.
         dim: ui.Color.mix_srgb(b, f, if dark { 0.60 } else { 0.68 })

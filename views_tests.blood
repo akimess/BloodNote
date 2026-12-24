@@ -15,6 +15,9 @@ priv fn send(mut w: ui.Scene<Msg>, mut s: State, ev: ui.Input) {
                 .Editor(e) => { let _ = s.ed.input(e) }
                 .ScrollList(by) => s.scroll_list(by)
                 .Open(name) => s.note.name = name.clone()
+                .EndFind => s.end_search()
+                .ScrollHits(by) => s.scroll_hits(by)
+                .OpenHit(i) => { s.note.name = s.find.hits[i].name.clone(); s.end_search() }
                 _ => ()
             }
         }
@@ -76,9 +79,66 @@ test "clicks and the wheel reach the list or the page, whichever is under the po
 }
 
 test "text sits in the middle of its row in the page, the list and the notice" {
-    let rows: Vec<(f32, f32)> = [(17.0, 30.0), (21.0, 36.0), (27.0, 42.0), (15.0, ROW_H), (14.0, NOTICE_H)]
+    let rows: Vec<(f32, f32)> = [(17.0, 30.0), (21.0, 36.0), (27.0, 42.0), (15.0, ROW_H), (14.0, NOTICE_LINE)]
     for (size, h) in rows {
         let tall = h - slack(size, h) * 2.0
         assert tall >= size * 1.3 && tall <= size * ui.engine.RUN_WRAP_HEIGHT_RATIO
     }
+}
+
+test "search takes clicks and the wheel, and a click beside it puts it away" {
+    let s = page(200)
+    for i in 100..140u64 { s.find.docs.push(Doc.new("n${i}.md", "n${i}")) }
+    s.finding = true
+    s.seek()
+    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    let y = FINDER_TOP + FIELD_H + 6.0 + HIT_H * 2.5
+    send(mut w, mut s, .Wheel { x: 480.0, y, dy: HIT_H / 3.0 })
+    assert s.find.top > 0.0 && s.ed.scroll == 0.0
+    send(mut w, mut s, .Wheel { x: 480.0, y, dy: -HIT_H })
+    assert s.find.top == 0.0
+    // A click on the field is not a click on the page behind it, nor on the space beside it.
+    send(mut w, mut s, .Down { x: 480.0, y: FINDER_TOP + 20.0 })
+    send(mut w, mut s, .Up { x: 480.0, y: FINDER_TOP + 20.0 })
+    assert s.finding && s.ed.buf.sel.caret == 0
+    send(mut w, mut s, .Down { x: 480.0, y })
+    send(mut w, mut s, .Up { x: 480.0, y })
+    assert !s.finding && s.note.name == "n102.md"
+    s.finding = true
+    let again = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let _ = again.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    send(mut again, mut s, .Down { x: 40.0, y: 500.0 })
+    send(mut again, mut s, .Up { x: 40.0, y: 500.0 })
+    assert !s.finding && s.ed.buf.sel.caret == 0
+}
+
+test "a long message wraps inside the window and loses nothing" {
+    // Every letter ten wide, which is wider than the real ones.
+    let text = "Not saved: A rather long title about many things is read-only. Close again to discard changes"
+    let lines = wrap(text, 300.0, { part => part.len().to_f32() * 10.0 })
+    assert lines.len() == 4 && std.text.join(lines, " ") == text
+    for l in lines { assert l.len() <= 30 }
+    // A word that is too long by itself is cut, never dropped, however little room there is.
+    assert std.text.join(wrap("ab abcdefgh é", 30.0, { part => part.len().to_f32() * 10.0 }), "|") == "ab|abc|def|gh|é"
+    assert std.text.join(wrap("éé", 1.0, { part => part.len().to_f32() * 10.0 }), "|") == "é|é"
+}
+
+test "a message leaves the page and the list open to clicks" {
+    let s = page(200)
+    for i in 100..140u64 { s.names.push("n${i}.md") }
+    s.notice = "Not saved: this file is read-only"
+    s.alarm = true
+    s.listing = true
+    provide { bloodnote.editor.Metrics.Fixed } { s.arrange() }
+    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    send(mut w, mut s, .Down { x: 600.0, y: 300.0 })
+    send(mut w, mut s, .Up { x: 600.0, y: 300.0 })
+    assert s.ed.buf.sel.caret > 0
+    send(mut w, mut s, .Down { x: 100.0, y: 300.0 })
+    send(mut w, mut s, .Up { x: 100.0, y: 300.0 })
+    assert s.note.name != ""
 }

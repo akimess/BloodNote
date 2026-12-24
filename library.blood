@@ -1,0 +1,235 @@
+/// Notes on disk: one plain Markdown file each, all in one folder. Nothing here overwrites a file
+/// whose contents BloodNote has not seen.
+namespace bloodnote.library
+
+/// The longest file name, in bytes, before `.md`.
+const LONGEST: u64 = 80
+/// Files bigger than this are left alone: they are not notes.
+const BIGGEST: u64 = 4194304
+
+/// One open note and the file it lives in. A new note has no name until it is first saved.
+pub struct Note {
+    dir: str
+    name: str = ""
+    /// The text as last read or written.
+    saved: str = ""
+    /// The file uses Windows line endings, which saving keeps.
+    crlf: bool = false
+    /// The file starts with a byte order mark, which saving keeps.
+    bom: bool = false
+    /// The file is named after the first line, so it is renamed when that line changes.
+    follows: bool = true
+}
+
+@derive(Eq, Show)
+pub enum Saved {
+    Done
+    /// Another program had changed the file, so this version went to a new file with this name.
+    Apart(str)
+}
+
+/// What stands in the file now, compared with what the note last saw there.
+@derive(Copy, Eq)
+enum Disk { Same, Gone, Other }
+
+/// A file's text, and how it was stored.
+struct Decoded { text: str, crlf: bool, bom: bool }
+
+/// The notes folder: `BLOODNOTE_DIR`, or `Notes` in the home folder.
+pub fn folder() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("BLOODNOTE_DIR") is .Some(dir) { return dir.clone() }
+    let home = std.sys.Env.var_non_empty(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" })
+    std.path.join(home ?? ".", "Notes")
+}
+
+/// The names of the notes in `dir`, last changed first.
+pub fn recent(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found: Vec<(i64, str)> = []
+    for e in std.sys.Fs.list(dir)? {
+        if e.kind is .Dir || e.name.starts_with(".") || !std.text.lower(e.name).ends_with(".md") { continue }
+        // A file that goes away while we look is not a note any more.
+        if try { std.sys.Fs.stat(std.path.join(dir, e.name))? } is .Ok(st) { found.push((st.modified.ns, e.name.clone())) }
+    }
+    found.sort_by { a, b => b.0.cmp(a.0) }
+    let names: Vec<str> = []
+    for f in found { names.push(f.1.clone()) }
+    names
+}
+
+/// The note changed last, if the folder has one that can be read. No folder yet means no notes;
+/// a folder that cannot be read is a failure, so nobody mistakes it for an empty one.
+pub fn latest(dir: str) -> Option<Note> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names = try { recent(dir)? } catch { e => if e.kind is .NotFound { return .None } else { fail e } }
+    for name in names {
+        if open(dir, name) is .Some(n) { return .Some(move n) }
+    }
+    .None
+}
+
+/// Reads one note. Answers nothing for a file that is missing, too big or not UTF-8 text.
+pub fn open(dir: str, name: str) -> Option<Note> needs { std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read(std.path.join(dir, name))? } catch { std.sys.IoError { .. } => return .None }
+    if bytes.len() > BIGGEST { return .None }
+    let .Some(d) = decode(bytes) else { return .None }
+    let follows = named_after(stem_of(name), stem(d.text))
+    .Some(Note { dir: dir.clone(), name: name.clone(), saved: d.text.clone(), crlf: d.crlf, bom: d.bom, follows })
+}
+
+fn decode(bytes: Vec<u8>) -> Option<Decoded> {
+    let raw = try { std.text.from_utf8(bytes)? } catch { std.Malformed { .. } => return .None }
+    let bom = raw.starts_with("\u{feff}")
+    let body: str = if bom { raw[3..raw.len()].clone() } else { raw.clone() }
+    let pairs: u64 = 0
+    let lines: u64 = 0
+    for i in 0..body.len() {
+        if body.byte(i) == '\n' {
+            lines += 1
+            if i > 0 && body.byte(i - 1) == '\r' { pairs += 1 }
+        }
+    }
+    .Some(Decoded { text: bloodnote.editor.normalize(body), crlf: pairs * 2 > lines, bom })
+}
+
+fn Note.encode(n: Note, text: str) -> str {
+    let out: str = if n.bom { "\u{feff}" } else { "" }
+    out.push(if n.crlf { bloodnote.editor.crlf(text) } else { text.clone() })
+    out
+}
+
+fn Note.path(n: Note) -> str { std.path.join(n.dir, n.name) }
+
+fn Note.disk(n: Note) -> Disk needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = try { std.sys.Fs.read(n.path())? } catch { e => if e.kind is .NotFound { return .Gone } else { fail e } }
+    if decode(bytes) is .Some(d) && d.text == n.saved { .Same } else { .Other }
+}
+
+/// The text now in the file, when another program changed it since the note was read or saved.
+pub fn Note.changed(n: Note) -> Option<Note> needs { std.sys.Fs } {
+    if n.name == "" { return .None }
+    let .Some(now) = open(n.dir, n.name) else { return .None }
+    if now.saved == n.saved { .None } else { .Some(move now) }
+}
+
+/// Saves `text`. A new note gets a file once it holds something. `settled` says the first line is
+/// finished, so the file can take its name.
+pub fn Note.save(mut n: Note, text: str, settled: bool) -> Saved needs { std.sys.Fs } fails { std.sys.IoError } {
+    let how: Saved = .Done
+    if text != n.saved {
+        if n.name == "" {
+            if std.text.trim(text) == "" { return .Done }
+            n.write_new(text)?
+        } else if n.disk()? is .Other {
+            n.write_new(text)?
+            how = .Apart(n.name.clone())
+        } else {
+            // Writing swaps in a new file, so go through a link to the file it points at.
+            std.sys.Fs.make_dir_all(n.dir)?
+            let path = std.sys.Fs.resolve(n.path())?
+            std.sys.write_text(path, n.encode(text))?
+        }
+        n.saved = text.clone()
+    }
+    // The text is safe by now, so a name that cannot change yet is not worth an alarm.
+    if settled && n.follows && n.name != "" && std.text.trim(text) != "" { let _ = try { n.rename(stem(text))? } }
+    how
+}
+
+fn Note.write_new(mut n: Note, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let name = claim(n.dir, stem(text))?
+    let path = std.path.join(n.dir, name)
+    try { std.sys.write_text(path, n.encode(text))? } catch { e => {
+        let _ = try { std.sys.Fs.remove(path)? }
+        fail e
+    } }
+    n.name = name.clone()
+    n.follows = true
+}
+
+fn Note.rename(mut n: Note, want: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let now = stem_of(n.name)
+    if named_after(now, want) { return }
+    let from = n.path()
+    // Where capitals do not matter, the new name is already taken by this very file.
+    if std.text.lower(now) == std.text.lower(want) {
+        let name = "${want}.md"
+        for e in std.sys.Fs.list(n.dir)? { if e.name == name { return } }
+        std.sys.Fs.rename(from, std.path.join(n.dir, name))?
+        n.name = name.clone()
+        return
+    }
+    let name = claim(n.dir, want)?
+    let to = std.path.join(n.dir, name)
+    try { std.sys.Fs.rename(from, to)? } catch { e => {
+        let _ = try { std.sys.Fs.remove(to)? }
+        fail e
+    } }
+    n.name = name.clone()
+}
+
+/// Makes an empty file no one else has, named `stem.md` or `stem 2.md` and so on. Names that
+/// differ only in capitals count as taken, because on Windows they are the same file.
+fn claim(dir: str, stem: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    let taken: Vec<str> = []
+    for e in std.sys.Fs.list(dir)? { taken.push(std.text.lower(e.name)) }
+    for i in 1..10000u64 {
+        let name: str = if i == 1 { "${stem}.md" } else { "${stem} ${i}.md" }
+        if taken.contains(std.text.lower(name)) { continue }
+        let fd = try { std.sys.Fs.open(std.path.join(dir, name), .CreateNew)? } catch { e => {
+            if e.kind is .Exists { continue }
+            fail e
+        } }
+        std.sys.Fs.close(move fd)?
+        return name
+    }
+    fail std.sys.io(.Exists, std.path.join(dir, stem))
+}
+
+fn stem_of(name: str) -> str { if name.len() > 3 { name[0..name.len() - 3].clone() } else { name.clone() } }
+
+/// Whether `now` is `want`, or `want` with a number to tell it from another note.
+fn named_after(now: str, want: str) -> bool {
+    if now == want { return true }
+    if !now.starts_with(want) || now.len() < want.len() + 2 || now.byte(want.len()) != ' ' { return false }
+    for i in want.len() + 1..now.len() { if now.byte(i) < '0' || now.byte(i) > '9' { return false } }
+    true
+}
+
+/// A file name for a note, without `.md`: its first line of text, made safe for every system.
+pub fn stem(text: str) -> str {
+    let title: str = ""
+    for line in text.lines() {
+        let (_, mark) = bloodnote.editor.classify(line)
+        title = plain(line[mark..line.len()])
+        if title != "" { break }
+    }
+    if title.len() > LONGEST { title = plain(title[0..bloodnote.editor.snap(title, LONGEST)]) }
+    if title == "" { return "Untitled" }
+    if is_reserved(title) { "Note ${title}" } else { title }
+}
+
+/// `s` without the characters Windows forbids in names, or the dots and spaces it drops at the ends.
+fn plain(s: str) -> str {
+    let out: str = ""
+    let from: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let bad = c <= ' ' || c == 127u8 || c == '<' || c == '>' || c == ':' || c == '"' || c == '/' || c == '\\' || c == '|' || c == '?' || c == '*'
+        if bad {
+            out.push(s[from..i])
+            if out != "" && !out.ends_with(" ") { out.push(" ") }
+            from = i + 1
+        }
+    }
+    out.push(s[from..s.len()])
+    std.text.trim_bytes(out) { b => b == ' ' || b == '.' }
+}
+
+/// Windows keeps these names for devices, whatever follows the first dot.
+fn is_reserved(title: str) -> bool {
+    let n: u64 = 0
+    while n < title.len() && title.byte(n) != '.' { n += 1 }
+    let head = std.text.lower(std.text.trim(title[0..n]))
+    if head == "con" || head == "prn" || head == "aux" || head == "nul" { return true }
+    head.len() == 4 && (head.starts_with("com") || head.starts_with("lpt")) && head.byte(3) >= '0' && head.byte(3) <= '9'
+}

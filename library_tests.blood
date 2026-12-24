@@ -1,0 +1,205 @@
+namespace bloodnote.library
+
+const DIR: str = "/home/me/Notes"
+
+priv fn at(name: str) -> str { std.path.join(DIR, name) }
+
+priv fn names() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: str = ""
+    for e in std.sys.Fs.list(DIR)? {
+        if out != "" { out.push(", ") }
+        out.push(e.name)
+    }
+    out
+}
+
+priv fn fresh() -> Note { Note { dir: DIR } }
+
+test "the first line of text names the file, safely for every system" {
+    assert stem("# Shopping list\n\nmilk") == "Shopping list"
+    assert stem("\n\n- [ ] call Ana") == "[ ] call Ana"
+    assert stem("> quoted") == "quoted"
+    assert stem("What? A/B: \"yes\" <no>") == "What A B yes no"
+    assert stem("  ...hidden. ") == "hidden"
+    assert stem("**bold**\tmove") == "bold move"
+    assert stem("café 日本") == "café 日本"
+    assert stem("???\nsecond line") == "second line"
+    assert stem("") == "Untitled"
+    assert stem("con") == "Note con"
+    assert stem("LPT1.txt") == "Note LPT1.txt"
+    assert stem("Console") == "Console"
+}
+
+test "a long first line is cut between characters" {
+    let long: str = ""
+    for _ in 0..60u64 { long.push("日") }
+    let s = stem(long)
+    assert s.len() <= LONGEST && s.len() % 3 == 0 && s.len() > 70
+}
+
+test "a new note gets a file once it holds something" {
+    provide { std.sys.MemFs } {
+        let n = fresh()
+        assert n.save(" \n", true)? is .Done
+        assert !std.sys.Fs.exists(DIR)?
+        assert n.save("# Ideas\none", true)? is .Done
+        assert n.name == "Ideas.md"
+        assert std.sys.Fs.read_text(at("Ideas.md"))? == "# Ideas\none"
+        assert names()? == "Ideas.md"
+    }
+}
+
+test "notes with the same first line never share a file" {
+    provide { std.sys.MemFs } {
+        let a = fresh()
+        let b = fresh()
+        let c = fresh()
+        let _ = a.save("Ideas\na", true)?
+        let _ = b.save("ideas\nb", true)?
+        let _ = c.save("Ideas\nc", true)?
+        assert a.name == "Ideas.md" && b.name == "ideas 2.md" && c.name == "Ideas 3.md"
+        assert std.sys.Fs.read_text(at("Ideas.md"))? == "Ideas\na"
+        // Saving again keeps the numbered name.
+        let _ = c.save("Ideas\nc c", true)?
+        assert c.name == "Ideas 3.md"
+    }
+}
+
+test "the file follows the first line once that line is finished" {
+    provide { std.sys.MemFs } {
+        let n = fresh()
+        let _ = n.save("Gro", false)?
+        let _ = n.save("Groceries", false)?
+        assert n.name == "Gro.md"
+        let _ = n.save("Groceries\n", true)?
+        assert n.name == "Groceries.md" && names()? == "Groceries.md"
+        let _ = n.save("groceries\n", true)?
+        assert n.name == "groceries.md" && names()? == "groceries.md"
+        // Emptying a note keeps its file and its name.
+        let _ = n.save("", true)?
+        assert names()? == "groceries.md" && std.sys.Fs.read_text(at("groceries.md"))? == ""
+    }
+}
+
+test "renaming never lands on another note" {
+    provide { std.sys.MemFs } {
+        let other = fresh()
+        let _ = other.save("Plans\ntheirs", true)?
+        let n = fresh()
+        let _ = n.save("Draft\nmine", true)?
+        let _ = n.save("Plans\nmine", true)?
+        assert n.name == "Plans 2.md" && names()? == "Plans.md, Plans 2.md"
+        assert std.sys.Fs.read_text(at("Plans.md"))? == "Plans\ntheirs"
+        assert std.sys.Fs.read_text(at("Plans 2.md"))? == "Plans\nmine"
+    }
+}
+
+test "a file named by hand keeps its name" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(DIR)?
+        std.sys.write_text(at("2026-12 log.md"), "# December\n")?
+        let .Some(n) = open(DIR, "2026-12 log.md") else { fail std.sys.io(.NotFound, "2026-12 log.md") }
+        let _ = n.save("# January\n", true)?
+        assert n.name == "2026-12 log.md" && names()? == "2026-12 log.md"
+    }
+}
+
+test "a change made by another program is never overwritten" {
+    provide { std.sys.MemFs } {
+        let n = fresh()
+        let _ = n.save("Trip\nmine", true)?
+        std.sys.write_text(at("Trip.md"), "Trip\ntheirs")?
+        assert n.changed() is .Some(now) && now.saved == "Trip\ntheirs"
+        assert n.save("Trip\nmine, longer", true)? == Saved.Apart("Trip 2.md")
+        assert std.sys.Fs.read_text(at("Trip.md"))? == "Trip\ntheirs"
+        assert std.sys.Fs.read_text(at("Trip 2.md"))? == "Trip\nmine, longer"
+        // From here on the note lives in its own file.
+        assert n.save("Trip\nmore", true)? is .Done
+        assert std.sys.Fs.read_text(at("Trip 2.md"))? == "Trip\nmore"
+    }
+}
+
+test "a file deleted elsewhere comes back when the note is edited" {
+    provide { std.sys.MemFs } {
+        let n = fresh()
+        let _ = n.save("Keep\n", true)?
+        std.sys.Fs.remove_tree(DIR)?
+        let _ = n.save("Keep\n", true)?
+        assert !std.sys.Fs.exists(DIR)?
+        let _ = n.save("Keep\nthis", true)?
+        assert std.sys.Fs.read_text(at("Keep.md"))? == "Keep\nthis"
+    }
+}
+
+test "Windows line endings and byte order marks survive an edit" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(DIR)?
+        std.sys.write_text(at("Win.md"), "\u{feff}# Win\r\none\r\n")?
+        let .Some(n) = open(DIR, "Win.md") else { fail std.sys.io(.NotFound, "Win.md") }
+        assert n.saved == "# Win\none\n" && n.follows
+        let _ = n.save("# Win\none\ntwo\n", true)?
+        assert std.sys.Fs.read_text(at("Win.md"))? == "\u{feff}# Win\r\none\r\ntwo\r\n"
+    }
+}
+
+test "saving through a link changes the file it points at" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(DIR)?
+        std.sys.write_text("/home/me/real.md", "Linked\n")?
+        std.sys.Fs.symlink("/home/me/real.md", at("Linked.md"))?
+        let .Some(n) = open(DIR, "Linked.md") else { fail std.sys.io(.NotFound, "Linked.md") }
+        let _ = n.save("Linked\nmore", true)?
+        assert std.sys.Fs.read_text("/home/me/real.md")? == "Linked\nmore"
+        assert std.sys.Fs.stat(at("Linked.md"))?.kind is .Symlink
+    }
+}
+
+test "the note changed last opens first, and other files are left alone" {
+    provide { std.sys.MemFs } {
+        assert latest(DIR)? is .None
+        std.sys.Fs.make_dir_all(at("folder.md"))?
+        for name in ["a.md", "b.MD", "c.txt", ".hidden.md"] {
+            std.sys.write_text(at(name), name)?
+            std.sys.Fs.set_times(at(name), .Now, .Now)?
+        }
+        assert recent(DIR)?.len() == 2
+        assert latest(DIR)? is .Some(n) && n.name == "b.MD"
+        // A file that is not text is skipped, so it cannot be damaged.
+        let junk: Vec<u8> = [255u8, 254u8, 0u8]
+        std.sys.Fs.write(at("z.md"), junk)?
+        std.sys.Fs.set_times(at("z.md"), .Now, .Now)?
+        assert latest(DIR)? is .Some(n) && n.name == "b.MD"
+    }
+}
+
+test "a save that fails says so and can be tried again" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/me")?
+        std.sys.write_text(DIR, "a file where the folder should be")?
+        assert try { latest(DIR)? } is .Err(_)
+        let n = fresh()
+        assert try { n.save("Text\n", true)? } is .Err(_)
+        assert n.name == "" && n.saved == ""
+        std.sys.Fs.remove(DIR)?
+        assert n.save("Text\n", true)? is .Done
+        assert std.sys.Fs.read_text(at("Text.md"))? == "Text\n"
+    }
+}
+
+test "saving, renaming and reading back work on this computer's own disk" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        std.r#test.with_temp_dir("bloodnote") { root =>
+            let dir = std.path.join(root, "Notes")
+            let n = Note { dir: dir.clone() }
+            let _ = n.save("# Über café 日本\none", true)?
+            let _ = n.save("# über café 日本\none", true)?
+            assert n.name == "über café 日本.md"
+            let _ = n.save("# Second\ntwo", true)?
+            let twin = Note { dir: dir.clone() }
+            let _ = twin.save("# SECOND\n", true)?
+            assert n.name == "Second.md" && twin.name == "SECOND 2.md"
+            assert recent(dir)?.len() == 2
+            assert open(dir, "Second.md") is .Some(b) && b.saved == "# Second\ntwo"
+        }?
+    }
+}

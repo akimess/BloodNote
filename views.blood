@@ -2,6 +2,7 @@
 namespace bloodnote
 
 const FIELD: str = "editor"
+const NOTICE_H: f32 = 48.0
 
 /// The editor's node, for giving it the keyboard.
 pub fn editor_id() -> ui.Id { ui.key("root").child(FIELD) }
@@ -10,9 +11,22 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
     v.row("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
         v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .FlipTheme)
+        v.key(.Char { ch: 'n' }, ui.Mods { cmd: true }, .New)
         v.key(.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
-        v.stack(FIELD, ui.Box { w: .Fill, h: .Fill }) { mut v => draw_page(s.ed, t, mut v) }
+        v.stack(FIELD, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            draw_page(s.ed, t, mut v)
+            if s.notice != "" { draw_notice(s, t, mut v) }
+        }
         v.on_input { move e => if s.ed.takes(e) { .Send(.Editor(move e)) } else { .Pass } }
+    }
+}
+
+/// One quiet line along the bottom, for when something went wrong with a file.
+fn draw_notice(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let above = s.ed.view_h - NOTICE_H
+    block("notice-bg", 0.0, above, s.ed.view_w, NOTICE_H, ui.Style { bg: .Some(t.bg) }, mut v)
+    v.row("notice", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } }) { mut v =>
+        words("notice-text", s.notice, s.ed.left(), NOTICE_H, ui.Font.sized(14.0, bloodnote.editor.FACE_TEXT), if s.alarm { t.accent } else { t.dim }, mut v)
     }
 }
 

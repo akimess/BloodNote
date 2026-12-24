@@ -131,7 +131,7 @@ pub fn snap(text: str, pos: u64) -> u64 {
     ui.edit_snap(text, 0, n, if pos > n { n } else { pos })
 }
 
-/// Pasted and loaded text uses `\n` only; `.crlf` remembers what the file had.
+/// Pasted and loaded text uses `\n` only.
 pub fn normalize(text: str) -> str {
     let out: str = ""
     let from: u64 = 0

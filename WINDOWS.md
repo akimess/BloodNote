@@ -19,7 +19,8 @@ What is known so far:
   they can accept.
 - Ask the user before committing or pushing, and never post to Blood's own repository.
 - Follow the rules in `CLAUDE.md` too.
-- The app saves nothing yet. Don't type anything into it that matters.
+- The app saves what you type. **Always set `BLOODNOTE_DIR` to a scratch folder before starting it**, as
+  shown in step 3, so the user's real notes are never touched.
 
 ## 1. Setup
 
@@ -70,9 +71,10 @@ don't. Common causes:
 
 ## 3. Try the app
 
-Start it so that you keep any error output:
+Start it with a scratch notes folder, and so that you keep any error output:
 
 ```powershell
+$env:BLOODNOTE_DIR = "$PWD\build\notes"
 $app = Start-Process build\bloodnote.exe -PassThru -RedirectStandardError build\err.txt -RedirectStandardOutput build\out.txt
 ```
 
@@ -88,7 +90,7 @@ Ask the user to try anything you can't drive yourself, and mark those results as
 
 | # | Do this | Expect |
 |---|---|---|
-| 1 | Start the app | A dark page headed "A first look", in iA Writer Quattro (a clean typeface with wide, even letters) |
+| 1 | Start the app | A dark page headed "Welcome to BloodNote", in iA Writer Quattro (a clean typeface with wide, even letters) |
 | 2 | Look closely at the text | Sharp, at this screen's scaling. Note the scaling percentage |
 | 3 | Press Ctrl+T twice | Changes to a warm light page, then back. The title bar follows |
 | 4 | Press Ctrl+End, type until the page scrolls, then Ctrl+Home | Every letter appears, the page follows the red cursor, and Ctrl+Home returns to the very top |
@@ -101,6 +103,22 @@ Ask the user to try anything you can't drive yourself, and mark those results as
 | 11 | Resize the window, narrow and wide | Text wraps again, and the column stays centred |
 | 12 | If a Chinese, Japanese or Korean keyboard is set up, type with it | Finished words are inserted. The unfinished text is not shown yet; that's known |
 | 13 | Press Ctrl+Q | The app closes with exit code 0 |
+
+Then saving, starting with an empty scratch folder. Look at the files themselves, not only the window:
+
+| # | Do this | Expect |
+|---|---|---|
+| 14 | Start the app, look around, close it | No file is made |
+| 15 | Ctrl+N, type `# Groceries`, Enter, `milk`, wait 2 seconds | `Groceries.md` holds that text, and the title bar says Groceries |
+| 16 | Change the first line to `# Plans: a/b?`, move to the next line, type, wait | The file is now `Plans a b.md`, and `Groceries.md` is gone |
+| 17 | Change only its capitals, to `# PLANS: a/b?`, and do the same | The file is `PLANS a b.md`, with nothing lost |
+| 18 | Ctrl+N, and give a second note the same first line | It becomes `PLANS a b 2.md` |
+| 19 | Type, then at once close with the X button. Start again | The text is there, and the same note opens |
+| 20 | Change the open note in Notepad, save, then click on BloodNote | It shows the change |
+| 21 | Type in BloodNote, and within half a second overwrite the file from a script | Two files, each with its own version, and a line at the bottom that says so |
+| 22 | Hold the file open with `[IO.File]::Open($path, 'Open', 'Read', 'None')`, then type | A red "Not saved" line. The X button doesn't close the app the first time |
+| 23 | Release the file and wait 6 seconds | The text is saved, and the red line goes away |
+| 24 | Close the app, change a note's line endings to CRLF, open it and add a line | Every line still ends in CRLF |
 
 Then measure, with the app open and untouched:
 

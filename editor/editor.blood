@@ -45,6 +45,15 @@ pub fn Editor.left(e: Editor) -> f32 {
     if x > 0.0 { std.f32.floor(x) } else { 0.0 }
 }
 
+/// Shows `text` in place of what was there, keeping the caret and the scroll position close by.
+pub fn Editor.reload(mut e: Editor, text: str) needs { Metrics } {
+    let caret = e.buf.sel.caret
+    let scroll = e.scroll
+    e = Editor.open(text, e.view_w, e.view_h)
+    e.buf.move_to(caret, false)
+    e.scroll_to(scroll)
+}
+
 /// Where the first line's top is, measured from the top of the view.
 pub fn Editor.top(e: Editor) -> f32 { ABOVE - e.scroll }
 

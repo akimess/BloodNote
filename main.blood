@@ -4,7 +4,8 @@ namespace bloodnote
 const W: f32 = 960.0
 const H: f32 = 680.0
 
-const WELCOME: str = "# A first look\n\nThis is the page you will write on. It is only a preview: nothing is saved yet, so do not keep anything here.\n\n## Things to try\n\n- Write headings, lists and quotes, and watch them take shape\n- Press Enter in a list to carry it on, and again to end it\n- Select, copy, cut, paste, undo and redo\n- Press Ctrl+T to switch between night and paper\n\n> The scariest moment is always just before you start.\n\nEverything else stays out of the way.\n"
+/// Shown until there is a note. It only becomes a file if it is edited.
+const WELCOME: str = "# Welcome to BloodNote\n\nStart writing. Everything is saved as you go, as plain Markdown files in the Notes folder in your home folder.\n\n## Good to know\n\n- Press Ctrl+N for a new note\n- The first line names the file\n- Press Enter in a list to carry it on, and again to end it\n- Press Ctrl+T to switch between night and paper\n\n> The scariest moment is always just before you start.\n\nEverything else stays out of the way.\n"
 
 /// The folder with the bundled fonts: beside the program, or in the source tree.
 fn font_dir() -> str needs { std.sys.Fs, std.sys.Env } {
@@ -26,16 +27,26 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env } {
         defer r.close()
         r.font(bloodnote.editor.FACE_TEXT, std.path.join(fonts, "iAWriterQuattroS-Regular.ttf"))
         r.font(bloodnote.editor.FACE_BOLD, std.path.join(fonts, "iAWriterQuattroS-Bold.ttf"))
-        let ed = provide { bloodnote.editor.Metrics.Window(0) } { bloodnote.editor.Editor.open(WELCOME, W, H) }
-        let s = State { theme: bloodnote.theme.night(), ed: move ed }
+        let dir = bloodnote.library.folder()
+        let trouble: str = ""
+        let found = try { bloodnote.library.latest(dir)? } catch { e => {
+            trouble = "Can't open your notes: ${e.kind.message()}"
+            .None
+        } }
+        let note = found ?? bloodnote.library.Note { dir, saved: WELCOME }
+        let ed = provide { bloodnote.editor.Metrics.Window(0) } { bloodnote.editor.Editor.open(note.saved, W, H) }
+        let s = State { theme: bloodnote.theme.night(), ed: move ed, note: move note }
+        if trouble != "" { s.tell(trouble, true) }
         while r.next(
             mut s,
             { s, mut sh =>
-                sh.window_with(ui.app.MAIN, "BloodNote", ui.app.WindowSpec {
+                sh.window_with(ui.app.MAIN, s.title(), ui.app.WindowSpec {
                     kind: .Standard { initial_size: ui.app.Size.new(W, H), min: .Some(ui.app.Size.new(420.0, 320.0)) }
                     theme: if s.theme.dark { .Dark } else { .Light }
                 })
-                sh.on_change { w => .Resized { w: w.w, h: w.h } }
+                sh.on_change { w => .Window { w: w.w, h: w.h, focused: w.focused } }
+                sh.on_close(.Quit)
+                if s.unsaved() { sh.every("save", std.time.millis(TICK_MS), .Tick) }
             },
             { _w, s, mut v => draw(s, mut v) },
             { mut s, move m, mut c =>
@@ -47,7 +58,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env } {
                 s.host = r.window_handle(ui.app.MAIN)
                 let host = s.host
                 // The first layout had no window to measure with, so open the note again.
-                provide { bloodnote.editor.Metrics.Window(host) } { s.ed = bloodnote.editor.Editor.open(WELCOME, s.ed.view_w, s.ed.view_h) }
+                provide { bloodnote.editor.Metrics.Window(host) } { s.ed = bloodnote.editor.Editor.open(s.note.saved, s.ed.view_w, s.ed.view_h) }
                 let _ = r.send(mut s, ui.app.MAIN, .Start, { mut s, move m, mut c => provide { bloodnote.editor.Metrics.Window(host) } { update(mut s, move m, mut c) } })
                 r.invalidate_all()
             }

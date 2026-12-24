@@ -1,12 +1,23 @@
 /// The app's state, and what each message does to it.
 namespace bloodnote
 
+/// How often unsaved changes are looked at.
+const TICK_MS: i64 = 800
+/// Without a pause in typing, save after this many looks. A failed save is retried as often.
+const PATIENCE: u64 = 6
+const NOTICE_MS: i64 = 9000
+
 @derive(Eq)
 pub enum Msg {
     /// The window is up; give the page the keyboard.
     Start
     Editor(ui.InputEvent)
-    Resized { w: f32, h: f32 }
+    Window { w: f32, h: f32, focused: bool }
+    /// Time to look at unsaved changes.
+    Tick
+    New
+    /// The notice with this number has been up long enough.
+    Hush(u64)
     FlipTheme
     Quit
 }
@@ -16,9 +27,109 @@ pub struct State {
     host: u64 = 0
     theme: bloodnote.theme.Theme
     ed: bloodnote.editor.Editor
+    note: bloodnote.library.Note
+    /// The editor's `rev` when the note was last safe in its file.
+    kept: u64 = 0
+    /// The editor's `rev` at the last look, which tells typing from a pause.
+    looked: u64 = 0
+    waited: u64 = 0
+    focused: bool = false
+    /// A line shown at the bottom of the window, and its number.
+    notice: str = ""
+    notices: u64 = 0
+    /// The notice says that saving failed.
+    alarm: bool = false
+    /// Quitting was refused at this `rev`, so asking again means it.
+    refused: Option<u64> = .None
 }
 
-pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, bloodnote.editor.Metrics } {
+pub fn State.unsaved(s: State) -> bool { s.ed.buf.rev != s.kept }
+
+/// The window's title: the note's file name, or the app's name before it has one.
+pub fn State.title(s: State) -> str {
+    let n = s.note.name.len()
+    if n > 3 { s.note.name[0..n - 3].clone() } else { "BloodNote" }
+}
+
+fn State.tell(mut s: State, text: str, alarm: bool) {
+    s.notice = text.clone()
+    s.alarm = alarm
+    s.notices += 1
+}
+
+/// Saves the note if it needs it. `leaving` means the writer is done with it for now, so its file
+/// can take its final name. Answers whether the text is safe.
+pub fn State.keep(mut s: State, leaving: bool) -> bool needs { std.sys.Fs } {
+    let settled = leaving || past_first_line(s.ed.buf.text, s.ed.buf.sel.caret)
+    s.waited = 0
+    match try { s.note.save(s.ed.buf.text, settled)? } {
+        .Ok(how) => {
+            s.kept = s.ed.buf.rev
+            s.refused = .None
+            if how is .Apart(name) { s.tell("Changed elsewhere too. Yours is now ${name}", false) }
+            else if s.alarm { s.tell("", false) }
+            true
+        }
+        .Err(e) => {
+            s.tell("Not saved: ${e.kind.message()}", true)
+            false
+        }
+    }
+}
+
+/// Saves once typing pauses, or after a few seconds without a pause.
+pub fn State.tick(mut s: State) needs { std.sys.Fs } {
+    if !s.unsaved() { return }
+    s.waited += 1
+    let paused = s.ed.buf.rev == s.looked && !s.alarm
+    s.looked = s.ed.buf.rev
+    if paused || s.waited >= PATIENCE { let _ = s.keep(false) }
+}
+
+/// Leaving the window saves. Coming back picks up what another program wrote meanwhile.
+pub fn State.focus(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if s.focused && !on { let _ = s.keep(true) }
+    if on && !s.focused && !s.unsaved() {
+        if s.note.changed() is .Some(now) {
+            s.ed.reload(now.saved)
+            s.note = move now
+            s.kept = s.ed.buf.rev
+        }
+    }
+    s.focused = on
+}
+
+pub fn State.fresh(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if !s.keep(true) { return }
+    s.note = bloodnote.library.Note { dir: s.note.dir.clone() }
+    s.ed = bloodnote.editor.Editor.open("", s.ed.view_w, s.ed.view_h)
+    s.kept = s.ed.buf.rev
+    s.looked = s.kept
+}
+
+/// Whether the app may close: the note is safe, or the writer has been warned and asks again.
+pub fn State.may_quit(mut s: State) -> bool needs { std.sys.Fs } {
+    let asked = s.refused is .Some(rev) && rev == s.ed.buf.rev
+    if s.keep(true) || asked { return true }
+    s.refused = .Some(s.ed.buf.rev)
+    let why = s.notice.clone()
+    s.tell("${why}. Close again to discard changes", true)
+    false
+}
+
+/// Whether the caret has left the first line that holds text, so that line can name the file.
+fn past_first_line(text: str, caret: u64) -> bool {
+    let written = false
+    for i in 0..caret {
+        let c = text.byte(i)
+        if c == '\n' && written { return true }
+        if c > ' ' { written = true }
+    }
+    false
+}
+
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, bloodnote.editor.Metrics, std.sys.Fs } {
+    let told = s.notices
     match msg {
         .Start => cmds.focus(editor_id())
         .Editor(ev) => match s.ed.input(ev) {
@@ -30,8 +141,16 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             .Paste => if ui.engine.host_clipboard_read(s.host) is .Some(text) { s.ed.type_text(text) }
             .Nothing => ()
         }
-        .Resized { w, h } => s.ed.resize(w, h)
+        .Window { w, h, focused } => {
+            s.ed.resize(w, h)
+            s.focus(focused)
+        }
+        .Tick => s.tick()
+        .New => s.fresh()
+        .Hush(n) => if n == s.notices && !s.alarm { s.notice = "" }
         .FlipTheme => s.theme = if s.theme.dark { bloodnote.theme.paper() } else { bloodnote.theme.night() }
-        .Quit => cmds.quit()
+        .Quit => if s.may_quit() { cmds.quit() }
     }
+    // A failed save stays on screen until it works. Anything else goes away by itself.
+    if s.notices != told && !s.alarm && s.notice != "" { cmds.after(std.time.millis(NOTICE_MS), .Hush(s.notices)) }
 }

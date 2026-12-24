@@ -1,0 +1,86 @@
+namespace bloodnote
+
+const NOTES: str = "/notes"
+
+priv fn blank() -> State needs { bloodnote.editor.Metrics } {
+    State { theme: bloodnote.theme.night(), ed: bloodnote.editor.Editor.open("", 960.0, 680.0), note: bloodnote.library.Note { dir: NOTES } }
+}
+
+priv fn read(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(std.path.join(NOTES, name)) ?? "(no file)" }
+
+test "typing is saved after a pause, or within a few seconds without one" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = blank()
+        assert !s.unsaved()
+        s.ed.type_text("Tea")
+        s.tick()
+        assert s.unsaved() && read("Tea.md") == "(no file)"
+        s.tick()
+        assert !s.unsaved() && read("Tea.md") == "Tea"
+        for _ in 0..PATIENCE {
+            s.ed.type_text("x")
+            s.tick()
+        }
+        assert !s.unsaved() && read("Tea.md") == "Teaxxxxxx"
+    }
+}
+
+test "leaving the window saves, and coming back shows changes made elsewhere" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = blank()
+        s.focus(true)
+        s.ed.type_text("Plan\nmine")
+        s.focus(false)
+        assert !s.unsaved() && s.title() == "Plan"
+        std.sys.write_text("/notes/Plan.md", "Plan\nmine and theirs")?
+        s.focus(true)
+        assert s.ed.buf.text == "Plan\nmine and theirs" && s.ed.buf.sel.caret == 9
+        assert !s.unsaved()
+    }
+}
+
+test "when both sides changed, both versions are kept and the writer is told" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = blank()
+        s.ed.type_text("Plan\n")
+        assert s.keep(true)
+        std.sys.write_text("/notes/Plan.md", "Plan\ntheirs")?
+        s.ed.type_text("mine")
+        s.focus(true)
+        assert s.ed.buf.text == "Plan\nmine"
+        assert s.keep(false) && s.notice != "" && !s.alarm
+        assert read("Plan.md") == "Plan\ntheirs" && read("Plan 2.md") == "Plan\nmine"
+    }
+}
+
+test "a new note keeps the old one, and an untouched page leaves no file" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = blank()
+        s.fresh()
+        assert !(std.sys.Fs.exists(NOTES)?)
+        s.ed.type_text("One")
+        s.fresh()
+        assert read("One.md") == "One" && s.ed.buf.text == "" && !s.unsaved() && s.title() == "BloodNote"
+        s.ed.type_text("Two")
+        assert s.may_quit() && read("Two.md") == "Two" && read("One.md") == "One"
+    }
+}
+
+test "the app does not close or change notes over unsaved text without a warning" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        std.sys.write_text(NOTES, "in the way")?
+        let s = blank()
+        s.ed.type_text("Precious")
+        s.fresh()
+        assert s.ed.buf.text == "Precious" && s.alarm
+        assert !s.may_quit() && s.unsaved()
+        // Writing on takes the warning back, so closing asks again.
+        s.ed.type_text("!")
+        assert !s.may_quit()
+        assert s.may_quit()
+        // Once saving works again, it catches up by itself.
+        std.sys.Fs.remove(NOTES)?
+        for _ in 0..PATIENCE { s.tick() }
+        assert read("Precious!.md") == "Precious!" && s.notice == "" && !s.alarm
+    }
+}

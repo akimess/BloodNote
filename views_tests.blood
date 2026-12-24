@@ -5,7 +5,7 @@ priv fn page(rows: u64) -> State {
     let text: str = ""
     for i in 0..rows { text.push("line ${i}\n") }
     let ed = provide { bloodnote.editor.Metrics.Fixed } { bloodnote.editor.Editor.open(text, 960.0, 680.0) }
-    State { theme: bloodnote.theme.night(), ed: move ed }
+    State { theme: bloodnote.theme.night(), ed: move ed, note: bloodnote.library.Note { dir: "/notes", saved: text } }
 }
 
 priv fn send(mut w: ui.Scene<Msg>, mut s: State, ev: ui.Input) {

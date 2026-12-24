@@ -5,11 +5,11 @@ happens. A failure is a useful result, not a mistake on your side.
 
 What is known so far:
 
-- Writing, saving and the list of notes (checks 1 to 33) worked on Windows 11 on 24 December 2026, with Clang 21.1.8
+- Writing, saving, the list of notes and search (checks 1 to 43) worked on Windows 11 on 24 December 2026, with Clang 21.1.8
   and Windows SDK 10.0.26100. `reports/windows.md` has the details. Compare your results with it, then
   replace it with your own.
-- Not tried on Windows yet: search, and the fixes for the last report (checks 34 to 43). Those matter
-  most in the next run.
+- Not tried on Windows yet: deleting, and the fixes for the last report (checks 44 to 52). Those
+  matter most in the next run.
 - Also not tried: Windows 10, other graphics cards, a PC without the Visual C++ runtime, and
   Chinese, Japanese or Korean input.
 
@@ -151,13 +151,32 @@ Then quick search, with the same notes:
 | 39 | Press Escape. Open search again and click beside the panel | Both put search away, and typing goes into the page again |
 | 40 | In the field, use Ctrl+A, Ctrl+C, Ctrl+V and Backspace | They work on the field and leave the note alone |
 
-And the fixes for the last report. Use a note with a very long first line, and mark its file read-only:
+Then warnings. Use a note with a very long first line, and mark its file read-only:
 
 | # | Do this | Expect |
 |---|---|---|
 | 41 | Type in it and click X once | The whole warning can be read, up to "Close again to discard changes", on as many lines as it needs |
 | 42 | Wait 10 seconds, and switch to another window and back | The warning still says that. Typing one more letter takes "Close again" away within 6 seconds, and X warns again |
 | 43 | Make the window as narrow as it goes, with the list closed and open | The whole warning can still be read |
+
+Then deleting. Look in the `.trash` folder inside the scratch notes folder too:
+
+| # | Do this | Expect |
+|---|---|---|
+| 44 | Type in a note and press Ctrl+D at once | The file is in `.trash` with the new text in it. The next note in the list opens, and a line at the bottom says how to undo |
+| 45 | Press Ctrl+Shift+D | The note is back and open, with its cursor and undo as they were |
+| 46 | Delete two notes, a second apart, then press Ctrl+Shift+D three times | Both come back, the last one first. The third press says there is nothing to bring back |
+| 47 | Hold Ctrl+D down for 3 seconds | Only one note is deleted |
+| 48 | Delete a note, make a new one with the same first line, and delete that too | Two files in `.trash`, the second with a 2 after its name |
+| 49 | Press Ctrl+D on a read-only note, and on one locked as in 22 | Neither is deleted, and a line at the bottom says why |
+| 50 | Open search and press Ctrl+D | Nothing is deleted |
+
+And the fixes for the last report:
+
+| # | Do this | Expect |
+|---|---|---|
+| 51 | Make `Shopping.md` with the first line `# Weekly walrus list`, and search for `walrus` | Its row shows "Weekly walrus list" with the word in brighter ink, and Enter puts the cursor at that word |
+| 52 | Search for `extra` and turn the wheel a few notches down, then press Enter | The red mark stays in view, and the marked note is the one that opens |
 
 Then measure, with the app open and untouched:
 

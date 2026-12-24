@@ -121,3 +121,39 @@ test "the picked match stays in view, also in a low window" {
         assert s.find.top == (30 - seen).to_f32() * HIT_H
     }
 }
+
+test "a match in the first line is shown when the file is named otherwise" {
+    let d = Doc.new("Shopping.md", "# Weekly walrus list\nmilk\nwalrus food")
+    let h = d.hit(words_of("walrus"))
+    assert h.before == "Weekly " && h.found == "walrus" && h.after == " list"
+    assert h.at is .Some(at) && at == 9
+    // The same goes for the part of a first line that a file name can't hold.
+    assert Doc.new("Plans a b.md", "# Plans: a/b?\nsoon").hit(words_of("a/b")).found == "a/b"
+    // What the name already says is not said twice.
+    let same = Doc.new("Weekly walrus list.md", "# Weekly walrus list\nmilk").hit(words_of("walrus"))
+    assert same.found == "" && same.after == "milk" && same.at is .None
+}
+
+test "the picked match is always one on screen" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        for i in 10..40u64 { write_note("n${i}", "n${i}")? }
+        let s = blank()
+        s.start_search()
+        s.roll_hits(HIT_H * 3.0)
+        assert s.find.pick == 3 && s.find.top == HIT_H * 3.0
+        // Rolling back only as far as needed leaves the choice alone.
+        s.pick_hit(true)
+        s.roll_hits(-HIT_H)
+        assert s.find.pick == 4
+        s.roll_hits(-HIT_H * 2.0)
+        for _ in 0..8u64 { s.pick_hit(true) }
+        let was = s.find.pick
+        s.roll_hits(-99999.0)
+        assert was > HITS_SEEN - 1 && s.find.pick == HITS_SEEN - 1
+        // A window that gets lower keeps the choice and brings it into view.
+        s.win_h = 320.0
+        s.show_pick()
+        let first = (s.find.top / HIT_H + 0.5).to_u64()
+        assert s.find.pick == HITS_SEEN - 1 && s.find.pick >= first && s.find.pick < first + s.hits_seen()
+    }
+}

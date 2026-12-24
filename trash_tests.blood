@@ -1,0 +1,144 @@
+namespace bloodnote
+
+priv fn kept(name: str) -> str needs { std.sys.Fs } { read(std.path.join(".trash", name)) }
+
+test "a deleted note goes to the trash as it is on the page, and the next one opens" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["C", "B", "A"])?
+        s.open_note("B.md")
+        s.ed.buf.move_to(s.ed.buf.len(), false)
+        s.ed.type_text(", edited")
+        s.delete()
+        assert kept("B.md") == "B\nbody of B, edited" && read("B.md") == "(no file)"
+        assert s.title() != "B" && s.names.len() == 2 && s.notice.starts_with("B is in the trash")
+        assert !s.unsaved() && !s.alarm
+    }
+}
+
+test "after a deletion the note below opens, or the one above at the end, or a blank page" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["C", "B", "A"])?
+        s.open_note("B.md")
+        s.delete()
+        assert s.title() == "C"
+        s.delete()
+        assert s.title() == "A"
+        s.delete()
+        assert s.title() == "BloodNote" && s.ed.buf.text == "" && s.names.len() == 0
+        // Nothing is left to delete, and nothing pretends to be.
+        s.delete()
+        assert s.trashed.len() == 3 && s.names.len() == 0
+        for want in ["A", "C", "B"] {
+            s.undelete()
+            assert s.title() == want && s.ed.buf.text == "${want}\nbody of ${want}" && s.notice == ""
+        }
+        assert s.names.len() == 3
+        s.undelete()
+        assert s.notice.starts_with("Nothing to bring back") && s.title() == "B"
+    }
+}
+
+test "a note that comes back still has its cursor and undo" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["A", "B"])?
+        s.open_note("A.md")
+        s.ed.buf.move_to(s.ed.buf.len(), false)
+        s.ed.type_text(" more")
+        let caret = s.ed.buf.sel.caret
+        s.delete()
+        s.undelete()
+        assert s.title() == "A" && s.ed.buf.sel.caret == caret
+        s.ed.buf.undo()
+        assert s.ed.buf.text == "A\nbody of A"
+    }
+}
+
+test "notes with the same name never replace each other, in the trash or on the way back" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["Trip"])?
+        s.open_note("Trip.md")
+        s.delete()
+        s.ed.type_text("Trip\nsecond")
+        s.delete()
+        assert kept("Trip.md") == "Trip\nbody of Trip" && kept("Trip 2.md") == "Trip\nsecond"
+        s.ed.type_text("Trip\nthird")
+        s.undelete()
+        assert read("Trip.md") == "Trip\nthird" && s.title() == "Trip 2" && s.ed.buf.text == "Trip\nsecond"
+        s.undelete()
+        assert s.title() == "Trip 3" && s.ed.buf.text == "Trip\nbody of Trip"
+    }
+}
+
+test "deleting stops at a note that cannot be saved, and at an empty trash" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["A", "B"])?
+        s.open_note("A.md")
+        s.delete()
+        std.sys.Fs.remove_tree(std.path.join(NOTES, ".trash"))?
+        s.undelete()
+        assert s.title() == "B" && s.notice.starts_with("Can't bring back A") && s.names.len() == 1
+        std.sys.Fs.remove_tree(NOTES)?
+        std.sys.write_text(NOTES, "in the way")?
+        s.ed.type_text("precious ")
+        s.delete()
+        assert s.ed.buf.text.starts_with("precious ") && s.alarm && s.trashed.len() == 0
+    }
+}
+
+test "a note whose file is already gone still reaches the trash" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["A", "B"])?
+        s.open_note("A.md")
+        std.sys.Fs.remove("/notes/A.md")?
+        s.delete()
+        assert kept("A.md") == "A\nbody of A" && s.title() == "B"
+    }
+}
+
+test "deleting an untouched page only turns to the last note" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["A", "B"])?
+        s.delete()
+        assert s.title() == "B" && s.trashed.len() == 0 && s.notice == "" && kept("B.md") == "(no file)"
+    }
+}
+
+test "holding the delete key deletes one note" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["C", "B", "A"])?
+        s.open_note("A.md")
+        let first = s.press_delete()
+        let last = s.press_delete()
+        // The first press is over, but the key was still down after it.
+        s.release(first)
+        let _ = s.press_delete()
+        s.release(last)
+        assert s.trashed.len() == 1
+        let n = s.press_delete()
+        s.release(n)
+        let _ = s.press_delete()
+        assert s.trashed.len() == 2
+    }
+}
+
+test "deleting and bringing back work on this computer's own disk" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, bloodnote.editor.Metrics.Fixed } {
+        std.r#test.with_temp_dir("bloodnote") { root =>
+            let s = blank()
+            s.note.dir = root.clone()
+            let path = std.path.join(root, "Поездка 日本.md")
+            let gone = std.path.join(std.path.join(root, ".trash"), "Поездка 日本.md")
+            std.sys.write_text(path, "one\r\ntwo\r\n")?
+            s.open_note("Поездка 日本.md")
+            bloodnote.library.protect(path, true)?
+            s.delete()
+            assert s.notice == "Not deleted: Поездка 日本 is read-only" && s.title() == "Поездка 日本"
+            bloodnote.library.protect(path, false)?
+            s.delete()
+            assert std.sys.Fs.read_text(gone)? == "one\r\ntwo\r\n" && s.names.len() == 0
+            s.undelete()
+            assert std.sys.Fs.read_text(path)? == "one\r\ntwo\r\n" && s.title() == "Поездка 日本"
+            assert std.sys.Fs.list(std.path.join(root, ".trash"))?.len() == 0
+        }?
+    }
+}

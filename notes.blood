@@ -121,13 +121,7 @@ fn State.unpark(mut s: State, name: str) -> Option<Parked> needs { std.sys.Fs } 
 pub fn State.open_note(mut s: State, name: str) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     if name != s.note.name {
         if !s.keep(true) { return }
-        if s.unpark(name) is .Some(p) {
-            let Parked { note, ed } = move p
-            s.turn_to(move note, move ed)
-        } else if bloodnote.library.open(s.note.dir, name) is .Some(n) {
-            let ed = bloodnote.editor.Editor.open(n.saved, s.ed.view_w, s.ed.view_h)
-            s.turn_to(move n, move ed)
-        } else {
+        if !s.load(name) {
             s.tell("Can't open ${name}", false)
             s.restock()
             return
@@ -135,6 +129,26 @@ pub fn State.open_note(mut s: State, name: str) needs { std.sys.Fs, bloodnote.ed
     }
     if s.listing && s.covers() { s.show_list(false) }
     s.show_place()
+}
+
+/// Puts the note in file `name` on the page, as it was left if it was open before. Answers false,
+/// and changes nothing, if it can't be read. The caller has saved the note on the page.
+fn State.load(mut s: State, name: str) -> bool needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if s.unpark(name) is .Some(p) {
+        let Parked { note, ed } = move p
+        s.turn_to(move note, move ed)
+        return true
+    }
+    let .Some(n) = bloodnote.library.open(s.note.dir, name) else { return false }
+    let ed = bloodnote.editor.Editor.open(n.saved, s.ed.view_w, s.ed.view_h)
+    s.turn_to(move n, move ed)
+    true
+}
+
+fn State.turn_to_blank(mut s: State) needs { bloodnote.editor.Metrics } {
+    let ed = bloodnote.editor.Editor.open("", s.ed.view_w, s.ed.view_h)
+    let note = bloodnote.library.Note { dir: s.note.dir.clone() }
+    s.turn_to(move note, move ed)
 }
 
 /// Opens the next note down the list, or the one above.
@@ -153,9 +167,7 @@ pub fn State.step(mut s: State, down: bool) needs { std.sys.Fs, bloodnote.editor
 /// A blank page. The note before it stays where it is.
 pub fn State.fresh(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     if !s.keep(true) { return }
-    let ed = bloodnote.editor.Editor.open("", s.ed.view_w, s.ed.view_h)
-    let note = bloodnote.library.Note { dir: s.note.dir.clone() }
-    s.turn_to(move note, move ed)
+    s.turn_to_blank()
     if s.listing && s.covers() { s.show_list(false) }
     s.show_place()
 }

@@ -3,7 +3,7 @@
 A quiet, minimal Markdown notes app for Linux and Windows, written in
 [Blood](https://github.com/anomalyco/blood).
 
-**This is an early preview.** Writing, saving, the note list and search work. Deleting notes is next.
+**This is an early preview**, but writing, saving, the note list, search and deleting all work.
 
 ## Your notes
 
@@ -16,6 +16,9 @@ Each note is a plain Markdown file in the `Notes` folder in your home folder. To
 - The list (Ctrl+\) shows the note changed last at the top. It starts hidden.
 - Search (Ctrl+P) looks in names and text, for all the words you type, in any order. Opening a match
   takes you to the words.
+- A deleted note moves to the `.trash` folder inside your notes folder. Ctrl+Shift+D brings back what
+  you deleted since starting the app. For older ones, move the file back yourself. BloodNote never
+  empties the trash.
 - If another program changes a note while you are editing it, both versions are kept, in separate
   files.
 - If a note can't be saved, for example because its file is read-only, a red line says so, and BloodNote won't close without a warning.
@@ -80,6 +83,8 @@ BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote
 | Ctrl+N | New note |
 | Ctrl+\ | Show or hide the list of notes |
 | Ctrl+P | Find a note by any words in it |
+| Ctrl+D | Delete the open note, without asking |
+| Ctrl+Shift+D | Bring back the note deleted last |
 | Alt+Down, Alt+Up | Open the next note in the list, or the one above |
 | Ctrl+T | Switch between night and paper |
 | Ctrl+Z, Ctrl+Y | Undo, redo |

@@ -1,0 +1,87 @@
+/// Deleting notes, and bringing them back. A deleted note moves to a folder and is never erased.
+namespace bloodnote
+
+/// A held key repeats. After a deletion, the key counts again once it has been quiet this long.
+const HOLD_MS: i64 = 700
+
+/// A note deleted since the app started.
+pub struct Trashed {
+    /// Its file's name before, and the name it has in the trash.
+    name: str
+    kept: str
+}
+
+/// The delete key was pressed, or is being held. Answers a number for `release`.
+pub fn State.press_delete(mut s: State) -> u64 needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if !s.held { s.delete() }
+    s.held = true
+    s.holds += 1
+    s.holds
+}
+
+/// The key has been quiet since press number `n`, unless there was another press meanwhile.
+pub fn State.release(mut s: State, n: u64) { if n == s.holds { s.held = false } }
+
+/// Moves the open note to the trash and turns to the one nearest to it in the list.
+pub fn State.delete(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    // The trash gets the note as it is on the page.
+    if !s.keep(true) { return }
+    let title = s.title()
+    if s.note.is_protected() {
+        s.tell("Not deleted: ${title} is read-only", false)
+        return
+    }
+    let at = s.place() ?? 0
+    let name = s.note.name.clone()
+    if name != "" {
+        match try { s.note.discard()? } {
+            .Ok(kept) => s.trashed.push(Trashed { name: name.clone(), kept: kept.clone() })
+            .Err(e) => {
+                s.tell("Not deleted: ${e.kind.message()}", false)
+                return
+            }
+        }
+    }
+    s.restock()
+    s.turn_to_nearest(at)
+    s.show_place()
+    if name != "" { s.tell("${title} is in the trash. Ctrl+Shift+D brings it back", false) }
+}
+
+/// Opens the note at `at` in the list, or else the closest that opens, or else a blank page.
+fn State.turn_to_nearest(mut s: State, at: u64) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    let order: Vec<str> = []
+    for i in at..s.names.len() { order.push(s.names[i].clone()) }
+    let i = if at < s.names.len() { at } else { s.names.len() }
+    while i > 0 {
+        i -= 1
+        order.push(s.names[i].clone())
+    }
+    for name in order { if s.load(name) { return } }
+    s.turn_to_blank()
+}
+
+/// Brings back the note deleted last, and opens it.
+pub fn State.undelete(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if s.trashed.len() == 0 {
+        s.tell("Nothing to bring back. Notes deleted earlier are in the .trash folder", false)
+        return
+    }
+    if !s.keep(true) { return }
+    let last = s.trashed.len() - 1
+    let name = s.trashed[last].name.clone()
+    let kept = s.trashed[last].kept.clone()
+    match try { bloodnote.library.bring_back(s.note.dir, kept, name)? } {
+        .Ok(now) => {
+            s.trashed.truncate(last)
+            s.restock()
+            s.tell("", false)
+            s.open_note(now)
+        }
+        .Err(e) => {
+            // Someone emptied the trash, so go on to the one before it next time.
+            if e.kind is .NotFound { s.trashed.truncate(last) }
+            s.tell("Can't bring back ${bloodnote.library.stem_of(name)}: ${e.kind.message()}", false)
+        }
+    }
+}

@@ -19,6 +19,12 @@ pub enum Msg {
     Open(str)
     /// Open the next note down the list, or up.
     Step { down: bool }
+    /// Move the open note to the trash.
+    Delete
+    /// The delete key has been quiet since this press.
+    Release(u64)
+    /// Bring back the note deleted last.
+    Undelete
     ToggleList
     HideList
     ScrollList(f32)
@@ -58,6 +64,11 @@ pub struct State {
     /// The files in the notes folder, last changed first.
     names: Vec<str> = []
     parked: Vec<Parked> = []
+    /// Notes deleted since the app started, oldest first.
+    trashed: Vec<Trashed> = []
+    /// The delete key is down, and how often it was pressed or repeated.
+    held: bool = false
+    holds: u64 = 0
     /// Quick search is open.
     finding: bool = false
     find: Search = Search {}
@@ -189,7 +200,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             s.win_w = w
             s.win_h = h
             s.arrange()
-            s.scroll_hits(0.0)
+            s.show_pick()
             s.focus(focused)
         }
         .Tick => s.tick()
@@ -203,6 +214,12 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             cmds.focus(editor_id())
         }
         .Step { down } => s.step(down)
+        .Delete => {
+            let n = s.press_delete()
+            cmds.after(std.time.millis(HOLD_MS), .Release(n))
+        }
+        .Release(n) => s.release(n)
+        .Undelete => s.undelete()
         .ToggleList => {
             let on = !s.listing
             s.show_list(on)
@@ -220,7 +237,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         }
         .Seek(change) => if s.find.field.apply_change(change) is .Changed | .Cut { s.seek() }
         .PickHit { down } => s.pick_hit(down)
-        .ScrollHits(by) => s.scroll_hits(by)
+        .ScrollHits(by) => s.roll_hits(by)
         .OpenPick => {
             let i = s.find.pick
             s.open_hit(i)

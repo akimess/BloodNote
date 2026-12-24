@@ -130,7 +130,9 @@ pub fn Doc.hit(d: Doc, words: Vec<str>) -> Hit {
     for in_title in [false, true] {
         for w in words {
             if std.text.contains(d.title_low, w) != in_title { continue }
-            let .Ok(low) = try { std.text.find_from(d.text_low, w, body_low)? } else { continue }
+            // The name stands for the first line, unless it leaves out this word.
+            let from: u64 = if in_title { body_low } else { 0 }
+            let .Ok(low) = try { std.text.find_from(d.text_low, w, from)? } else { continue }
             let lo = origin(d.text, d.text_low, low)
             let hi = origin(d.text, d.text_low, low + w.len())
             h.at = .Some(lo)
@@ -138,7 +140,7 @@ pub fn Doc.hit(d: Doc, words: Vec<str>) -> Hit {
             return h
         }
     }
-    // The match is in the title line, so show how the note goes on.
+    // The name says it all, so show how the note goes on.
     while body < d.text.len() && std.text.trim(d.text[body..line_end(d.text, body)]) == "" { body = line_end(d.text, body) + 1 }
     if body < d.text.len() {
         let (_, mark) = bloodnote.editor.classify(d.text[body..line_end(d.text, body)])
@@ -229,10 +231,29 @@ pub fn State.scroll_hits(mut s: State, by: f32) {
 pub fn State.pick_hit(mut s: State, down: bool) {
     if down && s.find.pick + 1 < s.find.hits.len() { s.find.pick += 1 }
     if !down && s.find.pick > 0 { s.find.pick -= 1 }
+    s.show_pick()
+}
+
+/// Scrolls the matches just enough to show the picked one.
+pub fn State.show_pick(mut s: State) {
+    s.scroll_hits(0.0)
     let y = s.find.pick.to_f32() * HIT_H
     let last = (s.hits_seen() - 1).to_f32() * HIT_H
     if y < s.find.top { s.scroll_hits(y - s.find.top) }
     else if y > s.find.top + last { s.scroll_hits(y - last - s.find.top) }
+}
+
+/// The first match on screen.
+pub fn State.first_hit(s: State) -> u64 { (s.find.top / HIT_H + 0.5).to_u64() }
+
+/// Scrolls the matches with the wheel. The choice goes along at the edges, so Enter never opens a
+/// note that is out of view.
+pub fn State.roll_hits(mut s: State, by: f32) {
+    s.scroll_hits(by)
+    let first = s.first_hit()
+    let last = first + s.hits_seen() - 1
+    if s.find.pick < first { s.find.pick = first }
+    if s.find.pick > last { s.find.pick = last }
 }
 
 /// Opens a match, at the words that were looked for.

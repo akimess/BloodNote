@@ -22,6 +22,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         let alt = ui.Mods { opt: true }
         v.key(.Char { ch: '\\' }, ctrl, .ToggleList)
         v.key(.Escape, ui.Mods {}, .HideList)
+        v.key(.Char { ch: 'd' }, ctrl, .Delete)
+        // With Shift, some systems send the capital letter.
+        let back = ui.Mods { cmd: true, shift: true }
+        v.key(.Char { ch: 'd' }, back, .Undelete)
+        v.key(.Char { ch: 'D' }, back, .Undelete)
         v.key(.Up, alt, .Step { down: false })
         v.key(.Down, alt, .Step { down: true })
         v.row("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: s.page_left(), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
@@ -50,7 +55,7 @@ fn draw_search(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let w = if s.win_w < FINDER + 32.0 { s.win_w - 32.0 } else { FINDER }
     let left = std.f32.round((s.win_w - w) * 0.5)
     let n = s.find.hits.len()
-    let first = (s.find.top / HIT_H + 0.5).to_u64()
+    let first = s.first_hit()
     let end = first + s.hits_seen()
     if end > n { end = n }
     let rows = if n == 0 { 1 } else { end - first }

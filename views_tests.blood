@@ -16,7 +16,7 @@ priv fn send(mut w: ui.Scene<Msg>, mut s: State, ev: ui.Input) {
                 .ScrollList(by) => s.scroll_list(by)
                 .Open(name) => s.note.name = name.clone()
                 .EndFind => s.end_search()
-                .ScrollHits(by) => s.scroll_hits(by)
+                .ScrollHits(by) => s.roll_hits(by)
                 .OpenHit(i) => { s.note.name = s.find.hits[i].name.clone(); s.end_search() }
                 _ => ()
             }

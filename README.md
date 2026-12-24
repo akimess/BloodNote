@@ -190,3 +190,8 @@ Undo, redo, copy, cut, paste and select all are where you expect them.
 
 [`CLAUDE.md`](CLAUDE.md) describes the code, and [`WINDOWS.md`](WINDOWS.md) how Claude Code can build and
 test BloodNote on Windows.
+
+## Licence
+
+BloodNote is free to use, change and share under the [MIT License](LICENSE). The typeface in `assets/fonts`
+is not part of that and keeps its [own licence](assets/fonts/LICENSE.md).

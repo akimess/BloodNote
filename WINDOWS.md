@@ -5,13 +5,11 @@ happens. A failure is a useful result, not a mistake on your side.
 
 What is known so far:
 
-- Everything up to the normal folders (checks 1 to 63) worked on Windows 11 on 24 December 2026, with Clang 21.1.8
+- Everything up to installing (checks 1 to 69) worked on Windows 11 on 25 December 2026, with Clang 21.1.8
   and Windows SDK 10.0.26100. `reports/windows.md` has the details. Compare your results with it, then
   replace it with your own.
-- Not tried on Windows yet: the icon, and installing (checks 64 to 69). Those matter most in the next
-  run.
-- The icon and install steps of `tools\windows.ps1` were tried on Linux in Wine, with PowerShell 7 and a
-  stand-in for the app. Windows PowerShell 5.1 and the real app are new to them.
+- Not tried on Windows yet: the fixes for the last report (checks 70 to 73, and 8 and 65 again). Those
+  matter most in the next run.
 - Also not tried: Windows 10, other graphics cards, a PC without the Visual C++ runtime, and
   Chinese, Japanese or Korean input.
 
@@ -232,6 +230,23 @@ notes, so look at it and close it again, and never type in it:
 | 69 | Close it and run `remove` | The entry and `%LOCALAPPDATA%\Programs\BloodNote` are gone. `Notes` and `%LOCALAPPDATA%\bloodnote` are untouched |
 
 Ask whether the user wants to keep BloodNote. If so, run `install` once more.
+
+Then a busy clipboard. Use a test program that opens the clipboard and keeps it open for a set time, and
+press the keys in BloodNote meanwhile:
+
+| # | Do this | Expect |
+|---|---|---|
+| 70 | Keep it open for 0.1 s, and press Ctrl+X, Ctrl+C or Ctrl+V | All three work, just a moment later |
+| 71 | Keep it open for 2 s, and do the same | "Not cut", "Not copied" or "Not pasted" at the bottom. Ctrl+X leaves the text where it was |
+| 72 | Copy a picture, then press Ctrl+V. Do it again with an empty clipboard | Nothing happens, without a message or a wait |
+
+And the icon again:
+
+| # | Do this | Expect |
+|---|---|---|
+| 73 | Move the window to a screen with other scaling, and back | The title bar's icon is sharp on both |
+
+`tools\windows.ps1 build` should also work in the window set up for check 63 now.
 
 Then measure, with the app open and untouched:
 

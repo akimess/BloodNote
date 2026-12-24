@@ -24,6 +24,7 @@ real notes.
 | `notes.blood` | The list of notes, and moving between them |
 | `search.blood` | Quick search: matching, ranking and opening |
 | `trash.blood` | Deleting notes and bringing them back |
+| `clipboard.blood` | Cutting, copying and pasting |
 | `settings.blood` | The remembered theme and list |
 | `icon.blood` | The window's icon on Windows |
 | `library.blood` | Notes on disk: reading, saving, naming |

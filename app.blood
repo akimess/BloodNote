@@ -11,7 +11,7 @@ pub enum Msg {
     /// The window is up; give the page the keyboard.
     Start
     Editor(ui.InputEvent)
-    Window { w: f32, h: f32, focused: bool }
+    Window { w: f32, h: f32, scale: f32, focused: bool }
     /// Time to look at unsaved changes.
     Tick
     New
@@ -57,6 +57,8 @@ pub struct State {
     focused: bool = false
     win_w: f32 = W
     win_h: f32 = H
+    /// How much the screen enlarges everything.
+    scale: f32 = 1.0
     /// The list of notes is showing.
     listing: bool = false
     /// The writer wants the list beside the page, whenever the window has room for that.
@@ -217,24 +219,18 @@ fn past_first_line(text: str, caret: u64) -> bool {
     false
 }
 
-pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, Clipboard, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
     let told = s.notices
     match msg {
         .Start => cmds.focus(editor_id())
         .Editor(ev) => {
             // A click on the page puts away a list that covers it.
             if ev.kind is .Down { .. } && s.listing && s.covers() { s.show_list(false) }
-            match s.ed.input(ev) {
-                .Copy(text) => {
-                    // Some Windows programs show text without CRLF as one long line.
-                    let out: str = if std.os.target() is .Windows { bloodnote.editor.crlf(text) } else { text.clone() }
-                    let _ = ui.engine.host_clipboard_write(s.host, out)
-                }
-                .Paste => if ui.engine.host_clipboard_read(s.host) is .Some(text) { s.ed.type_text(text) }
-                .Nothing => ()
-            }
+            let want = s.ed.input(ev)
+            s.carry_out(want)
         }
-        .Window { w, h, focused } => {
+        .Window { w, h, scale, focused } => {
+            s.scale = scale
             s.fit(w, h)
             s.focus(focused)
         }

@@ -6,23 +6,25 @@ namespace bloodnote.icon
 /// The few Windows calls this takes. Windows and icons are plain numbers here, and 0 is none.
 pub extern service Win {
     fn module(name: u64) -> u64 = "GetModuleHandleW"
-    fn metric(which: i32) -> i32 = "GetSystemMetrics"
+    fn dpi(window: u64) -> u32 = "GetDpiForWindow"
+    fn metric(which: i32, dpi: u32) -> i32 = "GetSystemMetricsForDpi"
     fn load(module: u64, name: u64, kind: u32, w: i32, h: i32, flags: u32) -> u64 = "LoadImageW"
     fn thread() -> u32 = "GetCurrentThreadId"
     fn find(parent: u64, after: u64, @ptr kind: [u16], title: u64) -> u64 = "FindWindowExW"
     fn thread_of(window: u64, process: u64) -> u32 = "GetWindowThreadProcessId"
     fn send(window: u64, message: u32, size: u64, icon: u64) -> u64 = "SendMessageW"
+    fn drop(icon: u64) -> i32 = "DestroyIcon"
 }
 
 const IMAGE_ICON: u32 = 1
-const LR_SHARED: u32 = 0x8000
 const WM_SETICON: u32 = 0x80
 /// The icon's number in the program. `tools/windows.ps1` puts it there.
 const ICON: u64 = 1
 /// The name Blood gives its kind of window.
 const CLASS: str = "BloodUiWindowClass"
 
-/// Gives this program's window the icon that is in the program, if there is one.
+/// Gives this program's window the icon that is in the program, if there is one, in the sizes for the
+/// screen it is on.
 pub fn show() needs { Win } {
     if !(std.os.target() is .Windows) { return }
     let kind: Vec<u16> = []
@@ -36,10 +38,13 @@ pub fn show() needs { Win } {
         if Win.thread_of(window, 0) == Win.thread() { break }
     }
     let module = Win.module(0)
+    let dpi = Win.dpi(window)
     // The small one is for the title bar, the large one for the taskbar.
     let sizes: [(u64, i32, i32)] = [(0, 49, 50), (1, 11, 12)]
     for (size, wide, high) in sizes {
-        let icon = Win.load(module, ICON, IMAGE_ICON, Win.metric(wide), Win.metric(high), LR_SHARED)
-        if icon != 0 { let _ = Win.send(window, WM_SETICON, size, icon) }
+        let icon = Win.load(module, ICON, IMAGE_ICON, Win.metric(wide, dpi), Win.metric(high, dpi), 0)
+        if icon == 0 { continue }
+        let before = Win.send(window, WM_SETICON, size, icon)
+        if before != 0 { let _ = Win.drop(before) }
     }
 }

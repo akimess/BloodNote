@@ -22,7 +22,7 @@ fn font_dir() -> str needs { std.sys.Fs, std.sys.Env } {
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let fonts = font_dir()
-    provide { ui.WindowHost, bloodnote.icon.Win } {
+    provide { ui.WindowHost, WinClipboard, bloodnote.icon.Win } {
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         r.font(bloodnote.editor.FACE_TEXT, std.path.join(fonts, "iAWriterQuattroS-Regular.ttf"))
@@ -42,6 +42,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
         s.restock()
         if was.list { provide { bloodnote.editor.Metrics.Window(0) } { s.show_list(true) } }
         if trouble != "" { s.tell(trouble, true) }
+        let shown: f32 = 0.0
         while r.next(
             mut s,
             { s, mut sh =>
@@ -49,24 +50,28 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
                     kind: .Standard { initial_size: ui.app.Size.new(W, H), min: .Some(ui.app.Size.new(420.0, 320.0)) }
                     theme: if s.theme.dark { .Dark } else { .Light }
                 })
-                sh.on_change { w => .Window { w: w.w, h: w.h, focused: w.focused } }
+                sh.on_change { w => .Window { w: w.w, h: w.h, scale: w.scale, focused: w.focused } }
                 sh.on_close(.Quit)
                 if s.unsaved() { sh.every("save", std.time.millis(TICK_MS), .Tick) }
             },
             { _w, s, mut v => draw(s, mut v) },
             { mut s, move m, mut c =>
                 let host = s.host
-                provide { bloodnote.editor.Metrics.Window(host) } { update(mut s, move m, mut c) }
+                provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host) } { update(mut s, move m, mut c) }
             },
         ) {
             if s.host == 0 {
                 s.host = r.window_handle(ui.app.MAIN)
-                bloodnote.icon.show()
                 let host = s.host
                 // The first layout had no window to measure with, so open the note again.
                 provide { bloodnote.editor.Metrics.Window(host) } { s.ed = bloodnote.editor.Editor.open(s.note.saved, s.ed.view_w, s.ed.view_h) }
-                let _ = r.send(mut s, ui.app.MAIN, .Start, { mut s, move m, mut c => provide { bloodnote.editor.Metrics.Window(host) } { update(mut s, move m, mut c) } })
+                let _ = r.send(mut s, ui.app.MAIN, .Start, { mut s, move m, mut c => provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host) } { update(mut s, move m, mut c) } })
                 r.invalidate_all()
+            }
+            // Another screen can need another size of icon.
+            if s.scale != shown {
+                shown = s.scale
+                bloodnote.icon.show()
             }
         }
         if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }

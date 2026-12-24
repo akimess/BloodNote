@@ -1,4 +1,4 @@
-/// Colours. Two are built in; on Omarchy the desktop's own theme is used instead.
+/// Colours. There are two themes, night and paper.
 namespace bloodnote.theme
 
 @derive(Copy, Eq)

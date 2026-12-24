@@ -1,0 +1,66 @@
+namespace bloodnote
+
+/// Kept in a file, and busy until the clock gets to `ready` milliseconds.
+priv layer Clipboard.Busy(ready: u64): Clipboard needs { std.sys.Fs, std.sys.Clock } {
+    fn put(text: str) -> bool {
+        if std.sys.Clock.now() < ready * 1000000 { return false }
+        try { std.sys.write_text("/clipboard", text)? } is .Ok(_)
+    }
+    fn get() -> Option<str> {
+        if std.sys.Clock.now() < ready * 1000000 { return .None }
+        let text: Option<str> = try std.sys.Fs.read_text("/clipboard")
+        text
+    }
+    fn has_text() -> bool { std.sys.Fs.exists("/clipboard") ?? false }
+}
+
+priv fn holds() -> str needs { std.sys.Fs } { bloodnote.editor.normalize(std.sys.Fs.read_text("/clipboard") ?? "(empty)") }
+
+priv fn with_selected(text: str) -> State needs { bloodnote.editor.Metrics } {
+    let s = State { theme: bloodnote.theme.night(), ed: bloodnote.editor.Editor.open("", 960.0, 680.0), note: bloodnote.library.Note { dir: "/notes" } }
+    s.ed.type_text(text)
+    s.ed.buf.select(0, text.len())
+    s
+}
+
+test "cut text is only removed once the clipboard has it" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test } {
+        let s = with_selected("one\ntwo")
+        provide { Clipboard.Busy(100000) } { s.carry_out(.Cut("one\ntwo")) }
+        assert s.ed.buf.text == "one\ntwo" && holds() == "(empty)"
+        assert s.notice.starts_with("Not cut") && !s.alarm
+        provide { Clipboard.Busy(0) } { s.carry_out(.Cut("one\ntwo")) }
+        assert s.ed.buf.text == "" && holds() == "one\ntwo"
+    }
+}
+
+test "a clipboard that is busy for a moment is tried again" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test } {
+        let s = with_selected("tea")
+        provide { Clipboard.Busy(100) } { s.carry_out(.Cut("tea")) }
+        assert s.ed.buf.text == "" && holds() == "tea" && s.notice == ""
+        // The clock is at 100 now.
+        provide { Clipboard.Busy(200) } { s.carry_out(.Paste) }
+        assert s.ed.buf.text == "tea" && s.notice == ""
+    }
+}
+
+test "failed copies and pastes are mentioned, and an empty clipboard is not" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test } {
+        let s = with_selected("tea")
+        provide { Clipboard.Busy(100000) } {
+            s.carry_out(.Paste)
+            assert s.notice == "" && std.sys.Clock.now() == 0
+            s.carry_out(.Copy("tea"))
+            assert s.notice.starts_with("Not copied") && s.ed.buf.text == "tea"
+            std.sys.write_text("/clipboard", "cake")?
+            s.carry_out(.Paste)
+            assert s.notice.starts_with("Not pasted") && s.ed.buf.text == "tea"
+            // It never waits long, and never hides that saving failed.
+            assert std.sys.Clock.now() < 500 * 1000000
+            s.tell("Not saved: for a reason", true)
+            s.carry_out(.Cut("tea"))
+            assert s.alarm && s.notice == "Not saved: for a reason" && s.ed.buf.text == "tea"
+        }
+    }
+}

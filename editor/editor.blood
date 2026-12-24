@@ -16,7 +16,13 @@ enum Grab { Off, Letters, Span { lo: u64, hi: u64 } }
 
 /// Something only the window can do for the editor.
 @derive(Eq)
-pub enum Want { Nothing, Copy(str), Paste }
+pub enum Want {
+    Nothing
+    Copy(str)
+    /// Copy this, and take out the selection only if that worked.
+    Cut(str)
+    Paste
+}
 
 pub struct Editor {
     buf: Buffer
@@ -188,12 +194,7 @@ fn Editor.press_key(mut e: Editor, key: ui.KeyIn, m: ui.Mods) -> Want needs { Me
         }
         .SelectAll => e.buf.select(0, n)
         .Copy => if !e.buf.sel.is_empty() { return .Copy(e.buf.selected()) }
-        .Cut => if !e.buf.sel.is_empty() {
-            let cut = e.buf.selected()
-            let s = e.buf.insert("")
-            e.after(s)
-            return .Copy(move cut)
-        }
+        .Cut => if !e.buf.sel.is_empty() { return .Cut(e.buf.selected()) }
         .Paste => return .Paste
         .Undo => { let s = e.buf.undo(); e.after(s) }
         .Redo => { let s = e.buf.redo(); e.after(s) }

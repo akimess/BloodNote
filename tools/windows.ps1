@@ -111,7 +111,12 @@ public static class ProgramIcon {
 }
 
 $Installed = Join-Path $env:LOCALAPPDATA 'Programs\BloodNote'
-$StartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'BloodNote.lnk'
+
+function Get-StartMenuEntry {
+    $programs = [Environment]::GetFolderPath('Programs')
+    if (-not $programs) { throw "Windows doesn't say where this user's Start menu is." }
+    Join-Path $programs 'BloodNote.lnk'
+}
 
 # Windows doesn't let anyone change a program while it runs.
 function Assert-Closed {
@@ -123,10 +128,11 @@ function Assert-Closed {
 }
 
 function Install-App {
+    $link = Get-StartMenuEntry
     New-Item -ItemType Directory -Force "$Installed\fonts" | Out-Null
     Copy-Item 'build\BloodNote.exe' "$Installed\BloodNote.exe" -Force
     Copy-Item 'build\fonts\*' "$Installed\fonts" -Force
-    $entry = (New-Object -ComObject WScript.Shell).CreateShortcut($StartMenu)
+    $entry = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
     $entry.TargetPath = "$Installed\BloodNote.exe"
     $entry.WorkingDirectory = $Installed
     $entry.IconLocation = "$Installed\BloodNote.exe,0"
@@ -136,8 +142,9 @@ function Install-App {
 }
 
 function Remove-App {
+    $link = Get-StartMenuEntry
     if (Test-Path -LiteralPath $Installed) { Remove-Item -LiteralPath $Installed -Recurse -Force }
-    if (Test-Path -LiteralPath $StartMenu) { Remove-Item -LiteralPath $StartMenu -Force }
+    if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force }
     Write-Output 'BloodNote is removed. Your notes and settings are still there.'
 }
 

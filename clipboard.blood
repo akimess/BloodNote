@@ -1,0 +1,64 @@
+/// Cutting, copying and pasting. Windows lets one program at a time use the clipboard, and clipboard
+/// managers and remote desktops look at it after every copy, so it can be busy for a moment.
+namespace bloodnote
+
+/// The clipboard that all programs share.
+pub service Clipboard {
+    /// Answers whether the clipboard took the text.
+    fn put(text: str) -> bool
+    fn get() -> Option<str>
+    /// Whether it holds text that `get` should give, even while another program is using it.
+    fn has_text() -> bool
+}
+
+/// The one Windows call this takes. It works while the clipboard is busy.
+pub extern service WinClipboard {
+    fn has(format: u32) -> i32 = "IsClipboardFormatAvailable"
+}
+
+const CF_UNICODETEXT: u32 = 13
+
+pub layer Clipboard.Window(host: u64): Clipboard needs { ui.WindowHost, WinClipboard } {
+    fn put(text: str) -> bool { ui.engine.host_clipboard_write(host, text) }
+    fn get() -> Option<str> { ui.engine.host_clipboard_read(host) }
+    fn has_text() -> bool { std.os.target() is .Windows && WinClipboard.has(CF_UNICODETEXT) != 0 }
+}
+
+/// How often to try a busy clipboard, and the wait in between in milliseconds. That is under 0.2 s in
+/// all, and keys pressed meanwhile are handled afterwards, in order.
+const TRIES: u64 = 8
+const PAUSE_MS: i64 = 25
+
+fn put_patiently(text: str) -> bool needs { Clipboard, std.sys.Clock } {
+    // Some Windows programs show text without CRLF as one long line.
+    let out: str = if std.os.target() is .Windows { bloodnote.editor.crlf(text) } else { text.clone() }
+    for i in 0..TRIES {
+        if i > 0 { std.time.sleep(std.time.millis(PAUSE_MS)) }
+        if Clipboard.put(out) { return true }
+    }
+    false
+}
+
+/// Does what the editor can't do by itself. Text is only cut once the clipboard has it.
+pub fn State.carry_out(mut s: State, want: bloodnote.editor.Want) needs { Clipboard, bloodnote.editor.Metrics, std.sys.Clock } {
+    match want {
+        .Nothing => ()
+        .Copy(text) => if !put_patiently(text) { s.mention("Not copied: the clipboard didn't take it. Try again") }
+        .Cut(text) => if put_patiently(text) { s.ed.type_text("") } else { s.mention("Not cut: the clipboard didn't take it. Try again") }
+        .Paste => {
+            for i in 0..TRIES {
+                if i > 0 { std.time.sleep(std.time.millis(PAUSE_MS)) }
+                if Clipboard.get() is .Some(text) {
+                    s.ed.type_text(text)
+                    return
+                }
+                // Empty, or a picture.
+                if !Clipboard.has_text() { return }
+            }
+            s.mention("Not pasted: the clipboard is busy, or has over 1 MB of text")
+        }
+    }
+}
+
+/// Says something, unless a failed save is on screen. That matters more.
+fn State.mention(mut s: State, text: str) { if !s.alarm { s.tell(text, false) } }

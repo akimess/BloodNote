@@ -4,8 +4,8 @@ Package {
     entry: "bloodnote.main"
     caps: [.Fs, .Env, .Clock, .Stdio]
     // No C of its own: this lets `Metrics.Window` measure text through the `ui` package, and
-    // `icon.blood` give the window its icon on Windows.
-    ffi: Ffi { symbols: ["GetModuleHandleW", "GetSystemMetrics", "LoadImageW", "GetCurrentThreadId", "FindWindowExW", "GetWindowThreadProcessId", "SendMessageW"] }
+    // `icon.blood` and `clipboard.blood` make a few calls to Windows.
+    ffi: Ffi { symbols: ["GetModuleHandleW", "GetDpiForWindow", "GetSystemMetricsForDpi", "LoadImageW", "GetCurrentThreadId", "FindWindowExW", "GetWindowThreadProcessId", "SendMessageW", "DestroyIcon", "IsClipboardFormatAvailable"] }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }

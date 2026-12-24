@@ -33,7 +33,9 @@ test "cut and copy hand over the selection, and paste asks for text" {
         assert e.input(key(.Char { ch: 'c' }, CTRL)) == .Nothing
         let _ = e.input(key(.Char { ch: 'a' }, CTRL))
         assert e.input(key(.Char { ch: 'c' }, CTRL)) == .Copy("one two")
-        assert e.input(key(.Char { ch: 'x' }, CTRL)) == .Copy("one two")
+        assert e.input(key(.Char { ch: 'x' }, CTRL)) == .Cut("one two")
+        assert e.buf.text == "one two"
+        e.type_text("")
         assert e.buf.text == ""
         assert e.input(key(.Char { ch: 'v' }, CTRL)) == .Paste
         e.type_text("a\r\nb")

@@ -1,0 +1,57 @@
+/// BloodNote's window: fonts, the event loop, and closing down.
+namespace bloodnote
+
+const W: f32 = 960.0
+const H: f32 = 680.0
+
+const WELCOME: str = "# A first look\n\nThis is the page you will write on. It is only a preview: nothing is saved yet, so do not keep anything here.\n\n## Things to try\n\n- Write headings, lists and quotes, and watch them take shape\n- Press Enter in a list to carry it on, and again to end it\n- Select, copy, cut, paste, undo and redo\n- Press Ctrl+T to switch between night and paper\n\n> The scariest moment is always just before you start.\n\nEverything else stays out of the way.\n"
+
+/// The folder with the bundled fonts: beside the program, or in the source tree.
+fn font_dir() -> str needs { std.sys.Fs, std.sys.Env } {
+    let args = std.os.args()
+    let exe: str = if args.len() > 0 { args[0].clone() } else { "" }
+    if std.os.target() is .Linux { exe = std.sys.Fs.read_link("/proc/self/exe") ?? exe }
+    let beside = std.path.join(std.path.parent(exe) ?? ".", "fonts")
+    for dir in [beside, "assets/fonts"] {
+        let probe = std.path.join(dir, "iAWriterQuattroS-Regular.ttf")
+        if std.sys.Fs.exists(probe) ?? false { return dir.clone() }
+    }
+    "assets/fonts"
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env } {
+    let fonts = font_dir()
+    provide { ui.WindowHost } {
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        r.font(bloodnote.editor.FACE_TEXT, std.path.join(fonts, "iAWriterQuattroS-Regular.ttf"))
+        r.font(bloodnote.editor.FACE_BOLD, std.path.join(fonts, "iAWriterQuattroS-Bold.ttf"))
+        let ed = provide { bloodnote.editor.Metrics.Window(0) } { bloodnote.editor.Editor.open(WELCOME, W, H) }
+        let s = State { theme: bloodnote.theme.night(), ed: move ed }
+        while r.next(
+            mut s,
+            { s, mut sh =>
+                sh.window_with(ui.app.MAIN, "BloodNote", ui.app.WindowSpec {
+                    kind: .Standard { initial_size: ui.app.Size.new(W, H), min: .Some(ui.app.Size.new(420.0, 320.0)) }
+                    theme: if s.theme.dark { .Dark } else { .Light }
+                })
+                sh.on_change { w => .Resized { w: w.w, h: w.h } }
+            },
+            { _w, s, mut v => draw(s, mut v) },
+            { mut s, move m, mut c =>
+                let host = s.host
+                provide { bloodnote.editor.Metrics.Window(host) } { update(mut s, move m, mut c) }
+            },
+        ) {
+            if s.host == 0 {
+                s.host = r.window_handle(ui.app.MAIN)
+                let host = s.host
+                // The first layout had no window to measure with, so open the note again.
+                provide { bloodnote.editor.Metrics.Window(host) } { s.ed = bloodnote.editor.Editor.open(WELCOME, s.ed.view_w, s.ed.view_h) }
+                let _ = r.send(mut s, ui.app.MAIN, .Start, { mut s, move m, mut c => provide { bloodnote.editor.Metrics.Window(host) } { update(mut s, move m, mut c) } })
+                r.invalidate_all()
+            }
+        }
+        if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }
+    }
+}

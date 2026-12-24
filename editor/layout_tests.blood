@@ -1,0 +1,101 @@
+namespace bloodnote.editor
+
+// `Metrics.Fixed` makes a body character 8.5 points wide, so 85 points hold ten.
+
+priv fn shape(l: Layout) -> str {
+    let out: str = ""
+    for p in l.paras {
+        for ln in p.lines { out.push("${ln.start}-${ln.end} ") }
+        out.push("| ")
+    }
+    out
+}
+
+test "Markdown markers set the kind of a line" {
+    assert classify("# Title") == (.Heading(1), 2)
+    assert classify("### Small") == (.Heading(3), 4)
+    assert classify("#tag") == (.Body, 0)
+    assert classify("####### x") == (.Body, 0)
+    assert classify("- milk") == (.Item, 2)
+    assert classify("  * nested") == (.Item, 4)
+    assert classify("12. twelve") == (.Item, 4)
+    assert classify("> said") == (.Quote, 2)
+    assert classify("2026 was") == (.Body, 0)
+    assert classify("") == (.Body, 0)
+}
+
+test "text wraps between words, and a long word breaks" {
+    provide { Metrics.Fixed } {
+        assert shape(Layout.new("one two three", 85.0)) == "0-8 8-13 | "
+        assert shape(Layout.new("abcdefghijklmno", 85.0)) == "0-10 10-15 | "
+        assert shape(Layout.new("a\n\nb", 85.0)) == "0-1 | 0-0 | 0-1 | "
+        assert shape(Layout.new("", 85.0)) == "0-0 | "
+    }
+}
+
+test "wrapped list lines hang under the text and heading marks sit in the margin" {
+    provide { Metrics.Fixed } {
+        let text = "- one two three\n# T"
+        let l = Layout.new(text, 102.0)
+        assert shape(l) == "0-10 10-15 | 0-3 | "
+        assert l.caret(text, 10).x == 17.0
+        assert l.caret(text, 0).x == 0.0
+        assert l.caret(text, 16).x == -27.0
+        assert l.caret(text, 18).x == 0.0
+    }
+}
+
+test "every caret position survives a round trip through a click" {
+    provide { Metrics.Fixed } {
+        let text = "# Head line that wraps\n\nbody é text here, and more of it\n- item one two three four\n> q"
+        let l = Layout.new(text, 120.0)
+        let i: u64 = 0
+        while i < text.len() {
+            let c = l.caret(text, i)
+            assert l.hit(text, c.x, c.y + c.h * 0.5) == i
+            i = std.text.next_grapheme(text, i)
+        }
+        assert l.hit(text, 0.0, -5.0) == 0
+        assert l.hit(text, 0.0, 9999.0) == text.len()
+    }
+}
+
+test "up and down keep the column" {
+    provide { Metrics.Fixed } {
+        let text = "abcdef\nab\nabcdef"
+        let l = Layout.new(text, 400.0)
+        let x = l.caret(text, 5).x
+        let mid = l.above_or_below(text, 5, true, x)
+        assert mid == 9
+        assert l.above_or_below(text, mid, true, x) == 15
+        assert l.above_or_below(text, 2, false, 17.0) == 0
+    }
+}
+
+test "home and end stay on a wrapped line" {
+    provide { Metrics.Fixed } {
+        let text = "one two three"
+        let l = Layout.new(text, 85.0)
+        assert l.line_ends(text, 2) == (0, 7)
+        assert l.line_ends(text, 9) == (8, 13)
+    }
+}
+
+test "editing a layout matches building it again" {
+    provide { Metrics.Fixed } {
+        let b = Buffer.new("# One\n\nsome words that wrap here\n- item\nlast")
+        let l = Layout.new(b.text, 100.0)
+        let edits: [(u64, u64, str); 8] = [
+            (0, 2, ""), (3, 3, "x\ny"), (5, 12, ""), (0, 0, "\n\n"), (9, 9, "longer words go in here ")
+            (2, 30, "z"), (1, 1, "- "), (0, 6, "")
+        ]
+        for e in edits {
+            if b.replace(e.0, e.1, e.2) is .Some(s) { l.edit(b.text, s) }
+            assert shape(l) == shape(Layout.new(b.text, 100.0))
+        }
+        while b.undo() is .Some(s) {
+            l.edit(b.text, s)
+            assert shape(l) == shape(Layout.new(b.text, 100.0))
+        }
+    }
+}

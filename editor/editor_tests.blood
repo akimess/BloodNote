@@ -1,0 +1,115 @@
+namespace bloodnote.editor
+
+priv fn key(k: ui.KeyIn, m: ui.Mods) -> ui.InputEvent {
+    ui.InputEvent { kind: .Key { key: k, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, mods: m, time_ns: 0 }
+}
+
+priv fn mouse(kind: ui.InputKind, x: f32, y: f32) -> ui.InputEvent {
+    ui.InputEvent { kind: kind.clone(), x, y, rect: ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, mods: ui.Mods {}, time_ns: 0 }
+}
+
+const PLAIN: ui.Mods = ui.Mods {}
+const CTRL: ui.Mods = ui.Mods { cmd: true }
+const SHIFT: ui.Mods = ui.Mods { shift: true }
+
+test "enter carries a list on, counts numbers up, and ends an empty item" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("- milk", 900.0, 600.0)
+        e.go(6, false)
+        let _ = e.input(key(.Enter, PLAIN))
+        assert e.buf.text == "- milk\n- "
+        let _ = e.input(key(.Enter, PLAIN))
+        assert e.buf.text == "- milk\n"
+        let n = Editor.open("  9. nine", 900.0, 600.0)
+        n.go(9, false)
+        let _ = n.input(key(.Enter, PLAIN))
+        assert n.buf.text == "  9. nine\n  10. "
+    }
+}
+
+test "cut and copy hand over the selection, and paste asks for text" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("one two", 900.0, 600.0)
+        assert e.input(key(.Char { ch: 'c' }, CTRL)) == .Nothing
+        let _ = e.input(key(.Char { ch: 'a' }, CTRL))
+        assert e.input(key(.Char { ch: 'c' }, CTRL)) == .Copy("one two")
+        assert e.input(key(.Char { ch: 'x' }, CTRL)) == .Copy("one two")
+        assert e.buf.text == ""
+        assert e.input(key(.Char { ch: 'v' }, CTRL)) == .Paste
+        e.type_text("a\r\nb")
+        assert e.buf.text == "a\nb"
+        let _ = e.input(key(.Char { ch: 'z' }, CTRL))
+        let _ = e.input(key(.Char { ch: 'z' }, CTRL))
+        assert e.buf.text == "one two"
+    }
+}
+
+test "app shortcuts pass through the editor, editing keys do not" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("x", 900.0, 600.0)
+        assert !e.takes(key(.Char { ch: 'n' }, CTRL)) && !e.takes(key(.Char { ch: 'p' }, CTRL))
+        assert !e.takes(key(.Escape, PLAIN)) && !e.takes(mouse(.Move, 1.0, 1.0))
+        assert e.takes(key(.Enter, PLAIN)) && e.takes(key(.Down, SHIFT)) && e.takes(key(.Char { ch: 'v' }, CTRL))
+    }
+}
+
+test "clicks place the caret, select words and lines, and dragging extends" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("alpha beta gamma\nnext", 900.0, 600.0)
+        let x = e.left() + 8.5 * 7.0
+        let y = ABOVE + 10.0
+        let _ = e.input(mouse(.Down { button: .Left, clicks: 1 }, x, y))
+        assert e.buf.sel == Selection.at(7) && e.dragging()
+        let _ = e.input(mouse(.Move, e.left() + 8.5 * 12.0, y))
+        assert e.buf.selected() == "eta g"
+        let _ = e.input(mouse(.Up { button: .Left }, x, y))
+        assert !e.dragging()
+        let _ = e.input(mouse(.Down { button: .Left, clicks: 2 }, x, y))
+        assert e.buf.selected() == "beta"
+        let _ = e.input(mouse(.Down { button: .Left, clicks: 3 }, x, y))
+        assert e.buf.selected() == "alpha beta gamma"
+    }
+}
+
+test "up and down pass through a short line and keep their column" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("abcdef\nab\nabcdef", 900.0, 600.0)
+        e.go(5, false)
+        let _ = e.input(key(.Down, PLAIN))
+        assert e.buf.sel.caret == 9
+        let _ = e.input(key(.Down, PLAIN))
+        assert e.buf.sel.caret == 15
+        let _ = e.input(key(.Up, SHIFT))
+        assert e.buf.sel == Selection { anchor: 15, caret: 9 }
+    }
+}
+
+test "the page follows the caret and never scrolls past its ends" {
+    provide { Metrics.Fixed } {
+        let text: str = ""
+        for i in 0..100u64 { text.push("line ${i}\n") }
+        let e = Editor.open(text, 900.0, 600.0)
+        let _ = e.input(key(.End, CTRL))
+        let y = e.top() + e.lay.caret(e.buf.text, e.buf.len()).y
+        assert y > 0.0 && y + 30.0 <= 600.0
+        let _ = e.input(mouse(.Wheel { dx: 0.0, dy: 99999.0, precise: true }, 0.0, 0.0))
+        assert e.scroll == ABOVE + 101.0 * 30.0 + BELOW - 600.0
+        let _ = e.input(key(.Home, CTRL))
+        assert e.scroll <= ABOVE
+        let _ = e.input(mouse(.Wheel { dx: 0.0, dy: -99999.0, precise: true }, 0.0, 0.0))
+        assert e.scroll == 0.0
+    }
+}
+
+test "tab indents and outdents a list item" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("- a", 900.0, 600.0)
+        e.go(3, false)
+        let _ = e.input(key(.Tab, PLAIN))
+        assert e.buf.text == "  - a" && e.buf.sel.caret == 5
+        let _ = e.input(key(.Tab, SHIFT))
+        assert e.buf.text == "- a" && e.buf.sel.caret == 3
+        let _ = e.input(key(.Tab, SHIFT))
+        assert e.buf.text == "- a"
+    }
+}

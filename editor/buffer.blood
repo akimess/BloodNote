@@ -1,0 +1,148 @@
+/// The text of one note: a UTF-8 string, a selection, and undo that steps by word instead of by
+/// keystroke. Offsets are bytes and always sit on grapheme boundaries.
+namespace bloodnote.editor
+
+/// What one edit did: `removed` bytes at `at` became `inserted` bytes.
+@derive(Copy, Eq, Show)
+pub struct Splice { at: u64, removed: u64, inserted: u64 }
+
+/// The selected span runs between `anchor` and `caret`; the caret is the end that moves.
+@derive(Copy, Eq, Show)
+pub struct Selection { anchor: u64 = 0, caret: u64 = 0 }
+
+pub fn Selection.at(pos: u64) -> Selection { Selection { anchor: pos, caret: pos } }
+pub fn Selection.lo(s: Selection) -> u64 { if s.anchor < s.caret { s.anchor } else { s.caret } }
+pub fn Selection.hi(s: Selection) -> u64 { if s.anchor < s.caret { s.caret } else { s.anchor } }
+pub fn Selection.is_empty(s: Selection) -> bool { s.anchor == s.caret }
+
+struct Change {
+    at: u64
+    removed: str
+    inserted: str
+    before: Selection
+    /// Typing may still extend this change.
+    open: bool
+}
+
+const MAX_UNDO: u64 = 1000
+
+pub struct Buffer {
+    text: str = ""
+    sel: Selection = Selection {}
+    /// Goes up with every change to the text, so a save can tell what it has written.
+    rev: u64 = 0
+    priv undo: Vec<Change> = []
+    priv redo: Vec<Change> = []
+}
+
+pub fn Buffer.new(text: str) -> Buffer { Buffer { text: text.clone() } }
+
+pub fn Buffer.len(b: Buffer) -> u64 { b.text.len() }
+
+pub fn Buffer.selected(b: Buffer) -> str { b.text[b.sel.lo()..b.sel.hi()].clone() }
+
+/// Moves the caret to `pos`. `extend` keeps the anchor, which selects. Ends the current undo step.
+pub fn Buffer.move_to(mut b: Buffer, pos: u64, extend: bool) {
+    let p = snap(b.text, pos)
+    b.sel = Selection { anchor: if extend { b.sel.anchor } else { p }, caret: p }
+    b.seal()
+}
+
+pub fn Buffer.select(mut b: Buffer, anchor: u64, caret: u64) {
+    b.sel = Selection { anchor: snap(b.text, anchor), caret: snap(b.text, caret) }
+    b.seal()
+}
+
+/// Stops later typing from joining the last undo step.
+pub fn Buffer.seal(mut b: Buffer) {
+    let n = b.undo.len()
+    if n > 0 { b.undo[n - 1].open = false }
+}
+
+/// Replaces the selection with `with` and leaves the caret after it.
+pub fn Buffer.insert(mut b: Buffer, with: str) -> Option<Splice> {
+    b.replace(b.sel.lo(), b.sel.hi(), with)
+}
+
+/// Replaces the bytes `lo..hi` with `with`. `.None` when nothing would change.
+pub fn Buffer.replace(mut b: Buffer, lo: u64, hi: u64, with: str) -> Option<Splice> {
+    if lo > hi || hi > b.text.len() { return .None }
+    if lo == hi && with.is_empty() { return .None }
+    let removed = b.text[lo..hi].clone()
+    let before = b.sel
+    let out = b.splice(lo, hi, with)
+    b.redo.clear()
+    let n = b.undo.len()
+    if n > 0 && removed.is_empty() && joins(b.undo[n - 1], lo, with) {
+        b.undo[n - 1].inserted.push(with)
+    } else {
+        let open = removed.is_empty() && !has_newline(with)
+        b.undo.push(Change { at: lo, removed: move removed, inserted: with.clone(), before, open })
+        if b.undo.len() > MAX_UNDO { b.undo.drop_front(b.undo.len() - MAX_UNDO) }
+    }
+    b.sel = Selection.at(lo + with.len())
+    .Some(out)
+}
+
+/// Takes back the last step and restores the selection it started from.
+pub fn Buffer.undo(mut b: Buffer) -> Option<Splice> {
+    let .Some(c) = (try b.undo.pop()).ok() else { return .None }
+    let out = b.splice(c.at, c.at + c.inserted.len(), c.removed)
+    b.sel = c.before
+    b.redo.push(move c)
+    b.seal()
+    .Some(out)
+}
+
+pub fn Buffer.redo(mut b: Buffer) -> Option<Splice> {
+    let .Some(c) = (try b.redo.pop()).ok() else { return .None }
+    let out = b.splice(c.at, c.at + c.removed.len(), c.inserted)
+    b.sel = Selection.at(c.at + c.inserted.len())
+    b.undo.push(move c)
+    b.seal()
+    .Some(out)
+}
+
+fn Buffer.splice(mut b: Buffer, lo: u64, hi: u64, with: str) -> Splice {
+    let next: str = ""
+    next.push(b.text[0..lo])
+    next.push(with)
+    next.push(b.text[hi..b.text.len()])
+    b.text = move next
+    b.rev += 1
+    Splice { at: lo, removed: hi - lo, inserted: with.len() }
+}
+
+/// Typing joins the step before it while it carries on from the same spot, up to the start of the
+/// next word: "hello world" undoes as " world", then "hello".
+fn joins(last: Change, at: u64, with: str) -> bool {
+    if !last.open || !last.removed.is_empty() || has_newline(with) || with.is_empty() { return false }
+    if last.at + last.inserted.len() != at { return false }
+    let n = last.inserted.len()
+    let after_space = n > 0 && last.inserted.byte(n - 1) == ' '
+    !(with.byte(0) == ' ' && !after_space)
+}
+
+fn has_newline(s: str) -> bool { std.bytes.count_byte(s, '\n') > 0 }
+
+/// `pos` moved down to a grapheme boundary inside `text`.
+pub fn snap(text: str, pos: u64) -> u64 {
+    let n = text.len()
+    ui.edit_snap(text, 0, n, if pos > n { n } else { pos })
+}
+
+/// Pasted and loaded text uses `\n` only; `.crlf` remembers what the file had.
+pub fn normalize(text: str) -> str {
+    let out: str = ""
+    let from: u64 = 0
+    let n = text.len()
+    for i in 0..n {
+        if text.byte(i) == '\r' {
+            out.push(text[from..i])
+            if i + 1 >= n || text.byte(i + 1) != '\n' { out.push("\n") }
+            from = i + 1
+        }
+    }
+    out.push(text[from..n])
+    out
+}

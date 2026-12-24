@@ -1,0 +1,12 @@
+/// BloodNote: a quiet place for plain Markdown notes.
+Package {
+    name: "bloodnote"
+    entry: "bloodnote.main"
+    caps: [.Fs, .Env, .Clock, .Stdio]
+    // No C of its own: this lets `Metrics.Window` measure text through the `ui` package.
+    ffi: Ffi { symbols: [] }
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+    ]
+}

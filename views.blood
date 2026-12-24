@@ -1,0 +1,104 @@
+/// What the window shows.
+namespace bloodnote
+
+const FIELD: str = "editor"
+
+/// The editor's node, for giving it the keyboard.
+pub fn editor_id() -> ui.Id { ui.key("root").child(FIELD) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.row("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
+        v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .FlipTheme)
+        v.key(.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
+        v.stack(FIELD, ui.Box { w: .Fill, h: .Fill }) { mut v => draw_page(s.ed, t, mut v) }
+        v.on_input { move e => if s.ed.takes(e) { .Send(.Editor(move e)) } else { .Pass } }
+    }
+}
+
+/// The lines on screen, placed from the first visible one.
+fn draw_page(e: bloodnote.editor.Editor, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let total: u64 = 0
+    let first: Option<u64> = .None
+    let end: u64 = 0
+    let top: f32 = 0.0
+    let y = e.top()
+    for p in e.lay.paras {
+        let h = bloodnote.editor.look(p.kind).height
+        for _ in 0..p.lines.len() {
+            if y + h > 0.0 && y < e.view_h {
+                if first is .None { first = .Some(total); top = y }
+                end = total + 1
+            }
+            y += h
+            total += 1
+        }
+    }
+    let from = first ?? 0
+    let at = ui.ListAt { first: from, end, anchor: from, top, count: total, ..ui.ListAt.none() }
+    v.list("lines", ui.Box { w: .Fill, h: .Fill }, at) { mut v =>
+        let row: u64 = 0
+        let start: u64 = 0
+        for p in e.lay.paras {
+            for i in 0..p.lines.len() {
+                if row >= from && row < end { draw_line(e, p, start, i, row, t, mut v) }
+                row += 1
+            }
+            start += p.len + 1
+        }
+    }
+}
+
+/// One line: the selection behind it, its Markdown marker, its text, then the caret.
+fn draw_line(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i: u64, row: u64, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let lk = bloodnote.editor.look(p.kind)
+    let font = ui.Font.sized(lk.size, lk.face)
+    let left = e.left()
+    let line = p.lines[i]
+    let lo = start + line.start
+    let hi = start + line.end
+    let marked = if i == 0 { p.prefix } else { 0 }
+    let body = lo + marked
+    let sel = e.buf.sel
+    let last = i + 1 == p.lines.len()
+    v.stack_ix(row, ui.Box { w: .Fill, h: .Fixed(lk.height) }) { mut v =>
+        let mark_x = left + p.marker_x()
+        let text_x = left + p.indent()
+        if !sel.is_empty() && sel.lo() <= hi && sel.hi() > lo && !(sel.lo() == hi && !last) {
+            let a = if sel.lo() > lo { sel.lo() } else { lo }
+            let b = if sel.hi() < hi { sel.hi() } else { hi }
+            let x0 = x_at(e, a, body, lo, mark_x, text_x, font, mut v)
+            let x1 = x_at(e, b, body, lo, mark_x, text_x, font, mut v)
+            // A selected line break shows as a sliver, so an empty line still looks selected.
+            if sel.hi() > hi && last { x1 += 7.0 }
+            block("sel", x0, 0.0, x1 - x0, lk.height, ui.Style { bg: .Some(t.select) }, mut v)
+        }
+        if marked > 0 { words("mark", e.buf.text[lo..body], mark_x, lk.height, font, t.faint, mut v) }
+        let ink = if p.kind is .Quote { t.dim } else { t.text }
+        if hi > body { words("text", e.buf.text[body..hi], text_x, lk.height, font, ink, mut v) }
+        if sel.caret >= lo && (sel.caret < hi || (last && sel.caret == hi)) {
+            let x = x_at(e, sel.caret, body, lo, mark_x, text_x, font, mut v)
+            let h = std.f32.round(lk.size * 1.4)
+            block("caret", x - 1.0, std.f32.round((lk.height - h) * 0.5), 2.0, h, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v)
+        }
+    }
+}
+
+fn x_at(e: bloodnote.editor.Editor, off: u64, body: u64, lo: u64, mark_x: f32, text_x: f32, font: ui.Font, mut v: ui.View<Msg>) -> f32 {
+    if off < body { mark_x + v.measure_text(e.buf.text[lo..off], font) }
+    else { text_x + v.measure_text(e.buf.text[body..off], font) }
+}
+
+fn words(key: str, text: str, x: f32, h: f32, font: ui.Font, ink: ui.Color, mut v: ui.View<Msg>) {
+    let w = v.measure_text(text, font)
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(h), pad: ui.Insets { left: x, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        let st = v.style(ui.Style { font, color: .Some(ink), skip_text_measure: true })
+        v.text_box("t", text, .Fixed(w + 24.0), .Fixed(h), st)
+    }
+}
+
+fn block(key: str, x: f32, y: f32, w: f32, h: f32, look: ui.Style, mut v: ui.View<Msg>) {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(y + h), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.rect("b", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(look) })
+    }
+}

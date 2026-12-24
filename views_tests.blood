@@ -1,0 +1,45 @@
+namespace bloodnote
+
+/// A 960 x 680 page of `rows` lines with no window behind it.
+priv fn page(rows: u64) -> State {
+    let text: str = ""
+    for i in 0..rows { text.push("line ${i}\n") }
+    let ed = provide { bloodnote.editor.Metrics.Fixed } { bloodnote.editor.Editor.open(text, 960.0, 680.0) }
+    State { theme: bloodnote.theme.night(), ed: move ed }
+}
+
+priv fn send(mut w: ui.Scene<Msg>, mut s: State, ev: ui.Input) {
+    w.input_with(mut s, ev, { s, mut v => draw(s, mut v) }, { mut s, move m, move c =>
+        if m is .Editor(e) { provide { bloodnote.editor.Metrics.Fixed } { let _ = s.ed.input(e) } }
+        move c
+    })
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+}
+
+test "the wheel scrolls the page every time, both ways" {
+    let s = page(200)
+    let w = ui.Scene.open<Msg>(256, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    let was: f32 = 0.0
+    for _ in 0..8u64 {
+        send(mut w, mut s, .Wheel { x: 480.0, y: 300.0, dy: 36.0 })
+        assert s.ed.scroll > was
+        was = s.ed.scroll
+    }
+    send(mut w, mut s, .Wheel { x: 480.0, y: 300.0, dy: -36.0 })
+    assert s.ed.scroll < was
+}
+
+test "a click after scrolling lands on the line under the pointer" {
+    let s = page(200)
+    let w = ui.Scene.open<Msg>(256, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    send(mut w, mut s, .Wheel { x: 480.0, y: 300.0, dy: 600.0 })
+    send(mut w, mut s, .Down { x: 480.0, y: 300.0 })
+    let at = s.ed.lay.locate(s.ed.buf.sel.caret)
+    let y = s.ed.top() + at.y
+    assert y <= 300.0 && y + 30.0 > 300.0
+}

@@ -1,0 +1,167 @@
+# BloodNote on Windows: instructions for Claude
+
+BloodNote is developed on Linux. Your job is to build it on this Windows PC, test it, and report what
+happens. **It has never been built or run on Windows**, so a failure is a useful result, not a
+mistake on your side.
+
+What is known so far:
+
+- The Blood code compiles for Windows from Linux, up to the steps that need Microsoft's tools.
+- All 21 tests pass on Linux.
+- Another user reports that Blood's interface library builds and draws correctly on Windows 11 with
+  Clang 21.1.8 and Windows SDK 10.0.26100.
+- `tools\windows.ps1` was written on Linux and has not run on Windows. If it breaks, fix it and say
+  what you changed.
+
+## Ground rules
+
+- **Report app bugs; don't fix them here**, unless the user asks. The Linux side is changing the same
+  code. Fixes to `tools\windows.ps1` and this file are welcome.
+- Ask the user before installing anything. Some installers show an administrator prompt that only
+  they can accept.
+- Ask the user before committing or pushing, and never post to Blood's own repository.
+- Follow the rules in `CLAUDE.md` too.
+- The app saves nothing yet. Don't type anything into it that matters.
+
+## 1. Setup
+
+Needs 64-bit Windows 10 or 11 and a processor with AVX2 (roughly 2013 or newer). See what is already
+there:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\windows.ps1 doctor
+```
+
+Install only what it lists as missing, after asking the user:
+
+```powershell
+# Clang and lld-link
+winget install LLVM.LLVM --version 21.1.8
+
+# Microsoft's C++ tools and Windows SDK (several GB)
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+
+# Blood 0.0.22 (no administrator rights needed)
+Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.22/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.22
+```
+
+If another version of Clang is already installed, try it first and note the version. Run `doctor`
+again afterwards and keep its output for the report.
+
+## 2. Build and test
+
+Run these in order. Each command loads the 64-bit C++ tools itself, so a fresh shell each time is
+fine. Use a normal PowerShell, not a Developer one. The first run downloads Blood's packages.
+
+| Step | Command | Expect |
+|---|---|---|
+| Check | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 check` | `ok: check` |
+| Test | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 test` | `passed=21 failed=0` |
+| Build | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 build` | `build\bloodnote.exe` exists |
+
+If a step fails, save the full output and still try the next one: the app may build even if the tests
+don't. Common causes:
+
+| Error mentions | Meaning |
+|---|---|
+| `outside package root` | The C++ tools weren't loaded. Check `doctor`. |
+| `inline assembly keyword ... is not allowed` | This Clang and SDK pair trips a Blood safety check ([issue #214](https://github.com/anomalyco/blood/issues/214)). Try Clang 21.1.8. Don't work around the check. |
+| `unresolved external` or `machine type` | Probably 32-bit libraries. Look at `$env:LIB`. |
+| `VCRUNTIME140.dll` when starting the app | The Visual C++ runtime is missing ([issue #1470](https://github.com/anomalyco/blood/issues/1470)). |
+
+## 3. Try the app
+
+Start it so that you keep any error output:
+
+```powershell
+$app = Start-Process build\bloodnote.exe -PassThru -RedirectStandardError build\err.txt -RedirectStandardOutput build\out.txt
+```
+
+`$app` is gone if your next command runs in a new shell. Get it back with
+`$app = Get-Process bloodnote`, and call `$app.Refresh()` before reading its numbers again.
+
+You can send keys with `[System.Windows.Forms.SendKeys]::SendWait('^t')` and take screenshots with
+`CopyFromScreen`. Make the capturing process DPI-aware first, or the picture will be cropped or
+blurred. **Capture only BloodNote's window**, not the whole desktop, and bring it to the front before
+sending keys. Put screenshots in `build\shots`.
+
+Ask the user to try anything you can't drive yourself, and mark those results as theirs.
+
+| # | Do this | Expect |
+|---|---|---|
+| 1 | Start the app | A dark page headed "A first look", in iA Writer Quattro (a clean typeface with wide, even letters) |
+| 2 | Look closely at the text | Sharp, at this screen's scaling. Note the scaling percentage |
+| 3 | Press Ctrl+T twice | Changes to a warm light page, then back. The title bar follows |
+| 4 | Press Ctrl+End, type a few lines | Every letter appears, and the page follows the red cursor |
+| 5 | On a new line, type `* one`, Enter, `two`, Enter, Enter, `after` | The second line starts with `* ` by itself, and the list ends before `after` |
+| 6 | Press Ctrl+Z until nothing changes, then Ctrl+Y | The original text comes back exactly, then the edits return |
+| 7 | Click, double-click a word, drag over several lines | The cursor lands where clicked, the word is selected, the lines are selected |
+| 8 | Copy, cut and paste, also to and from Notepad | Text is unchanged, including `café 日本 👋` and line breaks |
+| 9 | Look at `日本 👋` in BloodNote | Real characters. They show as empty boxes on Linux |
+| 10 | Scroll with the wheel, both ways | Moves every notch |
+| 11 | Resize the window, narrow and wide | Text wraps again, and the column stays centred |
+| 12 | If a Chinese, Japanese or Korean keyboard is set up, type with it | Finished words are inserted. The unfinished text is not shown yet; that's known |
+| 13 | Press Ctrl+Q | The app closes with exit code 0 |
+
+Then measure, with the app open and untouched:
+
+- **Processor use when idle**, over 10 seconds, from `$app.CPU` before and after. Expect almost zero.
+- **The same after moving the mouse over the page and stopping.** Blood has a bug that can keep it
+  busy ([issue #2752](https://github.com/anomalyco/blood/issues/2752)). If it does, set
+  `$env:BLOOD_UI_PREFER_WARP = "1"`, start the app again and compare.
+- **Memory**, from `$app.WorkingSet64`. It is about 80 MB on Linux.
+
+Already known, so no need to report: a console window opens beside the app (build with `-NoConsole`
+to stop it), the `.exe` shows Blood's name in its properties, and the app freezes while its window is
+being dragged.
+
+Close the app with Ctrl+Q when you finish. If it hangs, stop only the process you started:
+`Stop-Process -Id $app.Id`.
+
+## 4. Report
+
+Write `reports/windows.md`:
+
+```markdown
+# Windows report, <date>
+
+**Result:** builds and runs / builds but ... / does not build
+**Commit:** <git rev-parse --short HEAD>
+
+## System
+<doctor output, plus screen scaling>
+
+## Build and test
+<check, test and build: passed or failed, and how long each took>
+
+## App checks
+| # | Result | Notes |
+|---|---|---|
+
+## Measurements
+<idle processor use, the same after moving the mouse, memory>
+
+## Problems
+<for each: what you did, what happened, and the full error text>
+
+## Changes made
+<anything you edited, and why>
+```
+
+Say plainly what you didn't test. Leave out user names, email addresses and personal folder paths,
+because this repository may become public.
+
+Show the user the result. If they agree, put the report on its own branch so the Linux side can read
+it:
+
+```powershell
+git switch -c windows-report
+git config user.email (git log -1 --format=%ae)   # keep the private no-reply address
+git add reports/windows.md
+git commit -m "Add Windows test report"
+git push -u origin windows-report
+```
+
+Add `tools\windows.ps1` or this file to the commit if you changed them. Include a screenshot only if
+it shows a problem, saved in `reports/`.

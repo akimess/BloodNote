@@ -1,0 +1,67 @@
+namespace bloodnote.editor
+
+priv fn typed(mut b: Buffer, s: str) {
+    let i: u64 = 0
+    while i < s.len() {
+        let next = std.text.next_grapheme(s, i)
+        let piece: str = s[i..next].clone()
+        let _ = b.insert(piece)
+        i = next
+    }
+}
+
+test "typing undoes one word at a time and redoes" {
+    let b = Buffer.new("")
+    typed(mut b, "hello big world")
+    assert b.text == "hello big world" && b.sel.caret == 15
+    let _ = b.undo()
+    assert b.text == "hello big"
+    let _ = b.undo()
+    assert b.text == "hello"
+    let _ = b.redo()
+    assert b.text == "hello big" && b.sel.caret == 9
+    typed(mut b, "!")
+    assert b.redo() is .None
+}
+
+test "a new line and a moved caret each start a new undo step" {
+    let b = Buffer.new("")
+    typed(mut b, "ab")
+    let _ = b.insert("\n")
+    typed(mut b, "cd")
+    b.move_to(0, false)
+    typed(mut b, "x")
+    assert b.text == "xab\ncd"
+    let _ = b.undo()
+    assert b.text == "ab\ncd"
+    let _ = b.undo()
+    assert b.text == "ab\n"
+    let _ = b.undo()
+    assert b.text == "ab"
+}
+
+test "replacing a selection restores it on undo" {
+    let b = Buffer.new("one two three")
+    b.select(4, 7)
+    assert b.selected() == "two"
+    assert b.insert("2") == .Some(Splice { at: 4, removed: 3, inserted: 1 })
+    assert b.text == "one 2 three" && b.sel == Selection.at(5)
+    let _ = b.undo()
+    assert b.text == "one two three" && b.sel == Selection { anchor: 4, caret: 7 }
+}
+
+test "a caret never lands inside a character" {
+    let b = Buffer.new("é👩‍👩‍👧x")
+    b.move_to(1, false)
+    assert b.sel.caret == 0
+    b.move_to(b.len() - 3, false)
+    assert b.sel.caret == 2
+    b.move_to(9999, false)
+    assert b.sel.caret == b.len()
+}
+
+test "Windows and old Mac line endings become plain newlines" {
+    assert normalize("a\r\nb\rc\n") == "a\nb\nc\n"
+    assert normalize("\r\n\r\n") == "\n\n"
+    assert normalize("plain text") == "plain text"
+}

@@ -1,0 +1,276 @@
+/// The writing surface: turns keys, clicks and scrolling into edits, and keeps the caret in view.
+namespace bloodnote.editor
+
+/// The widest a line of text gets, about 75 characters.
+const COLUMN: f32 = 640.0
+/// Room kept either side of the text, where heading markers hang.
+const GUTTER: f32 = 72.0
+const ABOVE: f32 = 84.0
+const BELOW: f32 = 160.0
+/// How close to the top or bottom edge the caret gets before the page scrolls.
+const MARGIN: f32 = 64.0
+
+/// What a press started, and so what dragging extends.
+@derive(Copy, Eq)
+enum Grab { Off, Letters, Span { lo: u64, hi: u64 } }
+
+/// Something only the window can do for the editor.
+@derive(Eq)
+pub enum Want { Nothing, Copy(str), Paste }
+
+pub struct Editor {
+    buf: Buffer
+    lay: Layout
+    scroll: f32 = 0.0
+    view_w: f32
+    view_h: f32
+    /// The column that up and down aim for, kept while only they are pressed.
+    priv goal: Option<f32> = .None
+    priv grab: Grab = .Off
+}
+
+fn column(view_w: f32) -> f32 {
+    let room = view_w - GUTTER * 2.0
+    if room > COLUMN { COLUMN } else if room < 120.0 { 120.0 } else { room }
+}
+
+pub fn Editor.open(text: str, view_w: f32, view_h: f32) -> Editor needs { Metrics } {
+    let buf = Buffer.new(normalize(text))
+    let lay = Layout.new(buf.text, column(view_w))
+    Editor { buf: move buf, lay: move lay, view_w, view_h }
+}
+
+pub fn Editor.left(e: Editor) -> f32 {
+    let x = (e.view_w - e.lay.width) * 0.5
+    if x > 0.0 { std.f32.floor(x) } else { 0.0 }
+}
+
+/// Where the first line's top is, measured from the top of the view.
+pub fn Editor.top(e: Editor) -> f32 { ABOVE - e.scroll }
+
+pub fn Editor.dragging(e: Editor) -> bool { !(e.grab is .Off) }
+
+pub fn Editor.resize(mut e: Editor, w: f32, h: f32) needs { Metrics } {
+    if w == e.view_w && h == e.view_h { return }
+    e.view_w = w
+    e.view_h = h
+    let col = column(w)
+    if col != e.lay.width { e.lay = Layout.new(e.buf.text, col) }
+    e.scroll_to(e.scroll)
+}
+
+fn Editor.scroll_to(mut e: Editor, y: f32) {
+    let max = ABOVE + e.lay.height() + BELOW - e.view_h
+    e.scroll = if y > max { max } else { y }
+    if e.scroll < 0.0 { e.scroll = 0.0 }
+}
+
+fn Editor.reveal(mut e: Editor) {
+    let s = e.lay.locate(e.buf.sel.caret)
+    let h = look(e.lay.paras[s.para].kind).height
+    let y = ABOVE + s.y
+    if y - MARGIN < e.scroll { e.scroll_to(y - MARGIN) }
+    else if y + h + MARGIN > e.scroll + e.view_h { e.scroll_to(y + h + MARGIN - e.view_h) }
+}
+
+/// Whether the editor wants this event, or leaves it for the app's shortcuts.
+pub fn Editor.takes(e: Editor, ev: ui.InputEvent) -> bool {
+    match ev.kind {
+        .Down { button, .. } => button is .Left
+        .Move => e.dragging()
+        .Up { .. } | .Cancel => e.dragging()
+        .Wheel { .. } | .Text { .. } => true
+        .Key { key, .. } => takes_key(key, ev.mods)
+        _ => false
+    }
+}
+
+fn takes_key(key: ui.KeyIn, m: ui.Mods) -> bool {
+    if !(ui.edit_key(key, m) is .Pass) { return true }
+    if m.cmd || m.ctrl || m.opt { return false }
+    key is .Up | .Down | .PageUp | .PageDown | .Enter | .Tab | .Space
+}
+
+pub fn Editor.input(mut e: Editor, ev: ui.InputEvent) -> Want needs { Metrics } {
+    match ev.kind {
+        .Down { clicks, .. } => e.press(ev.x, ev.y, clicks, ev.mods.shift)
+        .Move => e.drag(ev.x, ev.y)
+        .Up { .. } | .Cancel => { e.grab = .Off }
+        .Wheel { dy, precise, .. } => e.scroll_to(e.scroll + if precise { dy } else { dy * 3.0 })
+        .Text { text } => e.type_text(text)
+        .Key { key, .. } => return e.press_key(key, ev.mods)
+        _ => ()
+    }
+    .Nothing
+}
+
+fn Editor.at_point(e: Editor, x: f32, y: f32) -> u64 needs { Metrics } {
+    e.lay.hit(e.buf.text, x - e.left(), y - e.top())
+}
+
+fn Editor.press(mut e: Editor, x: f32, y: f32, clicks: u32, shift: bool) needs { Metrics } {
+    let at = e.at_point(x, y)
+    e.goal = .None
+    if clicks >= 3 {
+        let s = e.lay.locate(at)
+        e.grab = .Span { lo: s.at, hi: s.at + e.lay.paras[s.para].len }
+    } else if clicks == 2 {
+        let s = e.lay.locate(at)
+        let (lo, hi) = ui.edit_run(e.buf.text, s.at, e.lay.paras[s.para].len, at - s.at)
+        e.grab = .Span { lo: s.at + lo, hi: s.at + hi }
+    } else {
+        e.grab = .Letters
+        e.buf.move_to(at, shift)
+        return
+    }
+    if e.grab is .Span { lo, hi } { e.buf.select(lo, hi) }
+}
+
+fn Editor.drag(mut e: Editor, x: f32, y: f32) needs { Metrics } {
+    let at = e.at_point(x, y)
+    match e.grab {
+        .Off => return
+        .Letters => e.buf.move_to(at, true)
+        .Span { lo, hi } => if at < lo { e.buf.select(hi, at) } else { e.buf.select(lo, if at > hi { at } else { hi }) }
+    }
+    e.reveal()
+}
+
+/// Types or pastes `text` over the selection.
+pub fn Editor.type_text(mut e: Editor, text: str) needs { Metrics } {
+    let s = e.buf.insert(normalize(text))
+    e.after(s)
+}
+
+fn Editor.after(mut e: Editor, s: Option<Splice>) needs { Metrics } {
+    if s is .Some(done) { e.lay.edit(e.buf.text, done) }
+    e.goal = .None
+    e.scroll_to(e.scroll)
+    e.reveal()
+}
+
+fn Editor.go(mut e: Editor, to: u64, extend: bool) {
+    e.buf.move_to(to, extend)
+    e.goal = .None
+    e.reveal()
+}
+
+fn Editor.press_key(mut e: Editor, key: ui.KeyIn, m: ui.Mods) -> Want needs { Metrics } {
+    let n = e.buf.len()
+    if m.cmd && key is .Home { e.go(0, m.shift); return .Nothing }
+    if m.cmd && key is .End { e.go(n, m.shift); return .Nothing }
+    match ui.edit_key(key, m) {
+        .Move { unit, right, extend } => e.step(unit, right, extend)
+        .Delete { unit, right } => {
+            let sel = e.buf.sel
+            let to = if sel.is_empty() { e.target(unit, right) } else { sel.anchor }
+            let (lo, hi) = if to < sel.caret { (to, sel.caret) } else { (sel.caret, to) }
+            let s = e.buf.replace(lo, hi, "")
+            e.after(s)
+        }
+        .SelectAll => e.buf.select(0, n)
+        .Copy => if !e.buf.sel.is_empty() { return .Copy(e.buf.selected()) }
+        .Cut => if !e.buf.sel.is_empty() {
+            let cut = e.buf.selected()
+            let s = e.buf.insert("")
+            e.after(s)
+            return .Copy(move cut)
+        }
+        .Paste => return .Paste
+        .Undo => { let s = e.buf.undo(); e.after(s) }
+        .Redo => { let s = e.buf.redo(); e.after(s) }
+        .Pass => match key {
+            .Up => e.vertical(false, 1, m.shift)
+            .Down => e.vertical(true, 1, m.shift)
+            .PageUp => e.vertical(false, e.page(), m.shift)
+            .PageDown => e.vertical(true, e.page(), m.shift)
+            .Enter => e.new_line()
+            .Tab => e.tab(m.shift)
+            .Space => e.type_text(" ")
+            _ => ()
+        }
+    }
+    .Nothing
+}
+
+fn Editor.page(e: Editor) -> u64 {
+    let rows = ((e.view_h - MARGIN * 2.0) / 30.0).to_u64()
+    if rows < 1 { 1 } else { rows }
+}
+
+/// Where a step from the caret lands. `.Line` means the line on screen.
+fn Editor.target(e: Editor, unit: ui.CaretUnit, right: bool) -> u64 {
+    let at = e.buf.sel.caret
+    if unit is .Line {
+        let (lo, hi) = e.lay.line_ends(e.buf.text, at)
+        return if right { hi } else { lo }
+    }
+    ui.edit_step(e.buf.text, 0, e.buf.len(), at, right, unit)
+}
+
+priv fn Editor.step(mut e: Editor, unit: ui.CaretUnit, right: bool, extend: bool) {
+    let sel = e.buf.sel
+    // Left and right first collapse a selection to the side they point at.
+    if !extend && !sel.is_empty() && unit is .Grapheme {
+        e.go(if right { sel.hi() } else { sel.lo() }, false)
+        return
+    }
+    e.go(e.target(unit, right), extend)
+}
+
+priv fn Editor.vertical(mut e: Editor, down: bool, rows: u64, extend: bool) needs { Metrics } {
+    let at = e.buf.sel.caret
+    let x = e.goal ?? e.lay.caret(e.buf.text, at).x
+    for _ in 0..rows { at = e.lay.above_or_below(e.buf.text, at, down, x) }
+    e.go(at, extend)
+    e.goal = .Some(x)
+}
+
+/// Enter carries a list or quote on to the next line, and ends it from an empty one.
+fn Editor.new_line(mut e: Editor) needs { Metrics } {
+    let s = e.lay.locate(e.buf.sel.lo())
+    let kind = e.lay.paras[s.para].kind
+    let prefix = e.lay.paras[s.para].prefix
+    let carries = (kind is .Item | .Quote) && e.buf.sel.lo() >= s.at + prefix
+    if carries && e.lay.paras[s.para].len == prefix && e.buf.sel.is_empty() {
+        let cleared = e.buf.replace(s.at, s.at + prefix, "")
+        e.after(cleared)
+        return
+    }
+    let marker: str = e.buf.text[s.at..s.at + prefix].clone()
+    let with: str = "\n"
+    if carries { with.push(next_marker(marker)) }
+    let done = e.buf.insert(with)
+    e.after(done)
+}
+
+/// `3. ` is followed by `4. `; other markers repeat.
+fn next_marker(marker: str) -> str {
+    let i: u64 = 0
+    while i < marker.len() && marker.byte(i) == ' ' { i += 1 }
+    let from = i
+    let num: u64 = 0
+    while i < marker.len() && marker.byte(i) >= '0' && marker.byte(i) <= '9' {
+        num = num * 10 + (marker.byte(i) - '0').to_u64()
+        i += 1
+    }
+    if i == from { return marker.clone() }
+    "${marker[0..from]}${num + 1}. "
+}
+
+/// Tab indents a list item; anywhere else it types spaces.
+fn Editor.tab(mut e: Editor, back: bool) needs { Metrics } {
+    let sel = e.buf.sel
+    let s = e.lay.locate(sel.caret)
+    let item = e.lay.paras[s.para].kind is .Item
+    if !item || !sel.is_empty() {
+        if !back { e.type_text("    ") }
+        return
+    }
+    let has = e.lay.paras[s.para].len >= 2 && e.buf.text.byte(s.at) == ' ' && e.buf.text.byte(s.at + 1) == ' '
+    if back && !has { return }
+    let done = if back { e.buf.replace(s.at, s.at + 2, "") } else { e.buf.replace(s.at, s.at, "  ") }
+    e.after(done)
+    let to = if back { if sel.caret >= s.at + 2 { sel.caret - 2 } else { s.at } } else { sel.caret + 2 }
+    e.go(to, false)
+}

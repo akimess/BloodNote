@@ -1,0 +1,11 @@
+#!/bin/bash
+# Compiler wrapper for building BloodNote on Linux: BLOOD_CC=$PWD/tools/cc blood build
+#
+# Blood passes -fno-gnu-inline-asm to every dependency with C code, which stops that code from
+# using inline assembly. FreeType's own headers use it, so `ui` cannot build with the flag
+# (anomalyco/blood#229). This drops it for all dependencies; BloodNote's all come from Blood's repo.
+args=()
+for a in "$@"; do
+  [ "$a" = "-fno-gnu-inline-asm" ] || args+=("$a")
+done
+exec clang "${args[@]}"

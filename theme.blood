@@ -1,0 +1,34 @@
+/// Colours. Two are built in; on Omarchy the desktop's own theme is used instead.
+namespace bloodnote.theme
+
+@derive(Copy, Eq)
+pub struct Theme {
+    dark: bool
+    bg: ui.Color
+    text: ui.Color
+    /// Secondary text: quotes, the word count, other notes in the list.
+    dim: ui.Color
+    /// Markdown markers, which should be findable but not read.
+    faint: ui.Color
+    accent: ui.Color
+    select: ui.Color
+}
+
+/// Builds a whole theme from three colours, so every shade stays in one family.
+pub fn blend(dark: bool, bg: u32, fg: u32, accent: u32) -> Theme {
+    let b = ui.Color.from_rgb(bg, 1.0)
+    let f = ui.Color.from_rgb(fg, 1.0)
+    let a = ui.Color.from_rgb(accent, 1.0)
+    Theme {
+        dark
+        bg: b
+        text: f
+        dim: ui.Color.mix_srgb(b, f, 0.55)
+        faint: ui.Color.mix_srgb(b, f, 0.32)
+        accent: a
+        select: ui.Color.mix_srgb(b, a, if dark { 0.30 } else { 0.18 })
+    }
+}
+
+pub fn night() -> Theme { blend(true, 0x151514, 0xdedcd7, 0xe5484d) }
+pub fn paper() -> Theme { blend(false, 0xf8f5ef, 0x2b2926, 0xc4302b) }

@@ -1,0 +1,33 @@
+/// The app's state, and what each message does to it.
+namespace bloodnote
+
+@derive(Eq)
+pub enum Msg {
+    /// The window is up; give the page the keyboard.
+    Start
+    Editor(ui.InputEvent)
+    Resized { w: f32, h: f32 }
+    FlipTheme
+    Quit
+}
+
+pub struct State {
+    /// The native window, for the clipboard and for measuring text.
+    host: u64 = 0
+    theme: bloodnote.theme.Theme
+    ed: bloodnote.editor.Editor
+}
+
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, bloodnote.editor.Metrics } {
+    match msg {
+        .Start => cmds.focus(editor_id())
+        .Editor(ev) => match s.ed.input(ev) {
+            .Copy(text) => { let _ = ui.engine.host_clipboard_write(s.host, text) }
+            .Paste => if ui.engine.host_clipboard_read(s.host) is .Some(text) { s.ed.type_text(text) }
+            .Nothing => ()
+        }
+        .Resized { w, h } => s.ed.resize(w, h)
+        .FlipTheme => s.theme = if s.theme.dark { bloodnote.theme.paper() } else { bloodnote.theme.night() }
+        .Quit => cmds.quit()
+    }
+}

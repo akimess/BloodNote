@@ -1,0 +1,297 @@
+/// Where a note's text sits on screen: which kind of paragraph each line of Markdown is, where it
+/// wraps, and the way between byte offsets and points. An edit re-wraps only the paragraphs it touched.
+namespace bloodnote.editor
+
+/// Measures text. The window's fonts do it in the app; `Metrics.Fixed` does it in tests.
+pub service Metrics { fn width(text: [u8], size: f32, face: u64) -> f32; }
+
+pub layer Metrics.Window(host: u64): Metrics needs { ui.WindowHost } {
+    fn width(text: [u8], size: f32, face: u64) -> f32 {
+        ui.WindowHost.measure_text(host, text, size, face, text[0..0])
+    }
+}
+
+/// Every character is half as wide as its size.
+pub layer Metrics.Fixed: Metrics {
+    fn width(text: [u8], size: f32, _face: u64) -> f32 {
+        let chars: u64 = 0
+        for b in text { if b < 128 || b >= 192 { chars += 1 } }
+        chars.to_f32() * size * 0.5
+    }
+}
+
+pub const FACE_TEXT: u8 = 16
+pub const FACE_BOLD: u8 = 17
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Body, Heading { level: u8 }, Item, Quote }
+
+/// The type a paragraph is set in; `height` is the distance between its lines.
+@derive(Copy, Eq)
+pub struct Look { size: f32, face: u8, height: f32 }
+
+pub fn look(k: Kind) -> Look {
+    match k {
+        .Heading(1) => Look { size: 27.0, face: FACE_BOLD, height: 42.0 }
+        .Heading(2) => Look { size: 21.0, face: FACE_BOLD, height: 36.0 }
+        .Heading(_) => Look { size: 17.0, face: FACE_BOLD, height: 30.0 }
+        _ => Look { size: 17.0, face: FACE_TEXT, height: 30.0 }
+    }
+}
+
+/// A line of Markdown's kind, and how many bytes of marker (`## `, `- `, `> `) open it.
+pub fn classify(line: str) -> (Kind, u64) {
+    let n = line.len()
+    let i: u64 = 0
+    while i < n && line.byte(i) == '#' { i += 1 }
+    if i > 0 && i <= 6 && i < n && line.byte(i) == ' ' { return (.Heading(i.to_u8()), i + 1) }
+    i = 0
+    while i < n && line.byte(i) == ' ' { i += 1 }
+    if i + 1 < n && line.byte(i + 1) == ' ' {
+        let c = line.byte(i)
+        if c == '-' || c == '*' || c == '+' { return (.Item, i + 2) }
+        if c == '>' { return (.Quote, i + 2) }
+    }
+    let d = i
+    while d < n && d < i + 9 && line.byte(d) >= '0' && line.byte(d) <= '9' { d += 1 }
+    if d > i && d + 1 < n && line.byte(d) == '.' && line.byte(d + 1) == ' ' { return (.Item, d + 2) }
+    (.Body, 0)
+}
+
+/// One line on screen, as bytes from its paragraph's start.
+@derive(Copy, Eq, Show)
+pub struct Line { start: u64, end: u64 }
+
+/// One line of the file, wrapped. `len` leaves out the newline.
+pub struct Para {
+    len: u64
+    kind: Kind
+    prefix: u64
+    prefix_w: f32
+    lines: Vec<Line>
+}
+
+/// Where a paragraph's text starts: lists and quotes hang their wrapped lines under the text,
+/// and a heading's marker sits out in the margin.
+pub fn Para.indent(p: Para) -> f32 {
+    match p.kind { .Item | .Quote => p.prefix_w, _ => 0.0 }
+}
+
+/// Where the marker starts.
+pub fn Para.marker_x(p: Para) -> f32 { if p.kind is .Heading(_) { 0.0 - p.prefix_w } else { 0.0 } }
+
+pub fn Para.height(p: Para) -> f32 { p.lines.len().to_f32() * look(p.kind).height }
+
+/// One line of one paragraph: `at` is the paragraph's first byte and `y` the line's top.
+@derive(Copy, Eq, Show)
+pub struct Spot { para: u64, line: u64, at: u64, y: f32 }
+
+@derive(Copy, Eq, Show)
+pub struct Caret { x: f32, y: f32, h: f32 }
+
+pub struct Layout {
+    width: f32
+    paras: Vec<Para>
+}
+
+pub fn Layout.new(text: str, width: f32) -> Layout needs { Metrics } {
+    Layout { width, paras: wrap_all(text, width) }
+}
+
+pub fn Layout.height(l: Layout) -> f32 {
+    let h: f32 = 0.0
+    for p in l.paras { h += p.height() }
+    h
+}
+
+/// Brings the layout in line with `text`, which `s` has just produced.
+pub fn Layout.edit(mut l: Layout, text: str, s: Splice) needs { Metrics } {
+    let first: u64 = 0
+    let at: u64 = 0
+    while first + 1 < l.paras.len() && at + l.paras[first].len < s.at {
+        at += l.paras[first].len + 1
+        first += 1
+    }
+    let last = first
+    let end = at + l.paras[first].len
+    while last + 1 < l.paras.len() && end < s.at + s.removed {
+        last += 1
+        end += l.paras[last].len + 1
+    }
+    let fresh = wrap_all(text[at..end + s.inserted - s.removed], l.width)
+    if fresh.len() == 1 && first == last {
+        for p in move fresh { l.paras[first] = move p }
+        return
+    }
+    let next: Vec<Para> = Vec.with_capacity(l.paras.len() + fresh.len())
+    let old = std.mem.replace(mut l.paras, [])
+    let i: u64 = 0
+    let added = move fresh
+    for p in move old {
+        if i == first { for f in move added { next.push(move f) }; added = [] }
+        if i < first || i > last { next.push(move p) }
+        i += 1
+    }
+    l.paras = move next
+}
+
+fn wrap_all(text: str, width: f32) -> Vec<Para> needs { Metrics } {
+    let out: Vec<Para> = []
+    let from: u64 = 0
+    let n = text.len()
+    for i in 0..n {
+        if text.byte(i) == '\n' {
+            out.push(wrap(text[from..i], width))
+            from = i + 1
+        }
+    }
+    out.push(wrap(text[from..n], width))
+    out
+}
+
+fn wrap(line: str, width: f32) -> Para needs { Metrics } {
+    let (kind, prefix) = classify(line)
+    let lk = look(kind)
+    let n = line.len()
+    let prefix_w: f32 = if prefix > 0 { run_w(line, 0, prefix, lk) } else { 0.0 }
+    let p = Para { len: n, kind, prefix, prefix_w, lines: [] }
+    let room = width - p.indent()
+    if room < 40.0 { room = 40.0 }
+    let from: u64 = 0
+    let at = prefix
+    let x: f32 = 0.0
+    while at < n {
+        let word = at
+        while word < n && line.byte(word) != ' ' { word += 1 }
+        let next = word
+        while next < n && line.byte(next) == ' ' { next += 1 }
+        let w = run_w(line, at, word, lk)
+        if x > 0.0 && x + w > room {
+            p.lines.push(Line { start: from, end: at })
+            from = at
+            x = 0.0
+        }
+        if w > room {
+            let cut = fit(line, at, word, room, lk)
+            if cut < word {
+                p.lines.push(Line { start: from, end: cut })
+                from = cut
+                at = cut
+                x = 0.0
+                continue
+            }
+        }
+        x += w + run_w(line, word, next, lk)
+        at = next
+    }
+    p.lines.push(Line { start: from, end: n })
+    p
+}
+
+fn run_w(s: str, from: u64, to: u64, lk: Look) -> f32 needs { Metrics } {
+    if to <= from { return 0.0 }
+    Metrics.width(std.bytes.of_str(s)[from..to], lk.size, lk.face.to_u64())
+}
+
+/// Every grapheme boundary in `from..=to`.
+fn stops(s: str, from: u64, to: u64) -> Vec<u64> {
+    let out: Vec<u64> = [from]
+    let i = from
+    while i < to {
+        i = std.text.next_grapheme(s, i)
+        if i > to { i = to }
+        out.push(i)
+    }
+    out
+}
+
+/// The furthest boundary after `from` that still fits in `room`; at least one character.
+fn fit(s: str, from: u64, to: u64, room: f32, lk: Look) -> u64 needs { Metrics } {
+    let marks = stops(s, from, to)
+    let lo: u64 = 1
+    let hi = marks.len() - 1
+    while lo < hi {
+        let mid = (lo + hi + 1) / 2
+        if run_w(s, from, marks[mid], lk) <= room { lo = mid } else { hi = mid - 1 }
+    }
+    marks[lo]
+}
+
+/// The line that holds byte `off`. Where a line wraps, the offset belongs to the line below.
+pub fn Layout.locate(l: Layout, off: u64) -> Spot {
+    let at: u64 = 0
+    let y: f32 = 0.0
+    let i: u64 = 0
+    while i + 1 < l.paras.len() && off > at + l.paras[i].len {
+        y += l.paras[i].height()
+        at += l.paras[i].len + 1
+        i += 1
+    }
+    let line: u64 = 0
+    while line + 1 < l.paras[i].lines.len() && off - at >= l.paras[i].lines[line].end { line += 1 }
+    Spot { para: i, line, at, y: y + line.to_f32() * look(l.paras[i].kind).height }
+}
+
+fn Layout.x_of(l: Layout, text: str, s: Spot, off: u64) -> f32 needs { Metrics } {
+    let lk = look(l.paras[s.para].kind)
+    let prefix = l.paras[s.para].prefix
+    if off - s.at < prefix { return l.paras[s.para].marker_x() + run_w(text, s.at, off, lk) }
+    let start = l.paras[s.para].lines[s.line].start
+    let from = if start < prefix { prefix } else { start }
+    l.paras[s.para].indent() + run_w(text, s.at + from, off, lk)
+}
+
+pub fn Layout.caret(l: Layout, text: str, off: u64) -> Caret needs { Metrics } {
+    let s = l.locate(off)
+    Caret { x: l.x_of(text, s, off), y: s.y, h: look(l.paras[s.para].kind).height }
+}
+
+/// The first and last caret offsets on the line that holds `off`.
+pub fn Layout.line_ends(l: Layout, text: str, off: u64) -> (u64, u64) {
+    let s = l.locate(off)
+    line_ends_at(l, text, s)
+}
+
+fn line_ends_at(l: Layout, text: str, s: Spot) -> (u64, u64) {
+    let n = l.paras[s.para].lines.len()
+    let line = l.paras[s.para].lines[s.line]
+    let hi = s.at + line.end
+    // A wrapped line's end offset shows up on the next line, so stop one character short.
+    if s.line + 1 < n && line.end > line.start { hi = std.text.prev_grapheme(text, hi) }
+    (s.at + line.start, hi)
+}
+
+/// The offset nearest to the point `(x, y)`.
+pub fn Layout.hit(l: Layout, text: str, x: f32, y: f32) -> u64 needs { Metrics } {
+    if y < 0.0 { return 0 }
+    let at: u64 = 0
+    let top: f32 = 0.0
+    let i: u64 = 0
+    while i < l.paras.len() && y >= top + l.paras[i].height() {
+        top += l.paras[i].height()
+        at += l.paras[i].len + 1
+        i += 1
+    }
+    if i == l.paras.len() { return text.len() }
+    let h = look(l.paras[i].kind).height
+    let line = ((y - top) / h).to_u64()
+    if line >= l.paras[i].lines.len() { line = l.paras[i].lines.len() - 1 }
+    let s = Spot { para: i, line, at, y: top + line.to_f32() * h }
+    let (lo, hi) = line_ends_at(l, text, s)
+    let marks = stops(text, lo, hi)
+    let a: u64 = 0
+    let b = marks.len() - 1
+    while a < b {
+        let mid = (a + b) / 2
+        if l.x_of(text, s, marks[mid]) < x { a = mid + 1 } else { b = mid }
+    }
+    if a > 0 && x - l.x_of(text, s, marks[a - 1]) < l.x_of(text, s, marks[a]) - x { a -= 1 }
+    marks[a]
+}
+
+/// The offset one line up or down from `off`, as close to `x` as that line allows.
+pub fn Layout.above_or_below(l: Layout, text: str, off: u64, down: bool, x: f32) -> u64 needs { Metrics } {
+    let s = l.locate(off)
+    let y = if down { s.y + look(l.paras[s.para].kind).height + 1.0 } else { s.y - 1.0 }
+    l.hit(text, x, y)
+}

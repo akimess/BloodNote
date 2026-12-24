@@ -1,0 +1,72 @@
+# BloodNote
+
+A quiet, minimal Markdown notes app for Linux and Windows, written in
+[Blood](https://github.com/anomalyco/blood).
+
+**This is an early preview of the writing page. It does not save anything yet.**
+
+## Build on Windows
+
+You need 64-bit Windows 10 or 11 and a processor with AVX2 (roughly 2013 or newer).
+
+1. Install Git, Clang and Microsoft's C++ tools. In PowerShell:
+
+   ```powershell
+   winget install Git.Git
+   winget install LLVM.LLVM --version 21.1.8
+   winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+   ```
+
+   Clang 21.1.8 is the version Blood's interface library has been reported to work with on Windows.
+
+2. Install Blood 0.0.22. Its installer needs no administrator rights:
+
+   ```powershell
+   Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.22/tools/install/install.ps1 -OutFile install-blood.ps1
+   powershell -ExecutionPolicy Bypass -File install-blood.ps1 -Version 0.0.22
+   ```
+
+3. In a new PowerShell window, get the code, build it and start it:
+
+   ```powershell
+   git clone https://github.com/akimess/BloodNote.git
+   cd BloodNote
+   powershell -ExecutionPolicy Bypass -File tools\windows.ps1 build
+   .\build\bloodnote.exe
+   ```
+
+To move the app elsewhere, keep the `fonts` folder beside the `.exe`.
+
+If you use Claude Code on Windows, start it in this folder and ask it to follow
+[`WINDOWS.md`](WINDOWS.md). It covers setup, building, testing and reporting.
+
+A console window opens beside the app. Add `-NoConsole` to the build command to stop that.
+
+If the app keeps the processor busy after the mouse moves over it, try software drawing:
+`$env:BLOOD_UI_PREFER_WARP = "1"`, then start it again.
+
+## Build on Linux
+
+On Arch or Omarchy, install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then:
+
+```sh
+tools/setup-linux.sh                                       # clang, lld and wgpu-native; asks for your password
+BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote
+./build/bloodnote
+```
+
+`tools/cc` works around a Blood bug on Linux; the file explains what it does.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| Ctrl+T | Switch between night and paper |
+| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+A | Copy, cut, paste, select all |
+| Tab, Shift+Tab | Indent or outdent a list item |
+| Ctrl+Q | Quit |
+
+## Fonts
+
+iA Writer Quattro S, under the SIL Open Font License 1.1 (`assets/fonts/LICENSE.md`).

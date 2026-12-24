@@ -34,7 +34,7 @@ real notes.
 | `src/views/theme.blood` | Colours |
 | `src/views/icon.blood` | The window's icon on Windows |
 | `*_tests.blood` | Tests, beside the code they cover |
-| `assets/` | The bundled font and the app icon |
+| `assets/` | The bundled font, the app icon and the README's pictures |
 | `tools/` | Setup, build and install scripts |
 | `reports/` | The latest test report from Windows |
 

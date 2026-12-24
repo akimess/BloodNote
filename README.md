@@ -1,33 +1,94 @@
-# BloodNote
+<h1 align="center">
+  <img src="assets/icon/bloodnote.svg" width="112" alt=""><br>
+  BloodNote
+</h1>
 
-A quiet, minimal Markdown notes app for Linux and Windows, written in
-[Blood](https://github.com/anomalyco/blood).
+<p align="center">
+  <b>A quiet place to write.</b><br>
+  Plain Markdown notes for Linux and Windows.
+</p>
 
-**This is an early preview**, but writing, saving, the note list, search and deleting all work.
+<p align="center">
+  <a href="#install">Install</a> &nbsp;·&nbsp;
+  <a href="#keys">Keys</a> &nbsp;·&nbsp;
+  <a href="#your-notes-are-just-files">Your notes</a> &nbsp;·&nbsp;
+  <a href="#good-to-know">Good to know</a>
+</p>
 
-## Your notes
+<p align="center">
+  <img src="assets/readme/bloodnote.png" width="900" alt="BloodNote with a bread recipe open and the list of notes beside it. The left half shows the dark theme, the right half the light one.">
+</p>
 
-Each note is a plain Markdown file in the `Notes` folder in your home folder. To use another folder, set
-`BLOODNOTE_DIR` to its path.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p><b>Only the page</b></p>
+      <p>No toolbars, no buttons, no settings to get lost in. The list of notes appears when you ask for it, and steps aside when the window gets small.</p>
+    </td>
+    <td width="50%" valign="top">
+      <p><b>Saves by itself</b></p>
+      <p>Whenever you pause, switch windows or close the app. If saving ever fails, BloodNote says so and won't close without a warning.</p>
+    </td>
+  </tr>
+  <tr></tr>
+  <tr>
+    <td valign="top">
+      <p><b>Hard to lose anything</b></p>
+      <p>Deleted notes go to a trash folder that is never emptied. If another program changes the note you're writing, both versions are kept.</p>
+    </td>
+    <td valign="top">
+      <p><b>Night and paper</b></p>
+      <p>Two calm themes, one key apart: <kbd>Ctrl</kbd> <kbd>T</kbd>. Headings, lists and quotes take shape as you type, and lists carry on when you press <kbd>Enter</kbd>.</p>
+    </td>
+  </tr>
+</table>
 
-- Notes save by themselves when you pause, leave the window, start a new note or close the app.
-- The first line names the file, and the file is renamed when that line changes. Files you named
-  yourself keep their names.
-- The list (Ctrl+\) shows the note changed last at the top. In a narrow window it opens over
-  the page, and only for as long as you need it.
-- Search (Ctrl+P) looks in names and text, for all the words you type, in any order. Opening a match
-  takes you to the words.
-- A deleted note moves to the `.trash` folder inside your notes folder. Ctrl+Shift+D brings back what
-  you deleted since starting the app. For older ones, move the file back yourself. BloodNote never
-  empties the trash.
-- If another program changes a note while you are editing it, both versions are kept, in separate
-  files.
-- BloodNote remembers your theme and whether the list was open. That is kept outside your notes, in
-  `~/.local/state/bloodnote` on Linux and `%LOCALAPPDATA%\bloodnote` on Windows. With `BLOODNOTE_DIR`
-  set, it is kept in that folder instead, in a file called `.bloodnote`.
-- If a note can't be saved, for example because its file is read-only, a red line says so, and BloodNote won't close without a warning.
+## Find it by any word you remember
 
-## Install on Windows
+Press <kbd>Ctrl</kbd> <kbd>P</kbd> and type. BloodNote looks in names and text, for all your words in any order, and takes you straight to them.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/search-night.png">
+    <img src="assets/readme/search-paper.png" width="900" alt="Searching for bread finds five notes, each with the words around the match.">
+  </picture>
+</p>
+
+## Your notes are just files
+
+Each note is a plain `.md` file in the `Notes` folder in your home folder. There is no account, no cloud and no database, so any other editor can open them too.
+
+```
+Notes/
+├── Sunday bread.md      the first line names the file
+├── Packing list.md
+└── .trash/              deleted notes wait here
+```
+
+<details>
+<summary><b>More about names, the trash and settings</b></summary>
+<br>
+
+- **Names:** a note's file is renamed when its first line changes. Files you named yourself keep their
+  names.
+- **Trash:** <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> brings back what you deleted since starting the
+  app. For older notes, move the file out of `.trash` yourself.
+- **Another folder:** set `BLOODNOTE_DIR` to its path.
+- **Settings:** BloodNote remembers your theme and whether the list was open. That is kept outside your
+  notes, in `~/.local/state/bloodnote` on Linux and `%LOCALAPPDATA%\bloodnote` on Windows. With
+  `BLOODNOTE_DIR` set, it is kept in that folder instead, in a file called `.bloodnote`.
+
+</details>
+
+## Install
+
+> [!NOTE]
+> BloodNote is an early preview, and there is no ready-made download yet. The steps below build it on your
+> own computer.
+
+<details>
+<summary><b>Windows 10 or 11</b></summary>
+<br>
 
 You need 64-bit Windows 10 or 11 and a processor with AVX2 (roughly 2013 or newer).
 
@@ -64,17 +125,20 @@ To update, close BloodNote, run `git pull` and then the last command again. With
 To build without installing, use `build`. The app is then `build\BloodNote.exe`, and needs the `fonts`
 folder beside it. A console window opens with it, unless you add `-NoConsole`.
 
-If you use Claude Code on Windows, start it in this folder and ask it to follow
-[`WINDOWS.md`](WINDOWS.md). It covers setup, building, testing and reporting.
-
 If the app keeps the processor busy after the mouse moves over it, try software drawing:
 `$env:BLOOD_UI_PREFER_WARP = "1"`, then start it again.
 
-## Install on Linux
+</details>
 
-On Arch or Omarchy, install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then:
+<details>
+<summary><b>Arch Linux or Omarchy</b></summary>
+<br>
+
+Install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then:
 
 ```sh
+git clone https://github.com/akimess/BloodNote.git
+cd BloodNote
 tools/setup-linux.sh       # once: clang, lld and wgpu-native; asks for your password
 tools/install-linux.sh     # builds BloodNote and puts it in your app menu
 ```
@@ -92,22 +156,37 @@ BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote
 
 `tools/cc` works around a Blood bug on Linux; the file explains what it does.
 
+</details>
+
 ## Keys
 
-| Key | Does |
+| Press | To |
 |---|---|
-| Ctrl+N | New note |
-| Ctrl+\ | Show or hide the list of notes |
-| Ctrl+P | Find a note by any words in it |
-| Ctrl+D | Delete the open note, without asking |
-| Ctrl+Shift+D | Bring back the note deleted last |
-| Alt+Down, Alt+Up | Open the next note in the list, or the one above |
-| Ctrl+T | Switch between night and paper |
-| Ctrl+Z, Ctrl+Y | Undo, redo |
-| Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+A | Copy, cut, paste, select all |
-| Tab, Shift+Tab | Indent or outdent a list item |
-| Ctrl+Q | Quit |
+| <kbd>Ctrl</kbd> <kbd>N</kbd> | New note |
+| <kbd>Ctrl</kbd> <kbd>P</kbd> | Find a note by any words in it |
+| <kbd>Ctrl</kbd> <kbd>&#92;</kbd> | Show or hide the list of notes |
+| <kbd>Alt</kbd> <kbd>↓</kbd> &nbsp; <kbd>Alt</kbd> <kbd>↑</kbd> | Open the next note in the list, or the one above |
+| <kbd>Ctrl</kbd> <kbd>D</kbd> | Delete the open note, without asking |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> | Bring back the note deleted last |
+| <kbd>Ctrl</kbd> <kbd>T</kbd> | Switch between night and paper |
+| <kbd>Tab</kbd> &nbsp; <kbd>Shift</kbd> <kbd>Tab</kbd> | Indent or outdent a list item |
+| <kbd>Ctrl</kbd> <kbd>Q</kbd> | Quit |
 
-## Fonts
+Undo, redo, copy, cut, paste and select all are where you expect them.
 
-iA Writer Quattro S, under the SIL Open Font License 1.1 (`assets/fonts/LICENSE.md`).
+## Good to know
+
+- **Light on your computer:** it uses next to no processor time while you think, and about 100 MB of memory.
+- **Tested on** Omarchy and Windows 11. Windows 10 should work, but nobody has tried it yet.
+- **On Linux**, Japanese and Chinese characters and emoji show as empty boxes for now. The file keeps them
+  as they are.
+- **Notes over 4 MB** aren't opened, and are left as they are.
+
+## Made with
+
+- [Blood](https://github.com/anomalyco/blood), the language all of BloodNote is written in
+- [iA Writer Quattro](https://github.com/iaolo/iA-Fonts), the typeface, under the
+  [SIL Open Font License 1.1](assets/fonts/LICENSE.md)
+
+[`CLAUDE.md`](CLAUDE.md) describes the code, and [`WINDOWS.md`](WINDOWS.md) how Claude Code can build and
+test BloodNote on Windows.

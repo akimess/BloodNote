@@ -1,0 +1,45 @@
+/// BloodNote's icon on its own window, for Windows. Blood's windows come without one
+/// (anomalyco/blood#220), so the title bar and the taskbar would show a blank. Linux takes the icon
+/// from the menu entry instead.
+namespace bloodnote.icon
+
+/// The few Windows calls this takes. Windows and icons are plain numbers here, and 0 is none.
+pub extern service Win {
+    fn module(name: u64) -> u64 = "GetModuleHandleW"
+    fn metric(which: i32) -> i32 = "GetSystemMetrics"
+    fn load(module: u64, name: u64, kind: u32, w: i32, h: i32, flags: u32) -> u64 = "LoadImageW"
+    fn thread() -> u32 = "GetCurrentThreadId"
+    fn find(parent: u64, after: u64, @ptr kind: [u16], title: u64) -> u64 = "FindWindowExW"
+    fn thread_of(window: u64, process: u64) -> u32 = "GetWindowThreadProcessId"
+    fn send(window: u64, message: u32, size: u64, icon: u64) -> u64 = "SendMessageW"
+}
+
+const IMAGE_ICON: u32 = 1
+const LR_SHARED: u32 = 0x8000
+const WM_SETICON: u32 = 0x80
+/// The icon's number in the program. `tools/windows.ps1` puts it there.
+const ICON: u64 = 1
+/// The name Blood gives its kind of window.
+const CLASS: str = "BloodUiWindowClass"
+
+/// Gives this program's window the icon that is in the program, if there is one.
+pub fn show() needs { Win } {
+    if !(std.os.target() is .Windows) { return }
+    let kind: Vec<u16> = []
+    for i in 0..CLASS.len() { kind.push(CLASS.byte(i).to_u16()) }
+    kind.push(0)
+    let window: u64 = 0
+    loop {
+        window = Win.find(0, window, kind, 0)
+        if window == 0 { return }
+        // Other programs made with Blood have windows of the same kind.
+        if Win.thread_of(window, 0) == Win.thread() { break }
+    }
+    let module = Win.module(0)
+    // The small one is for the title bar, the large one for the taskbar.
+    let sizes: [(u64, i32, i32)] = [(0, 49, 50), (1, 11, 12)]
+    for (size, wide, high) in sizes {
+        let icon = Win.load(module, ICON, IMAGE_ICON, Win.metric(wide), Win.metric(high), LR_SHARED)
+        if icon != 0 { let _ = Win.send(window, WM_SETICON, size, icon) }
+    }
+}

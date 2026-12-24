@@ -1,16 +1,19 @@
-# Builds and tests BloodNote on Windows. From the repository folder, in a normal PowerShell window:
+# Builds, tests and installs BloodNote on Windows. From the repository folder, in a normal PowerShell window:
 #
 #   powershell -ExecutionPolicy Bypass -File tools\windows.ps1 doctor   # is everything installed?
 #   powershell -ExecutionPolicy Bypass -File tools\windows.ps1 check    # does the code compile?
 #   powershell -ExecutionPolicy Bypass -File tools\windows.ps1 test     # run the tests
-#   powershell -ExecutionPolicy Bypass -File tools\windows.ps1 build    # make build\bloodnote.exe
+#   powershell -ExecutionPolicy Bypass -File tools\windows.ps1 build    # make build\BloodNote.exe
+#   powershell -ExecutionPolicy Bypass -File tools\windows.ps1 install  # build, and add it to the Start menu
+#   powershell -ExecutionPolicy Bypass -File tools\windows.ps1 remove   # take it away; notes and settings stay
 #
-# Add -NoConsole to build to stop a console window opening beside the app.
+# Add -NoConsole to build to stop a console window opening beside the app. Install always does that.
+# It installs for you alone, so Windows doesn't ask for an administrator.
 #
 # Blood only accepts Microsoft's headers when the developer environment is loaded, and the usual
 # "Developer PowerShell" shortcut loads 32-bit tools. This script loads the 64-bit ones itself.
 param(
-    [ValidateSet('doctor', 'check', 'test', 'build')]
+    [ValidateSet('doctor', 'check', 'test', 'build', 'install', 'remove')]
     [string]$Task = 'build',
     [switch]$NoConsole
 )
@@ -45,6 +48,99 @@ function Show-Tool([string]$Name) {
     Write-Output "${Name}: $version ($($found.Source))"
 }
 
+# Puts the pictures from an .ico file into a program, as its icon number 1. Blood has no setting for
+# this yet (anomalyco/blood#1162).
+function Add-Icon([string]$Program, [string]$Icon) {
+    if (-not ('ProgramIcon' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+
+public static class ProgramIcon {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    static extern IntPtr BeginUpdateResourceW(string file, bool deleteExisting);
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    static extern bool UpdateResourceW(IntPtr update, IntPtr type, IntPtr name, ushort language, byte[] data, int size);
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    static extern bool EndUpdateResourceW(IntPtr update, bool discard);
+
+    static void Check(bool done) { if (!done) throw new Win32Exception(Marshal.GetLastWin32Error()); }
+
+    static void Put(IntPtr update, int type, int name, byte[] data) {
+        Check(UpdateResourceW(update, (IntPtr)type, (IntPtr)name, 0x409, data, data.Length));
+    }
+
+    public static void Set(string program, string icon) {
+        byte[] file = File.ReadAllBytes(icon);
+        IntPtr update = BeginUpdateResourceW(program, false);
+        Check(update != IntPtr.Zero);
+        try {
+            // A program lists its pictures like an .ico file does, but by number instead of by position.
+            MemoryStream list = new MemoryStream();
+            list.Write(file, 0, 6);
+            for (int i = 0; i < BitConverter.ToUInt16(file, 4); i++) {
+                int entry = 6 + 16 * i;
+                byte[] picture = new byte[BitConverter.ToInt32(file, entry + 8)];
+                Array.Copy(file, BitConverter.ToInt32(file, entry + 12), picture, 0, picture.Length);
+                Put(update, 3, i + 1, picture);
+                list.Write(file, entry, 12);
+                list.Write(BitConverter.GetBytes((ushort)(i + 1)), 0, 2);
+            }
+            Put(update, 14, 1, list.ToArray());
+        } catch {
+            EndUpdateResourceW(update, true);
+            throw;
+        }
+        Check(EndUpdateResourceW(update, false));
+    }
+}
+'@
+    }
+    # Windows wants full paths here: it doesn't know PowerShell's current folder.
+    $Program = (Resolve-Path -LiteralPath $Program).ProviderPath
+    $Icon = (Resolve-Path -LiteralPath $Icon).ProviderPath
+    # Virus scanners like to open a new program just when it is being changed, so try a few times.
+    for ($try = 1; ; $try++) {
+        try { [ProgramIcon]::Set($Program, $Icon); return } catch {
+            if ($try -eq 5) { throw "Could not add the icon to ${Program}: $($_.Exception.GetBaseException().Message)" }
+            Start-Sleep -Milliseconds 400
+        }
+    }
+}
+
+$Installed = Join-Path $env:LOCALAPPDATA 'Programs\BloodNote'
+$StartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'BloodNote.lnk'
+
+# Windows doesn't let anyone change a program while it runs.
+function Assert-Closed {
+    $program = "$Installed\BloodNote.exe"
+    if (-not (Test-Path -LiteralPath $program)) { return }
+    try { [IO.File]::Open($program, 'Open', 'ReadWrite', 'None').Dispose() } catch {
+        throw 'BloodNote is open. Close it, and then run this again.'
+    }
+}
+
+function Install-App {
+    New-Item -ItemType Directory -Force "$Installed\fonts" | Out-Null
+    Copy-Item 'build\BloodNote.exe' "$Installed\BloodNote.exe" -Force
+    Copy-Item 'build\fonts\*' "$Installed\fonts" -Force
+    $entry = (New-Object -ComObject WScript.Shell).CreateShortcut($StartMenu)
+    $entry.TargetPath = "$Installed\BloodNote.exe"
+    $entry.WorkingDirectory = $Installed
+    $entry.IconLocation = "$Installed\BloodNote.exe,0"
+    $entry.Description = 'Write notes in plain Markdown'
+    $entry.Save()
+    Write-Output 'BloodNote is in your Start menu.'
+}
+
+function Remove-App {
+    if (Test-Path -LiteralPath $Installed) { Remove-Item -LiteralPath $Installed -Recurse -Force }
+    if (Test-Path -LiteralPath $StartMenu) { Remove-Item -LiteralPath $StartMenu -Force }
+    Write-Output 'BloodNote is removed. Your notes and settings are still there.'
+}
+
 Add-ToPath "$env:ProgramFiles\LLVM\bin"
 Add-ToPath "$env:LOCALAPPDATA\Programs\Blood\bin"
 
@@ -63,6 +159,9 @@ if ($Task -eq 'doctor') {
     exit 0
 }
 
+if ($Task -in 'install', 'remove') { Assert-Closed }
+if ($Task -eq 'remove') { Remove-App; exit 0 }
+
 if (-not (Get-Command blood -ErrorAction SilentlyContinue)) { throw 'Blood is missing. See Setup in WINDOWS.md.' }
 Import-Msvc
 
@@ -73,12 +172,18 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 switch ($Task) {
     'check' { blood check }
     'test' { blood test }
-    'build' {
+    { $_ -in 'build', 'install' } {
         New-Item -ItemType Directory -Force 'build\fonts' | Out-Null
-        blood build -o 'build\bloodnote.exe'
+        # Windows shows this file name as the program's name, for example in Task Manager.
+        blood build -o 'build\BloodNote.exe'
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         Copy-Item 'assets\fonts\*' 'build\fonts' -Force
-        if ($NoConsole) { editbin /NOLOGO /SUBSYSTEM:WINDOWS 'build\bloodnote.exe' }
+        if ($NoConsole -or $Task -eq 'install') {
+            editbin /NOLOGO /SUBSYSTEM:WINDOWS 'build\BloodNote.exe'
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        Add-Icon 'build\BloodNote.exe' 'assets\icon\bloodnote.ico'
+        if ($Task -eq 'install') { Install-App }
     }
 }
 exit $LASTEXITCODE

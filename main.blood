@@ -22,7 +22,7 @@ fn font_dir() -> str needs { std.sys.Fs, std.sys.Env } {
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let fonts = font_dir()
-    provide { ui.WindowHost } {
+    provide { ui.WindowHost, bloodnote.icon.Win } {
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         r.font(bloodnote.editor.FACE_TEXT, std.path.join(fonts, "iAWriterQuattroS-Regular.ttf"))
@@ -61,6 +61,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
         ) {
             if s.host == 0 {
                 s.host = r.window_handle(ui.app.MAIN)
+                bloodnote.icon.show()
                 let host = s.host
                 // The first layout had no window to measure with, so open the note again.
                 provide { bloodnote.editor.Metrics.Window(host) } { s.ed = bloodnote.editor.Editor.open(s.note.saved, s.ed.view_w, s.ed.view_h) }

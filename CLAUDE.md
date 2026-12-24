@@ -25,6 +25,7 @@ real notes.
 | `search.blood` | Quick search: matching, ranking and opening |
 | `trash.blood` | Deleting notes and bringing them back |
 | `settings.blood` | The remembered theme and list |
+| `icon.blood` | The window's icon on Windows |
 | `library.blood` | Notes on disk: reading, saving, naming |
 | `views.blood` | Everything drawn on screen |
 | `theme.blood` | Colours |
@@ -43,8 +44,8 @@ real notes.
 | Test | `tools\windows.ps1 test` | `BLOOD_CC="$PWD/tools/cc" blood test` |
 | Build | `tools\windows.ps1 build` | `BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote` |
 
-On Linux, `tools/install-linux.sh` builds and installs into the user's home folder, so run it only if
-the user asks. Run `blood pkg fetch` once in a fresh clone. The Windows script does it for you.
+`tools/install-linux.sh` and `tools\windows.ps1 install` put the app into the user's home folder and
+menu, so run them only if the user agrees. On Linux, run `blood pkg fetch` once in a fresh clone. The Windows script does it for you.
 
 `blood lint` also reports on Blood's own packages. Only lines about `bloodnote` or files in this
 repository matter.

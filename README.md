@@ -27,7 +27,7 @@ Each note is a plain Markdown file in the `Notes` folder in your home folder. To
   set, it is kept in that folder instead, in a file called `.bloodnote`.
 - If a note can't be saved, for example because its file is read-only, a red line says so, and BloodNote won't close without a warning.
 
-## Build on Windows
+## Install on Windows
 
 You need 64-bit Windows 10 or 11 and a processor with AVX2 (roughly 2013 or newer).
 
@@ -48,21 +48,24 @@ You need 64-bit Windows 10 or 11 and a processor with AVX2 (roughly 2013 or newe
    powershell -ExecutionPolicy Bypass -File install-blood.ps1 -Version 0.0.22
    ```
 
-3. In a new PowerShell window, get the code, build it and start it:
+3. In a new PowerShell window, get the code, build it and add it to your Start menu:
 
    ```powershell
    git clone https://github.com/akimess/BloodNote.git
    cd BloodNote
-   powershell -ExecutionPolicy Bypass -File tools\windows.ps1 build
-   .\build\bloodnote.exe
+   powershell -ExecutionPolicy Bypass -File tools\windows.ps1 install
    ```
 
-To move the app elsewhere, keep the `fonts` folder beside the `.exe`.
+   It installs for you alone, in `%LOCALAPPDATA%\Programs\BloodNote`.
+
+To update, close BloodNote, run `git pull` and then the last command again. With `remove` instead of
+`install`, it takes the app away and leaves your notes and settings.
+
+To build without installing, use `build`. The app is then `build\BloodNote.exe`, and needs the `fonts`
+folder beside it. A console window opens with it, unless you add `-NoConsole`.
 
 If you use Claude Code on Windows, start it in this folder and ask it to follow
 [`WINDOWS.md`](WINDOWS.md). It covers setup, building, testing and reporting.
-
-A console window opens beside the app. Add `-NoConsole` to the build command to stop that.
 
 If the app keeps the processor busy after the mouse moves over it, try software drawing:
 `$env:BLOOD_UI_PREFER_WARP = "1"`, then start it again.

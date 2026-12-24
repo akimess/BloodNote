@@ -5,11 +5,13 @@ happens. A failure is a useful result, not a mistake on your side.
 
 What is known so far:
 
-- Everything up to held keys (checks 1 to 60) worked on Windows 11 on 24 December 2026, with Clang 21.1.8
+- Everything up to the normal folders (checks 1 to 63) worked on Windows 11 on 24 December 2026, with Clang 21.1.8
   and Windows SDK 10.0.26100. `reports/windows.md` has the details. Compare your results with it, then
   replace it with your own.
-- Not tried on Windows yet: the fixes for the last report, and starting without `BLOODNOTE_DIR`
-  (checks 61 to 63, and 57 and 58 again). Those matter most in the next run.
+- Not tried on Windows yet: the icon, and installing (checks 64 to 69). Those matter most in the next
+  run.
+- The icon and install steps of `tools\windows.ps1` were tried on Linux in Wine, with PowerShell 7 and a
+  stand-in for the app. Windows PowerShell 5.1 and the real app are new to them.
 - Also not tried: Windows 10, other graphics cards, a PC without the Visual C++ runtime, and
   Chinese, Japanese or Korean input.
 
@@ -61,7 +63,7 @@ fine. Use a normal PowerShell, not a Developer one. The first run downloads Bloo
 |---|---|---|
 | Check | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 check` | `ok: check` |
 | Test | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 test` | `failed=0`, and every test picked has passed |
-| Build | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 build` | `build\bloodnote.exe` exists |
+| Build | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 build` | `build\BloodNote.exe` exists, and no error about the icon |
 
 If a step fails, save the full output and still try the next one: the app may build even if the tests
 don't. Common causes:
@@ -211,6 +213,25 @@ way the user's own notes and settings are never touched:
 | # | Do this | Expect |
 |---|---|---|
 | 63 | Start the app, write a note, press Ctrl+T, close and start again | The note is in `Notes` in the first folder and the settings are in `bloodnote\settings.txt` in the second. Both come back |
+
+Then the icon: a sheet of paper with a red cursor and two lines.
+
+| # | Do this | Expect |
+|---|---|---|
+| 64 | Look at `build\BloodNote.exe` in Explorer, with small and with large icons | The icon, sharp at both sizes |
+| 65 | Start it, and look at the title bar, the taskbar and Alt+Tab | The same icon in all three, also on the 100% screen if there is one |
+
+Installing changes the user's own Start menu, so **ask the user first**. The installed app uses their real
+notes, so look at it and close it again, and never type in it:
+
+| # | Do this | Expect |
+|---|---|---|
+| 66 | Run `tools\windows.ps1 install` | "BloodNote is in your Start menu", without an administrator prompt |
+| 67 | Find BloodNote in the Start menu and open it | It has the icon, and no console window opens |
+| 68 | Run `install` and `remove` while it is open | Both say to close BloodNote first, and change nothing |
+| 69 | Close it and run `remove` | The entry and `%LOCALAPPDATA%\Programs\BloodNote` are gone. `Notes` and `%LOCALAPPDATA%\bloodnote` are untouched |
+
+Ask whether the user wants to keep BloodNote. If so, run `install` once more.
 
 Then measure, with the app open and untouched:
 

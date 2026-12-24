@@ -67,12 +67,21 @@ A console window opens beside the app. Add `-NoConsole` to the build command to 
 If the app keeps the processor busy after the mouse moves over it, try software drawing:
 `$env:BLOOD_UI_PREFER_WARP = "1"`, then start it again.
 
-## Build on Linux
+## Install on Linux
 
 On Arch or Omarchy, install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then:
 
 ```sh
-tools/setup-linux.sh                                       # clang, lld and wgpu-native; asks for your password
+tools/setup-linux.sh       # once: clang, lld and wgpu-native; asks for your password
+tools/install-linux.sh     # builds BloodNote and puts it in your app menu
+```
+
+To update, get the new code and run `tools/install-linux.sh` again, also while BloodNote is open.
+`tools/install-linux.sh remove` takes the app away and leaves your notes and settings.
+
+To build without installing:
+
+```sh
 blood pkg fetch
 BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote
 ./build/bloodnote

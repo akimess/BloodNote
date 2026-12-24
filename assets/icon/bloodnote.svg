@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>BloodNote</title>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="#f8f5ef"/>
+  <rect x="8.75" y="8.75" width="110.5" height="110.5" rx="27.25" fill="none" stroke="#2b2926" stroke-opacity=".16" stroke-width="1.5"/>
+  <rect x="32" y="32" width="10" height="64" rx="5" fill="#d8383c"/>
+  <rect x="54" y="40" width="44" height="12" rx="6" fill="#2b2926"/>
+  <rect x="54" y="76" width="28" height="12" rx="6" fill="#a39f98"/>
+</svg>

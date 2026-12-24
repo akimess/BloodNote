@@ -5,11 +5,11 @@ happens. A failure is a useful result, not a mistake on your side.
 
 What is known so far:
 
-- Writing, saving, the list of notes, search and deleting (checks 1 to 52) worked on Windows 11 on 24 December 2026, with Clang 21.1.8
+- Everything up to held keys (checks 1 to 60) worked on Windows 11 on 24 December 2026, with Clang 21.1.8
   and Windows SDK 10.0.26100. `reports/windows.md` has the details. Compare your results with it, then
   replace it with your own.
-- Not tried on Windows yet: remembering the theme and list, and held keys (checks 53 to 60, and 47
-  again). Those matter most in the next run.
+- Not tried on Windows yet: the fixes for the last report, and starting without `BLOODNOTE_DIR`
+  (checks 61 to 63, and 57 and 58 again). Those matter most in the next run.
 - Also not tried: Windows 10, other graphics cards, a PC without the Visual C++ runtime, and
   Chinese, Japanese or Korean input.
 
@@ -196,6 +196,21 @@ Then held keys. Try each with a wait of 1 s before the key repeats:
 | 58 | Do the same with Alt+F4, and with a double click on X | The same. Asking once more two seconds later closes the app |
 | 59 | Hold Ctrl+P for 3 seconds, then type | Search opens once and stays open, and takes the letters |
 | 60 | Hold Ctrl+Z after some typing, and Alt+Down with several notes | Both keep going while the key is down |
+
+And the fixes for the last report:
+
+| # | Do this | Expect |
+|---|---|---|
+| 61 | With unsaved text in a read-only note, click X about once a second | The third click closes the app |
+| 62 | Mark `.bloodnote` read-only and press Ctrl+T | The theme changes, a line says "Can't remember this for next time", and the file stays as it was |
+
+Last, the normal folders. Do this in a new PowerShell window. Set `USERPROFILE` and `LOCALAPPDATA` to two
+empty scratch folders there, remove `BLOODNOTE_DIR`, and look at all three before you start the app. That
+way the user's own notes and settings are never touched:
+
+| # | Do this | Expect |
+|---|---|---|
+| 63 | Start the app, write a note, press Ctrl+T, close and start again | The note is in `Notes` in the first folder and the settings are in `bloodnote\settings.txt` in the second. Both come back |
 
 Then measure, with the app open and untouched:
 

@@ -32,6 +32,8 @@ real notes.
 | `editor/layout.blood` | Line wrapping, Markdown line styles, text measuring |
 | `editor/editor.blood` | Keys, mouse, scrolling |
 | `*_tests.blood` | Tests, beside the code they cover |
+| `assets/` | The bundled font and the app icon |
+| `tools/` | Setup, build and install scripts |
 
 ## Commands
 
@@ -41,7 +43,8 @@ real notes.
 | Test | `tools\windows.ps1 test` | `BLOOD_CC="$PWD/tools/cc" blood test` |
 | Build | `tools\windows.ps1 build` | `BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote` |
 
-On Linux, run `blood pkg fetch` once in a fresh clone. The Windows script does it for you.
+On Linux, `tools/install-linux.sh` builds and installs into the user's home folder, so run it only if
+the user asks. Run `blood pkg fetch` once in a fresh clone. The Windows script does it for you.
 
 `blood lint` also reports on Blood's own packages. Only lines about `bloodnote` or files in this
 repository matter.

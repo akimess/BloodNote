@@ -179,7 +179,7 @@ pub fn bring_back(dir: str, kept: str, name: str) -> str needs { std.sys.Fs } fa
 }
 
 /// Whether someone marked the file read-only. Without permission bits, as in tests, nothing is.
-fn is_protected(path: str) -> bool needs { std.sys.Fs } {
+pub fn is_protected(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.stat(path)? } is .Ok(st) && st.mode != 0 && st.mode & 0o222 == 0
 }
 

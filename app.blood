@@ -41,7 +41,6 @@ pub enum Msg {
     Hush(u64)
     FlipTheme
     Quit
-    Calm(u64)
 }
 
 pub struct State {
@@ -72,9 +71,6 @@ pub struct State {
     parked: Vec<Parked> = []
     /// Notes deleted since the app started, oldest first.
     trashed: Vec<Trashed> = []
-    /// Closing was refused only a moment ago, and how often it was refused.
-    hasty: bool = false
-    refusals: u64 = 0
     /// Quick search is open.
     finding: bool = false
     find: Search = Search {}
@@ -85,6 +81,9 @@ pub struct State {
     alarm: bool = false
     /// Quitting was refused at this `rev`, so asking again means it.
     refused: Option<u64> = .None
+    /// When that warning first came up, and when closing was last tried.
+    warned_at: u64 = 0
+    asked_at: u64 = 0
 }
 
 pub fn State.unsaved(s: State) -> bool { s.ed.buf.rev != s.kept }
@@ -94,6 +93,10 @@ pub fn State.title(s: State) -> str {
     let n = s.note.name.len()
     if n > 3 { s.note.name[0..n - 3].clone() } else { "BloodNote" }
 }
+
+/// What the window is called. Linux takes the app's own name, which ties the window to its icon,
+/// from the first title a window has, so that one is always the same.
+pub fn State.window_title(s: State) -> str { if s.host == 0 { "BloodNote" } else { s.title() } }
 
 fn State.tell(mut s: State, text: str, alarm: bool) {
     s.notice = text.clone()
@@ -180,19 +183,23 @@ fn State.remember(mut s: State) needs { std.sys.Fs } {
     }
 }
 
-/// Asking again to close only counts after a pause this long. A held key or a double click asks many
-/// times over, and that must not throw text away. The slowest keys take a second to start repeating.
-const CALM_MS: i64 = 1200
+/// Asking again to close counts once the warning has been up this long, in milliseconds. The slowest
+/// keys take a second to start repeating.
+const WARNED_MS: u64 = 1200
 
-/// Nobody has asked to close since refusal number `n`, unless there was another one meanwhile.
-pub fn State.calm(mut s: State, n: u64) { if n == s.refusals { s.hasty = false } }
+/// It also takes a gap this long since the last try. A held key or a double click asks faster than
+/// that, and must never throw text away.
+const APART_MS: u64 = 600
 
-/// Whether the app may close: the note is safe, or the writer has been warned and asks again.
-pub fn State.may_quit(mut s: State) -> bool needs { std.sys.Fs } {
-    let asked = s.refused is .Some(rev) && rev == s.ed.buf.rev && !s.hasty
-    if s.keep(true) || asked { return true }
-    s.hasty = true
-    s.refusals += 1
+/// Whether the app may close at `now`: the note is safe, or the writer has been warned and asks again.
+pub fn State.may_quit(mut s: State, now: u64) -> bool needs { std.sys.Fs } {
+    let warned = s.refused is .Some(rev) && rev == s.ed.buf.rev
+    let meant = warned && now - s.warned_at >= WARNED_MS && now - s.asked_at >= APART_MS
+    if s.keep(true) || meant { return true }
+    s.asked_at = now
+    // The warning is up already, and trying to save has just renewed it.
+    if warned { return false }
+    s.warned_at = now
     s.refused = .Some(s.ed.buf.rev)
     let why = s.notice.clone()
     s.warn(why)
@@ -210,7 +217,7 @@ fn past_first_line(text: str, caret: u64) -> bool {
     false
 }
 
-pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, bloodnote.editor.Metrics, std.sys.Fs } {
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
     let told = s.notices
     match msg {
         .Start => cmds.focus(editor_id())
@@ -276,8 +283,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         }
         .Hush(n) => if n == s.notices && !s.alarm { s.notice = "" }
         .FlipTheme => s.flip_theme()
-        .Quit => if s.may_quit() { cmds.quit() } else { cmds.after(std.time.millis(CALM_MS), .Calm(s.refusals)) }
-        .Calm(n) => s.calm(n)
+        .Quit => if s.may_quit(std.sys.Clock.now() / 1000000) { cmds.quit() }
     }
     // A failed save stays on screen until it works. Anything else goes away by itself.
     if s.notices != told && !s.alarm && s.notice != "" { cmds.after(std.time.millis(NOTICE_MS), .Hush(s.notices)) }

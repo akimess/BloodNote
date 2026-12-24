@@ -62,7 +62,7 @@ test "a new note keeps the old one, and an untouched page leaves no file" {
         s.fresh()
         assert read("One.md") == "One" && s.ed.buf.text == "" && !s.unsaved() && s.title() == "BloodNote"
         s.ed.type_text("Two")
-        assert s.may_quit() && read("Two.md") == "Two" && read("One.md") == "One"
+        assert s.may_quit(0) && read("Two.md") == "Two" && read("One.md") == "One"
     }
 }
 
@@ -73,12 +73,11 @@ test "the app does not close or change notes over unsaved text without a warning
         s.ed.type_text("Precious")
         s.fresh()
         assert s.ed.buf.text == "Precious" && s.alarm
-        assert !s.may_quit() && s.unsaved()
+        assert !s.may_quit(0) && s.unsaved()
         // Writing on takes the warning back, so closing asks again.
         s.ed.type_text("!")
-        assert !s.may_quit()
-        s.calm(s.refusals)
-        assert s.may_quit()
+        assert !s.may_quit(5000)
+        assert s.may_quit(7000)
         // Once saving works again, it catches up by itself.
         std.sys.Fs.remove(NOTES)?
         for _ in 0..PATIENCE { s.tick() }
@@ -113,7 +112,7 @@ test "the offer to discard changes is on screen for as long as it stands" {
         std.sys.write_text(NOTES, "a file where the folder should be")?
         let s = blank()
         s.ed.type_text("precious")
-        let _ = s.may_quit()
+        let _ = s.may_quit(0)
         assert s.notice.ends_with("Close again to discard changes")
         // Neither another try at saving nor a look at another window takes it away.
         for _ in 0..PATIENCE { s.tick() }
@@ -124,9 +123,8 @@ test "the offer to discard changes is on screen for as long as it stands" {
         // More typing takes the offer back, on screen and in fact.
         s.ed.type_text("!")
         for _ in 0..PATIENCE { s.tick() }
-        assert s.alarm && !s.notice.contains("Close again") && !s.may_quit()
-        s.calm(s.refusals)
-        assert s.may_quit()
+        assert s.alarm && !s.notice.contains("Close again") && !s.may_quit(9000)
+        assert s.may_quit(11000)
     }
 }
 
@@ -189,18 +187,43 @@ test "settings that can't be kept are mentioned once, and never hide a warning" 
     }
 }
 
-test "a held key or a double click never throws text away" {
+/// Asks to close at each of these times. Answers which try worked, counted from 1, or 0 for none.
+priv fn tries(times: Vec<u64>) -> u64 needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    let s = blank()
+    s.ed.type_text("precious")
+    for i in 0..times.len() { if s.may_quit(times[i]) { return i + 1 } }
+    // However often it is asked, the warning says so once.
+    let said: u64 = 0
+    for _ in s.notice.split("Close again") { said += 1 }
+    assert said == 2
+    0
+}
+
+test "a held key or a double click never throws text away, and asking again at any pace closes" {
     provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
         std.sys.write_text(NOTES, "in the way")?
+        // Keys can wait from a quarter of a second to a second, and then repeat fast or slowly.
+        for wait in [250u64, 500, 1000] {
+            for gap in [33u64, 500] {
+                let times: Vec<u64> = [100]
+                for i in 0..40u64 { times.push(100 + wait + i * gap) }
+                assert tries(times) == 0
+            }
+        }
+        assert tries([0, 120]) == 0
+        assert tries([0, 120, 2000]) == 3
+        // Someone who clicks again about once a second.
+        assert tries([0, 900, 1800]) == 3
+        assert tries([0, 1300]) == 2
+    }
+}
+
+test "the window opens under the app's name, and then shows the note's" {
+    provide { bloodnote.editor.Metrics.Fixed } {
         let s = blank()
-        s.ed.type_text("precious")
-        assert !s.may_quit()
-        let first = s.refusals
-        // The key is still down, so its first pause doesn't count.
-        for _ in 0..50u64 { assert !s.may_quit() }
-        s.calm(first)
-        assert !s.may_quit() && s.notice.contains("Close again")
-        s.calm(s.refusals)
-        assert s.may_quit()
+        s.note.name = "Trip.md"
+        assert s.window_title() == "BloodNote"
+        s.host = 1
+        assert s.window_title() == "Trip"
     }
 }

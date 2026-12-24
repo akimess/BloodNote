@@ -22,7 +22,6 @@ pub enum Msg {
     /// Move the open note to the trash.
     Delete
     /// The delete key has been quiet since this press.
-    Release(u64)
     /// Bring back the note deleted last.
     Undelete
     ToggleList
@@ -42,6 +41,7 @@ pub enum Msg {
     Hush(u64)
     FlipTheme
     Quit
+    Calm(u64)
 }
 
 pub struct State {
@@ -60,15 +60,21 @@ pub struct State {
     win_h: f32 = H
     /// The list of notes is showing.
     listing: bool = false
+    /// The writer wants the list beside the page, whenever the window has room for that.
+    wants_list: bool = false
+    /// The settings file, or nothing when there is no place for one.
+    settings: str = ""
+    /// The writer has been told that settings can't be kept.
+    forgetful: bool = false
     list_scroll: f32 = 0.0
     /// The files in the notes folder, last changed first.
     names: Vec<str> = []
     parked: Vec<Parked> = []
     /// Notes deleted since the app started, oldest first.
     trashed: Vec<Trashed> = []
-    /// The delete key is down, and how often it was pressed or repeated.
-    held: bool = false
-    holds: u64 = 0
+    /// Closing was refused only a moment ago, and how often it was refused.
+    hasty: bool = false
+    refusals: u64 = 0
     /// Quick search is open.
     finding: bool = false
     find: Search = Search {}
@@ -158,10 +164,35 @@ pub fn State.focus(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.
     s.focused = on
 }
 
+pub fn State.flip_theme(mut s: State) needs { std.sys.Fs } {
+    s.theme = if s.theme.dark { bloodnote.theme.paper() } else { bloodnote.theme.night() }
+    s.remember()
+}
+
+/// Keeps the theme and the list for next time. If that fails it is worth one remark, but never
+/// at the cost of a warning about a note.
+fn State.remember(mut s: State) needs { std.sys.Fs } {
+    if s.settings == "" { return }
+    let now = bloodnote.settings.Settings { paper: !s.theme.dark, list: s.wants_list }
+    if try { bloodnote.settings.write(s.settings, now)? } is .Err(e) && !s.forgetful && !s.alarm {
+        s.forgetful = true
+        s.tell("Can't remember this for next time: ${e.kind.message()}", false)
+    }
+}
+
+/// Asking again to close only counts after a pause this long. A held key or a double click asks many
+/// times over, and that must not throw text away. The slowest keys take a second to start repeating.
+const CALM_MS: i64 = 1200
+
+/// Nobody has asked to close since refusal number `n`, unless there was another one meanwhile.
+pub fn State.calm(mut s: State, n: u64) { if n == s.refusals { s.hasty = false } }
+
 /// Whether the app may close: the note is safe, or the writer has been warned and asks again.
 pub fn State.may_quit(mut s: State) -> bool needs { std.sys.Fs } {
-    let asked = s.refused is .Some(rev) && rev == s.ed.buf.rev
+    let asked = s.refused is .Some(rev) && rev == s.ed.buf.rev && !s.hasty
     if s.keep(true) || asked { return true }
+    s.hasty = true
+    s.refusals += 1
     s.refused = .Some(s.ed.buf.rev)
     let why = s.notice.clone()
     s.warn(why)
@@ -197,10 +228,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             }
         }
         .Window { w, h, focused } => {
-            s.win_w = w
-            s.win_h = h
-            s.arrange()
-            s.show_pick()
+            s.fit(w, h)
             s.focus(focused)
         }
         .Tick => s.tick()
@@ -215,17 +243,16 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         }
         .Step { down } => s.step(down)
         .Delete => {
-            let n = s.press_delete()
-            cmds.after(std.time.millis(HOLD_MS), .Release(n))
+            s.delete()
+            cmds.focus(editor_id())
         }
-        .Release(n) => s.release(n)
         .Undelete => s.undelete()
         .ToggleList => {
             let on = !s.listing
-            s.show_list(on)
+            s.choose_list(on)
             cmds.focus(editor_id())
         }
-        .HideList => if s.listing { s.show_list(false) }
+        .HideList => if s.listing { s.choose_list(false) }
         .ScrollList(by) => s.scroll_list(by)
         .Find => {
             if s.finding { s.end_search() } else { s.start_search() }
@@ -248,8 +275,9 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             cmds.focus(editor_id())
         }
         .Hush(n) => if n == s.notices && !s.alarm { s.notice = "" }
-        .FlipTheme => s.theme = if s.theme.dark { bloodnote.theme.paper() } else { bloodnote.theme.night() }
-        .Quit => if s.may_quit() { cmds.quit() }
+        .FlipTheme => s.flip_theme()
+        .Quit => if s.may_quit() { cmds.quit() } else { cmds.after(std.time.millis(CALM_MS), .Calm(s.refusals)) }
+        .Calm(n) => s.calm(n)
     }
     // A failed save stays on screen until it works. Anything else goes away by itself.
     if s.notices != told && !s.alarm && s.notice != "" { cmds.after(std.time.millis(NOTICE_MS), .Hush(s.notices)) }

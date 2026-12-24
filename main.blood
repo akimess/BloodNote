@@ -35,8 +35,12 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env } {
         } }
         let note = found ?? bloodnote.library.Note { dir, saved: WELCOME }
         let ed = provide { bloodnote.editor.Metrics.Window(0) } { bloodnote.editor.Editor.open(note.saved, W, H) }
-        let s = State { theme: bloodnote.theme.night(), ed: move ed, note: move note }
+        let place = bloodnote.settings.place() ?? ""
+        let was = if place == "" { bloodnote.settings.Settings {} } else { bloodnote.settings.read(place) }
+        let theme = if was.paper { bloodnote.theme.paper() } else { bloodnote.theme.night() }
+        let s = State { theme, ed: move ed, note: move note, settings: place.clone(), wants_list: was.list }
         s.restock()
+        if was.list { provide { bloodnote.editor.Metrics.Window(0) } { s.show_list(true) } }
         if trouble != "" { s.tell(trouble, true) }
         while r.next(
             mut s,

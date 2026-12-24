@@ -1,26 +1,12 @@
 /// Deleting notes, and bringing them back. A deleted note moves to a folder and is never erased.
 namespace bloodnote
 
-/// A held key repeats. After a deletion, the key counts again once it has been quiet this long.
-const HOLD_MS: i64 = 700
-
 /// A note deleted since the app started.
 pub struct Trashed {
     /// Its file's name before, and the name it has in the trash.
     name: str
     kept: str
 }
-
-/// The delete key was pressed, or is being held. Answers a number for `release`.
-pub fn State.press_delete(mut s: State) -> u64 needs { std.sys.Fs, bloodnote.editor.Metrics } {
-    if !s.held { s.delete() }
-    s.held = true
-    s.holds += 1
-    s.holds
-}
-
-/// The key has been quiet since press number `n`, unless there was another press meanwhile.
-pub fn State.release(mut s: State, n: u64) { if n == s.holds { s.held = false } }
 
 /// Moves the open note to the trash and turns to the one nearest to it in the list.
 pub fn State.delete(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {

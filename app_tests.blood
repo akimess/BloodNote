@@ -77,6 +77,7 @@ test "the app does not close or change notes over unsaved text without a warning
         // Writing on takes the warning back, so closing asks again.
         s.ed.type_text("!")
         assert !s.may_quit()
+        s.calm(s.refusals)
         assert s.may_quit()
         // Once saving works again, it catches up by itself.
         std.sys.Fs.remove(NOTES)?
@@ -124,6 +125,82 @@ test "the offer to discard changes is on screen for as long as it stands" {
         s.ed.type_text("!")
         for _ in 0..PATIENCE { s.tick() }
         assert s.alarm && !s.notice.contains("Close again") && !s.may_quit()
+        s.calm(s.refusals)
+        assert s.may_quit()
+    }
+}
+
+const KEPT: str = "/state/settings.txt"
+
+test "the theme and the list are remembered when the writer changes them" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = blank()
+        s.settings = KEPT
+        s.flip_theme()
+        assert bloodnote.settings.read(KEPT) == bloodnote.settings.Settings { paper: true }
+        s.choose_list(true)
+        assert bloodnote.settings.read(KEPT) == bloodnote.settings.Settings { paper: true, list: true }
+        // In a narrow window the list is only a quick look at the notes.
+        s.fit(500.0, 680.0)
+        s.choose_list(true)
+        s.choose_list(false)
+        assert bloodnote.settings.read(KEPT).list
+        s.fit(960.0, 680.0)
+        s.choose_list(false)
+        assert !bloodnote.settings.read(KEPT).list && !s.listing
+    }
+}
+
+test "the list makes way in a narrow window, and is back with the room" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = blank()
+        s.choose_list(true)
+        assert s.listing && s.ed.view_w == W - PANEL
+        s.fit(500.0, 400.0)
+        assert !s.listing && s.ed.view_w == 500.0
+        s.choose_list(true)
+        assert s.listing
+        // Changing size without crossing the line leaves everything as it is.
+        s.fit(520.0, 400.0)
+        assert s.listing
+        s.fit(1200.0, 800.0)
+        assert s.listing && s.ed.view_w == 1200.0 - PANEL && s.ed.view_h == 800.0
+        s.choose_list(false)
+        s.fit(500.0, 400.0)
+        s.fit(1200.0, 800.0)
+        assert !s.listing
+    }
+}
+
+test "settings that can't be kept are mentioned once, and never hide a warning" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        std.sys.write_text("/state", "a file where the folder should be")?
+        let s = blank()
+        s.settings = KEPT
+        s.tell("Not saved: for a reason", true)
+        s.flip_theme()
+        assert s.alarm && s.notice == "Not saved: for a reason"
+        s.tell("", false)
+        s.flip_theme()
+        assert s.notice.starts_with("Can't remember this") && !s.alarm
+        s.tell("", false)
+        s.flip_theme()
+        assert s.notice == "" && !s.theme.dark
+    }
+}
+
+test "a held key or a double click never throws text away" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        std.sys.write_text(NOTES, "in the way")?
+        let s = blank()
+        s.ed.type_text("precious")
+        assert !s.may_quit()
+        let first = s.refusals
+        // The key is still down, so its first pause doesn't count.
+        for _ in 0..50u64 { assert !s.may_quit() }
+        s.calm(first)
+        assert !s.may_quit() && s.notice.contains("Close again")
+        s.calm(s.refusals)
         assert s.may_quit()
     }
 }

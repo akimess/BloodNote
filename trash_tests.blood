@@ -103,24 +103,6 @@ test "deleting an untouched page only turns to the last note" {
     }
 }
 
-test "holding the delete key deletes one note" {
-    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
-        let s = shelf(["C", "B", "A"])?
-        s.open_note("A.md")
-        let first = s.press_delete()
-        let last = s.press_delete()
-        // The first press is over, but the key was still down after it.
-        s.release(first)
-        let _ = s.press_delete()
-        s.release(last)
-        assert s.trashed.len() == 1
-        let n = s.press_delete()
-        s.release(n)
-        let _ = s.press_delete()
-        assert s.trashed.len() == 2
-    }
-}
-
 test "deleting and bringing back work on this computer's own disk" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, bloodnote.editor.Metrics.Fixed } {
         std.r#test.with_temp_dir("bloodnote") { root =>

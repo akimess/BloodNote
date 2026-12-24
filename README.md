@@ -13,7 +13,8 @@ Each note is a plain Markdown file in the `Notes` folder in your home folder. To
 - Notes save by themselves when you pause, leave the window, start a new note or close the app.
 - The first line names the file, and the file is renamed when that line changes. Files you named
   yourself keep their names.
-- The list (Ctrl+\) shows the note changed last at the top. It starts hidden.
+- The list (Ctrl+\) shows the note changed last at the top. In a narrow window it opens over
+  the page, and only for as long as you need it.
 - Search (Ctrl+P) looks in names and text, for all the words you type, in any order. Opening a match
   takes you to the words.
 - A deleted note moves to the `.trash` folder inside your notes folder. Ctrl+Shift+D brings back what
@@ -21,6 +22,9 @@ Each note is a plain Markdown file in the `Notes` folder in your home folder. To
   empties the trash.
 - If another program changes a note while you are editing it, both versions are kept, in separate
   files.
+- BloodNote remembers your theme and whether the list was open. That is kept outside your notes, in
+  `~/.local/state/bloodnote` on Linux and `%LOCALAPPDATA%\bloodnote` on Windows. With `BLOODNOTE_DIR`
+  set, it is kept in that folder instead, in a file called `.bloodnote`.
 - If a note can't be saved, for example because its file is read-only, a red line says so, and BloodNote won't close without a warning.
 
 ## Build on Windows

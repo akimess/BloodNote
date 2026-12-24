@@ -1,0 +1,35 @@
+/// What to remember between runs: the theme, and whether the list of notes is open.
+namespace bloodnote.settings
+
+@derive(Copy, Eq, Show)
+pub struct Settings {
+    paper: bool = false
+    list: bool = false
+}
+
+/// The settings file, or nothing if this computer names no place for it. A notes folder given by
+/// `BLOODNOTE_DIR` has its own settings, so trying things out there changes nothing elsewhere.
+pub fn place() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("BLOODNOTE_DIR") is .Some(dir) { return .Some(std.path.join(dir, ".bloodnote")) }
+    let .Some(dir) = std.sys.state_dir() else { return .None }
+    .Some(std.path.join(std.path.join(dir, "bloodnote"), "settings.txt"))
+}
+
+/// Reads the settings. Whatever is missing or unclear is left as it is on a first start.
+pub fn read(path: str) -> Settings needs { std.sys.Fs } {
+    let out = Settings {}
+    let text = std.sys.Fs.read_text(path) ?? ""
+    for line in text.lines() {
+        let l = std.text.trim(line)
+        if l == "theme = paper" { out.paper = true }
+        if l == "list = open" { out.list = true }
+    }
+    out
+}
+
+pub fn write(path: str, now: Settings) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if try { std.path.parent(path)? } is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
+    let theme = if now.paper { "paper" } else { "night" }
+    let list = if now.list { "open" } else { "hidden" }
+    std.sys.write_text(path, "theme = ${theme}\nlist = ${list}\n")?
+}

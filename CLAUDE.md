@@ -10,7 +10,7 @@ propose another language or toolkit.
 
 Writing works (Markdown styling, selection, clipboard, undo, two themes), and so do saving to plain
 `.md` files in the user's `Notes` folder, the list of notes at the side, quick search, and deleting to
-a `.trash` folder. The app opens the note changed last.
+a `.trash` folder. The app opens the note changed last, and remembers the theme and the list.
 
 **Set `BLOODNOTE_DIR` to a scratch folder whenever you run the app**, so tests never touch the user's
 real notes.
@@ -24,6 +24,7 @@ real notes.
 | `notes.blood` | The list of notes, and moving between them |
 | `search.blood` | Quick search: matching, ranking and opening |
 | `trash.blood` | Deleting notes and bringing them back |
+| `settings.blood` | The remembered theme and list |
 | `library.blood` | Notes on disk: reading, saving, naming |
 | `views.blood` | Everything drawn on screen |
 | `theme.blood` | Colours |

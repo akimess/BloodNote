@@ -1,0 +1,35 @@
+namespace bloodnote.settings
+
+test "settings live in the user's own folder, or in the notes folder they came with" {
+    // One name for each system.
+    let home = std.sys.EnvMap.from([("XDG_STATE_HOME", "/state"), ("LOCALAPPDATA", "/state")])?
+    provide { std.sys.Env.Fixed(move home) } {
+        assert place() is .Some(p) && p == std.path.join(std.path.join("/state", "bloodnote"), "settings.txt")
+    }
+    let apart = std.sys.EnvMap.from([("XDG_STATE_HOME", "/state"), ("LOCALAPPDATA", "/state"), ("BLOODNOTE_DIR", "/scratch")])?
+    provide { std.sys.Env.Fixed(move apart) } {
+        assert place() is .Some(p) && p == std.path.join("/scratch", ".bloodnote")
+    }
+    provide { std.sys.Env.Empty } { assert place() is .None }
+}
+
+test "settings come back as they were kept" {
+    provide { std.sys.MemFs } {
+        for paper in [false, true] {
+            for list in [false, true] {
+                write("/state/bloodnote/settings.txt", Settings { paper, list })?
+                assert read("/state/bloodnote/settings.txt") == Settings { paper, list }
+            }
+        }
+    }
+}
+
+test "a missing or spoiled settings file is a first start" {
+    provide { std.sys.MemFs } {
+        assert read("/nothing.txt") == Settings {}
+        std.sys.Fs.write("/spoiled.txt", [0xff, 0xfe, 0x00, 0x41])?
+        assert read("/spoiled.txt") == Settings {}
+        std.sys.write_text("/edited.txt", "\r\n  list = open \r\ncolour = blue\r\ntheme = PAPER")?
+        assert read("/edited.txt") == Settings { list: true }
+    }
+}

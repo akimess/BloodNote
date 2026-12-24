@@ -5,11 +5,11 @@ happens. A failure is a useful result, not a mistake on your side.
 
 What is known so far:
 
-- Writing, saving, the list of notes and search (checks 1 to 43) worked on Windows 11 on 24 December 2026, with Clang 21.1.8
+- Writing, saving, the list of notes, search and deleting (checks 1 to 52) worked on Windows 11 on 24 December 2026, with Clang 21.1.8
   and Windows SDK 10.0.26100. `reports/windows.md` has the details. Compare your results with it, then
   replace it with your own.
-- Not tried on Windows yet: deleting, and the fixes for the last report (checks 44 to 52). Those
-  matter most in the next run.
+- Not tried on Windows yet: remembering the theme and list, and held keys (checks 53 to 60, and 47
+  again). Those matter most in the next run.
 - Also not tried: Windows 10, other graphics cards, a PC without the Visual C++ runtime, and
   Chinese, Japanese or Korean input.
 
@@ -120,7 +120,7 @@ Then saving, starting with an empty scratch folder. Look at the files themselves
 | 19 | Type, then at once close with the X button. Start again | The text is there, and the same note opens |
 | 20 | Change the open note in Notepad, save, then click on BloodNote | It shows the change |
 | 21 | Type in BloodNote, and within half a second overwrite the file from a script | Two files, each with its own version, and a line at the bottom that says so |
-| 22 | Hold the file open with `[IO.File]::Open($path, 'Open', 'Read', 'None')`, then type | A red "Not saved" line. The X button doesn't close the app the first time |
+| 22 | Hold the file open with `[IO.File]::Open($path, 'Open', 'Read', 'None')`, then type | A red "Not saved" line. The X button doesn't close the app the first time, but does when clicked again two seconds later |
 | 23 | Release the file and wait 6 seconds | The text is saved, and the red line goes away |
 | 24 | Close the app, change a note's line endings to CRLF, open it and add a line | Every line still ends in CRLF |
 
@@ -166,7 +166,7 @@ Then deleting. Look in the `.trash` folder inside the scratch notes folder too:
 | 44 | Type in a note and press Ctrl+D at once | The file is in `.trash` with the new text in it. The next note in the list opens, and a line at the bottom says how to undo |
 | 45 | Press Ctrl+Shift+D | The note is back and open, with its cursor and undo as they were |
 | 46 | Delete two notes, a second apart, then press Ctrl+Shift+D three times | Both come back, the last one first. The third press says there is nothing to bring back |
-| 47 | Hold Ctrl+D down for 3 seconds | Only one note is deleted |
+| 47 | Hold Ctrl+D down for 3 seconds, with a wait of 0.25 s and of 1 s before the key repeats | Only one note is deleted, both times |
 | 48 | Delete a note, make a new one with the same first line, and delete that too | Two files in `.trash`, the second with a 2 after its name |
 | 49 | Press Ctrl+D on a read-only note, and on one locked as in 22 | Neither is deleted, and a line at the bottom says why |
 | 50 | Open search and press Ctrl+D | Nothing is deleted |
@@ -177,6 +177,25 @@ And the fixes for the last report:
 |---|---|---|
 | 51 | Make `Shopping.md` with the first line `# Weekly walrus list`, and search for `walrus` | Its row shows "Weekly walrus list" with the word in brighter ink, and Enter puts the cursor at that word |
 | 52 | Search for `extra` and turn the wheel a few notches down, then press Enter | The red mark stays in view, and the marked note is the one that opens |
+
+Then what the app remembers. With `BLOODNOTE_DIR` set, that is in the file `.bloodnote` in the scratch
+folder, so the user's own settings are never touched:
+
+| # | Do this | Expect |
+|---|---|---|
+| 53 | Press Ctrl+T and Ctrl+\, close the app and start it again | The light theme and the open list are back from the first moment, title bar included |
+| 54 | Hide the list with Escape, press Ctrl+T, and start again | Dark, with the list hidden |
+| 55 | With the list open, make the window as narrow as it goes, then wide again | The list goes away, and comes back with the room |
+| 56 | In the narrow window, open and close the list, then start the app again | The list is as it was in the wide window |
+
+Then held keys. Try each with a wait of 1 s before the key repeats:
+
+| # | Do this | Expect |
+|---|---|---|
+| 57 | Mark a note read-only, type in it, wait for the red line, and hold Ctrl+Q for 3 seconds | The app stays open, with the text and the warning still there |
+| 58 | Do the same with Alt+F4, and with a double click on X | The same. Asking once more two seconds later closes the app |
+| 59 | Hold Ctrl+P for 3 seconds, then type | Search opens once and stays open, and takes the letters |
+| 60 | Hold Ctrl+Z after some typing, and Alt+Down with several notes | Both keep going while the key is down |
 
 Then measure, with the app open and untouched:
 

@@ -142,3 +142,18 @@ test "a message leaves the page and the list open to clicks" {
     send(mut w, mut s, .Up { x: 100.0, y: 300.0 })
     assert s.note.name != ""
 }
+
+priv fn key(key: ui.KeyIn, repeat: bool, mods: ui.Mods) -> ui.InputEvent {
+    ui.InputEvent { kind: .Key { key, repeat }, x: 0.0, y: 0.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, mods, time_ns: 0 }
+}
+
+test "a held shortcut counts once, and other held keys go on" {
+    let ctrl = ui.Mods { cmd: true }
+    assert is_echo(key(.Char { ch: 'd' }, true, ctrl))
+    assert !is_echo(key(.Char { ch: 'd' }, false, ctrl))
+    assert !is_echo(key(.Down, true, ui.Mods { opt: true }))
+    assert !is_echo(key(.Backspace, true, ui.Mods {}))
+    // Undo is the editor's own, and goes on while the key is down.
+    let s = page(3)
+    assert s.ed.takes(key(.Char { ch: 'z' }, true, ctrl))
+}

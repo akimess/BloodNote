@@ -36,6 +36,25 @@ pub fn State.arrange(mut s: State) needs { bloodnote.editor.Metrics } {
     s.scroll_list(0.0)
 }
 
+/// The window has a new size. A list that would now cover the page makes way, and is back as soon
+/// as there is room for it.
+pub fn State.fit(mut s: State, w: f32, h: f32) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    let covered = s.covers()
+    s.win_w = w
+    s.win_h = h
+    if s.covers() == covered { s.arrange() } else { s.show_list(covered && s.wants_list) }
+    s.show_pick()
+}
+
+/// Shows or hides the list because the writer asked for it. Over the page it is only a quick look,
+/// so that says nothing about next time.
+pub fn State.choose_list(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    s.show_list(on)
+    if s.covers() || s.wants_list == on { return }
+    s.wants_list = on
+    s.remember()
+}
+
 /// Reads the folder again. If that fails, the list stays as it was.
 pub fn State.restock(mut s: State) needs { std.sys.Fs } {
     if try { bloodnote.library.recent(s.note.dir)? } is .Ok(names) { s.names = names.clone() }

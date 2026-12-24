@@ -19,23 +19,27 @@ real notes.
 
 | Path | Holds |
 |---|---|
-| `main.blood` | Window, fonts, event loop |
-| `app.blood` | App state, messages, and when to save |
-| `notes.blood` | The list of notes, and moving between them |
-| `search.blood` | Quick search: matching, ranking and opening |
-| `trash.blood` | Deleting notes and bringing them back |
-| `clipboard.blood` | Cutting, copying and pasting |
-| `settings.blood` | The remembered theme and list |
-| `icon.blood` | The window's icon on Windows |
-| `library.blood` | Notes on disk: reading, saving, naming |
-| `views.blood` | Everything drawn on screen |
-| `theme.blood` | Colours |
-| `editor/buffer.blood` | Text, selection, undo |
-| `editor/layout.blood` | Line wrapping, Markdown line styles, text measuring |
-| `editor/editor.blood` | Keys, mouse, scrolling |
+| `src/main.blood` | Window, fonts, event loop |
+| `src/app/app.blood` | App state, messages, and when to save |
+| `src/app/clipboard.blood` | Cutting, copying and pasting |
+| `src/app/settings.blood` | The remembered theme and list |
+| `src/notes/library.blood` | Notes on disk: reading, saving, naming |
+| `src/notes/notes.blood` | The list of notes, and moving between them |
+| `src/notes/search.blood` | Quick search: matching, ranking and opening |
+| `src/notes/trash.blood` | Deleting notes and bringing them back |
+| `src/editor/buffer.blood` | Text, selection, undo |
+| `src/editor/layout.blood` | Line wrapping, Markdown line styles, text measuring |
+| `src/editor/editor.blood` | Keys, mouse, scrolling |
+| `src/views/views.blood` | Everything drawn on screen |
+| `src/views/theme.blood` | Colours |
+| `src/views/icon.blood` | The window's icon on Windows |
 | `*_tests.blood` | Tests, beside the code they cover |
 | `assets/` | The bundled font and the app icon |
 | `tools/` | Setup, build and install scripts |
+| `reports/` | The latest test report from Windows |
+
+Keep `package.blood` and `package.lock` in the main folder: Blood looks for sources below them. A file's
+`namespace` line, not its folder, decides what it belongs to.
 
 ## Commands
 

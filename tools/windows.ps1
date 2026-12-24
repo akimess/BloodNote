@@ -66,6 +66,10 @@ if ($Task -eq 'doctor') {
 if (-not (Get-Command blood -ErrorAction SilentlyContinue)) { throw 'Blood is missing. See Setup in WINDOWS.md.' }
 Import-Msvc
 
+# Blood doesn't download missing packages by itself. Once they are here, this takes under a second.
+blood pkg fetch
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 switch ($Task) {
     'check' { blood check }
     'test' { blood test }

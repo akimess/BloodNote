@@ -16,6 +16,13 @@ pub enum Msg {
     /// Time to look at unsaved changes.
     Tick
     New
+    /// Open the note in this file.
+    Open(str)
+    /// Open the next note down the list, or up.
+    Step { down: bool }
+    ToggleList
+    HideList
+    ScrollList(f32)
     /// The notice with this number has been up long enough.
     Hush(u64)
     FlipTheme
@@ -34,6 +41,14 @@ pub struct State {
     looked: u64 = 0
     waited: u64 = 0
     focused: bool = false
+    win_w: f32 = W
+    win_h: f32 = H
+    /// The list of notes is showing.
+    listing: bool = false
+    list_scroll: f32 = 0.0
+    /// The files in the notes folder, last changed first.
+    names: Vec<str> = []
+    parked: Vec<Parked> = []
     /// A line shown at the bottom of the window, and its number.
     notice: str = ""
     notices: u64 = 0
@@ -62,10 +77,19 @@ fn State.tell(mut s: State, text: str, alarm: bool) {
 pub fn State.keep(mut s: State, leaving: bool) -> bool needs { std.sys.Fs } {
     let settled = leaving || past_first_line(s.ed.buf.text, s.ed.buf.sel.caret)
     s.waited = 0
+    let before = s.note.name.clone()
+    let written = s.unsaved()
     match try { s.note.save(s.ed.buf.text, settled)? } {
+        .Ok(.Protected) => {
+            s.tell("Not saved: ${s.title()} is read-only", true)
+            false
+        }
         .Ok(how) => {
             s.kept = s.ed.buf.rev
             s.refused = .None
+            // Writing a note moves it to the top of the list.
+            let first = s.names.len() > 0 && s.names[0] == s.note.name
+            if s.note.name != before || (written && s.note.name != "" && !first) { s.restock() }
             if how is .Apart(name) { s.tell("Changed elsewhere too. Yours is now ${name}", false) }
             else if s.alarm { s.tell("", false) }
             true
@@ -96,15 +120,8 @@ pub fn State.focus(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.
             s.kept = s.ed.buf.rev
         }
     }
+    if on && !s.focused { s.restock() }
     s.focused = on
-}
-
-pub fn State.fresh(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
-    if !s.keep(true) { return }
-    s.note = bloodnote.library.Note { dir: s.note.dir.clone() }
-    s.ed = bloodnote.editor.Editor.open("", s.ed.view_w, s.ed.view_h)
-    s.kept = s.ed.buf.rev
-    s.looked = s.kept
 }
 
 /// Whether the app may close: the note is safe, or the writer has been warned and asks again.
@@ -132,21 +149,42 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
     let told = s.notices
     match msg {
         .Start => cmds.focus(editor_id())
-        .Editor(ev) => match s.ed.input(ev) {
-            .Copy(text) => {
-                // Some Windows programs show text without CRLF as one long line.
-                let out: str = if std.os.target() is .Windows { bloodnote.editor.crlf(text) } else { text.clone() }
-                let _ = ui.engine.host_clipboard_write(s.host, out)
+        .Editor(ev) => {
+            // A click on the page puts away a list that covers it.
+            if ev.kind is .Down { .. } && s.listing && s.covers() { s.show_list(false) }
+            match s.ed.input(ev) {
+                .Copy(text) => {
+                    // Some Windows programs show text without CRLF as one long line.
+                    let out: str = if std.os.target() is .Windows { bloodnote.editor.crlf(text) } else { text.clone() }
+                    let _ = ui.engine.host_clipboard_write(s.host, out)
+                }
+                .Paste => if ui.engine.host_clipboard_read(s.host) is .Some(text) { s.ed.type_text(text) }
+                .Nothing => ()
             }
-            .Paste => if ui.engine.host_clipboard_read(s.host) is .Some(text) { s.ed.type_text(text) }
-            .Nothing => ()
         }
         .Window { w, h, focused } => {
-            s.ed.resize(w, h)
+            s.win_w = w
+            s.win_h = h
+            s.arrange()
             s.focus(focused)
         }
         .Tick => s.tick()
-        .New => s.fresh()
+        .New => {
+            s.fresh()
+            cmds.focus(editor_id())
+        }
+        .Open(name) => {
+            s.open_note(name)
+            cmds.focus(editor_id())
+        }
+        .Step { down } => s.step(down)
+        .ToggleList => {
+            let on = !s.listing
+            s.show_list(on)
+            cmds.focus(editor_id())
+        }
+        .HideList => if s.listing { s.show_list(false) }
+        .ScrollList(by) => s.scroll_list(by)
         .Hush(n) => if n == s.notices && !s.alarm { s.notice = "" }
         .FlipTheme => s.theme = if s.theme.dark { bloodnote.theme.paper() } else { bloodnote.theme.night() }
         .Quit => if s.may_quit() { cmds.quit() }

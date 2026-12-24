@@ -1,0 +1,161 @@
+namespace bloodnote
+
+/// A page with nothing on it, beside a folder of notes. The last one named changed last.
+priv fn shelf(names: [str]) -> State needs { std.sys.Fs, bloodnote.editor.Metrics } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(NOTES)?
+    for n in names {
+        let path = std.path.join(NOTES, "${n}.md")
+        std.sys.write_text(path, "${n}\nbody of ${n}")?
+        std.sys.Fs.set_times(path, .Now, .Now)?
+    }
+    let s = blank()
+    s.restock()
+    s
+}
+
+priv fn listed(s: State) -> str {
+    let out: str = ""
+    for i in 0..s.rows() {
+        let e = s.entry(i)
+        if i > 0 { out.push(", ") }
+        out.push(if e.here { "[${e.label}]" } else { e.label })
+    }
+    out
+}
+
+test "the list shows the last changed note first, and an unsaved page above them" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["Old", "Mid", "New"])?
+        assert listed(s) == "[New note], New, Mid, Old"
+        s.ed.type_text("# Fresh thought")
+        assert listed(s) == "[Fresh thought], New, Mid, Old"
+        s.open_note("Mid.md")
+        assert s.ed.buf.text == "Mid\nbody of Mid" && s.title() == "Mid"
+        // The thought was saved on the way, and is a note like any other now.
+        assert s.names.len() == 4 && read("Fresh thought.md") == "# Fresh thought"
+        assert listed(s).contains("[Mid]") && !listed(s).contains("New note")
+    }
+}
+
+test "going back to a note finds the caret, the scroll position and undo as they were" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["A", "B"])?
+        s.open_note("A.md")
+        let long: str = ""
+        for _ in 0..80u64 { long.push("line\n") }
+        s.ed.buf.move_to(3, false)
+        s.ed.type_text(long)
+        let caret = s.ed.buf.sel.caret
+        let scroll = s.ed.scroll
+        s.open_note("B.md")
+        assert s.ed.scroll == 0.0 && s.ed.buf.sel.caret == 0
+        s.open_note("A.md")
+        assert caret > 100 && s.ed.buf.sel.caret == caret && scroll > 0.0 && s.ed.scroll == scroll
+        assert !s.unsaved()
+        s.ed.buf.undo()
+        assert s.ed.buf.text == "A\nbody of A" && s.unsaved()
+    }
+}
+
+test "a note changed elsewhere while it was put away opens with the change" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["A", "B"])?
+        s.open_note("A.md")
+        s.open_note("B.md")
+        std.sys.write_text("/notes/A.md", "A\ntheirs")?
+        s.open_note("A.md")
+        assert s.ed.buf.text == "A\ntheirs"
+        // A file that has gone away says so and leaves the page alone.
+        std.sys.Fs.remove("/notes/B.md")?
+        s.open_note("B.md")
+        assert s.title() == "A" && s.notice != "" && listed(s) == "[A]"
+    }
+}
+
+test "stepping goes through the notes in order and stops at the ends" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["C", "B", "A"])?
+        s.step(false)
+        assert s.title() == "BloodNote"
+        for want in ["A", "B", "C", "C"] {
+            s.step(true)
+            assert s.title() == want
+        }
+        for want in ["B", "A", "A"] {
+            s.step(false)
+            assert s.title() == want
+        }
+        // The blank page left no file behind.
+        assert listed(s) == "[A], B, C"
+    }
+}
+
+test "an unsaved note is never left behind when saving fails" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["A", "B"])?
+        s.open_note("A.md")
+        std.sys.Fs.remove_tree(NOTES)?
+        std.sys.write_text(NOTES, "in the way")?
+        s.ed.type_text("precious ")
+        s.open_note("B.md")
+        assert s.title() == "A" && s.ed.buf.text.starts_with("precious ") && s.alarm
+        s.step(true)
+        s.fresh()
+        assert s.ed.buf.text.starts_with("precious ") && s.unsaved()
+    }
+}
+
+test "the list sits beside a wide page and covers a narrow one" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["A", "B"])?
+        s.show_list(true)
+        assert !s.covers() && s.page_left() == PANEL && s.ed.view_w == W - PANEL
+        s.open_note("A.md")
+        assert s.listing && s.ed.view_w == W - PANEL
+        s.win_w = 600.0
+        s.arrange()
+        assert s.covers() && s.page_left() == 0.0 && s.ed.view_w == 600.0
+        s.open_note("B.md")
+        assert !s.listing
+        // A note put away at another width is laid out again for this one.
+        s.open_note("A.md")
+        assert s.ed.view_w == 600.0
+    }
+}
+
+test "a long list scrolls to the open note and no further than its ends" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = blank()
+        for i in 100..200u64 { s.names.push("n${i}.md") }
+        s.note.name = "n199.md"
+        s.show_place()
+        let y = LIST_ABOVE + 99.0 * ROW_H - s.list_scroll
+        assert y > 0.0 && y + ROW_H <= s.win_h
+        s.scroll_list(99999.0)
+        assert s.list_scroll == LIST_ABOVE + 100.0 * ROW_H + LIST_BELOW - s.win_h
+        s.scroll_list(-99999.0)
+        assert s.list_scroll == 0.0
+    }
+}
+
+test "saving moves a note to the top on this computer's own disk" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, bloodnote.editor.Metrics.Fixed } {
+        std.r#test.with_temp_dir("bloodnote") { root =>
+            let s = blank()
+            s.note.dir = root.clone()
+            for i in 1..4u64 {
+                let path = std.path.join(root, "n${i}.md")
+                std.sys.write_text(path, "n${i}\n")?
+                std.sys.Fs.set_times(path, .Omit, .At(std.time.Timestamp { ns: i.to_i64() * 1000000000 }))?
+            }
+            s.restock()
+            assert listed(s) == "[New note], n3, n2, n1"
+            s.open_note("n1.md")
+            assert listed(s) == "n3, n2, [n1]"
+            s.ed.type_text("edit ")
+            s.ed.buf.move_to(s.ed.buf.len(), false)
+            let _ = s.keep(false)
+            assert s.names[0] == s.note.name && s.names.len() == 3
+        }?
+    }
+}

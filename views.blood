@@ -3,22 +3,79 @@ namespace bloodnote
 
 const FIELD: str = "editor"
 const NOTICE_H: f32 = 48.0
+const LIST_LEFT: f32 = 30.0
 
 /// The editor's node, for giving it the keyboard.
-pub fn editor_id() -> ui.Id { ui.key("root").child(FIELD) }
+pub fn editor_id() -> ui.Id { ui.key("root").child("page").child(FIELD) }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
-    v.row("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
-        v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .FlipTheme)
-        v.key(.Char { ch: 'n' }, ui.Mods { cmd: true }, .New)
-        v.key(.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
-        v.stack(FIELD, ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            draw_page(s.ed, t, mut v)
-            if s.notice != "" { draw_notice(s, t, mut v) }
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg) }) }) { mut v =>
+        let ctrl = ui.Mods { cmd: true }
+        let alt = ui.Mods { opt: true }
+        v.key(.Char { ch: 't' }, ctrl, .FlipTheme)
+        v.key(.Char { ch: 'n' }, ctrl, .New)
+        v.key(.Char { ch: 'q' }, ctrl, .Quit)
+        v.key(.Char { ch: '\\' }, ctrl, .ToggleList)
+        v.key(.Escape, ui.Mods {}, .HideList)
+        v.key(.Up, alt, .Step { down: false })
+        v.key(.Down, alt, .Step { down: true })
+        v.row("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: s.page_left(), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.stack(FIELD, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                draw_page(s.ed, t, mut v)
+                if s.notice != "" { draw_notice(s, t, mut v) }
+            }
+            v.on_input { move e => if s.ed.takes(e) { .Send(.Editor(move e)) } else { .Pass } }
         }
-        v.on_input { move e => if s.ed.takes(e) { .Send(.Editor(move e)) } else { .Pass } }
+        if s.listing { draw_list(s, t, mut v) }
     }
+}
+
+/// The titles of all notes, last changed first.
+fn draw_list(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let rows = s.rows()
+    let above = LIST_ABOVE - s.list_scroll
+    let first: u64 = if above < 0.0 { (0.0 - above / ROW_H).to_u64() } else { 0 }
+    let end = ((s.win_h - above) / ROW_H).to_u64() + 1
+    if end > rows { end = rows }
+    if first > end { first = end }
+    v.stack("notes", ui.Box { w: .Fixed(PANEL), h: .Fill, style: v.style(ui.Style { bg: .Some(t.panel) }) }) { mut v =>
+        let at = ui.ListAt { first, end, anchor: first, top: above + first.to_f32() * ROW_H, count: rows, ..ui.ListAt.none() }
+        v.list("rows", ui.Box { w: .Fill, h: .Fill }, at) { mut v =>
+            for i in first..end { draw_entry(s.entry(i), i, t, mut v) }
+        }
+    }
+    v.on_input { move e =>
+        if e.kind is .Wheel { dy, precise, .. } { .Send(.ScrollList(if precise { dy } else { dy * 3.0 })) } else { .Pass }
+    }
+}
+
+fn draw_entry(e: Entry, row: u64, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    v.stack_ix(row, ui.Box { w: .Fill, h: .Fixed(ROW_H) }) { mut v =>
+        if e.name != "" { v.on_click(.Open(e.name.clone())) }
+        if e.here { block("here", 16.0, 10.0, 2.0, 16.0, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v) }
+        let font = ui.Font.sized(15.0, bloodnote.editor.FACE_TEXT)
+        let room = PANEL - LIST_LEFT - 16.0
+        let label = fit(e.label, room, font, mut v)
+        let ink = if e.here { t.text } else { t.dim }
+        line_of("title", label, LIST_LEFT, room + 8.0, ROW_H, ui.Style { font, color: .Some(ink), hover_color: .Some(t.text), inherit_hover: true }, mut v)
+    }
+}
+
+/// `text`, cut short with an ellipsis if it is wider than `room`.
+fn fit(text: str, room: f32, font: ui.Font, mut v: ui.View<Msg>) -> str {
+    if v.measure_text(text, font) <= room { return text.clone() }
+    let lo: u64 = 0
+    let hi = text.len()
+    while lo < hi {
+        let mid = (lo + hi + 1) / 2
+        let cut: str = text[0..bloodnote.editor.snap(text, mid)].clone()
+        cut.push("…")
+        if v.measure_text(cut, font) <= room { lo = mid } else { hi = mid - 1 }
+    }
+    let out = std.text.trim_end(text[0..bloodnote.editor.snap(text, lo)])
+    out.push("…")
+    out
 }
 
 /// One quiet line along the bottom, for when something went wrong with a file.
@@ -104,11 +161,24 @@ fn x_at(e: bloodnote.editor.Editor, off: u64, body: u64, lo: u64, mark_x: f32, t
 }
 
 fn words(key: str, text: str, x: f32, h: f32, font: ui.Font, ink: ui.Color, mut v: ui.View<Msg>) {
-    let w = v.measure_text(text, font)
-    v.row(key, ui.Box { w: .Fill, h: .Fixed(h), pad: ui.Insets { left: x, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-        let st = v.style(ui.Style { font, color: .Some(ink), skip_text_measure: true })
-        v.text_box("t", text, .Fixed(w + 24.0), .Fixed(h), st)
+    let w = v.measure_text(text, font) + 24.0
+    line_of(key, text, x, w, h, ui.Style { font, color: .Some(ink) }, mut v)
+}
+
+/// One line of text, centred in a row `h` tall.
+fn line_of(key: str, text: str, x: f32, w: f32, h: f32, look: ui.Style, mut v: ui.View<Msg>) {
+    let top = slack(look.font.effective_pt(), h)
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(h), pad: ui.Insets { left: x, top, right: 0.0, bottom: 0.0 } }) { mut v =>
+        let st = v.style(ui.Style { skip_text_measure: true, ..look })
+        v.text_box("t", text, .Fixed(w), .Fixed(h - top * 2.0), st)
     }
+}
+
+/// The space to leave above and below a line of text. Blood centres text only in a box close to
+/// its own height, and puts it at the top of a taller one.
+fn slack(size: f32, h: f32) -> f32 {
+    let spare = std.f32.floor((h - size * 1.7) * 0.5)
+    if spare > 0.0 { spare } else { 0.0 }
 }
 
 fn block(key: str, x: f32, y: f32, w: f32, h: f32, look: ui.Style, mut v: ui.View<Msg>) {

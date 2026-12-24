@@ -3,8 +3,8 @@
 A quiet, minimal Markdown notes app for Linux and Windows, written in
 [Blood](https://github.com/anomalyco/blood).
 
-**This is an early preview.** Writing and saving work. A note list and search are next, so for now it
-opens the note you changed last.
+**This is an early preview.** Writing, saving and the note list work. Search and deleting notes are
+next.
 
 ## Your notes
 
@@ -14,9 +14,10 @@ Each note is a plain Markdown file in the `Notes` folder in your home folder. To
 - Notes save by themselves when you pause, leave the window, start a new note or close the app.
 - The first line names the file, and the file is renamed when that line changes. Files you named
   yourself keep their names.
+- The list (Ctrl+\) shows the note changed last at the top. It starts hidden.
 - If another program changes a note while you are editing it, both versions are kept, in separate
   files.
-- If a note can't be saved, a red line says so, and BloodNote won't close without a warning.
+- If a note can't be saved, for example because its file is read-only, a red line says so, and BloodNote won't close without a warning.
 
 ## Build on Windows
 
@@ -76,6 +77,8 @@ BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote
 | Key | Does |
 |---|---|
 | Ctrl+N | New note |
+| Ctrl+\ | Show or hide the list of notes |
+| Alt+Down, Alt+Up | Open the next note in the list, or the one above |
 | Ctrl+T | Switch between night and paper |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+A | Copy, cut, paste, select all |

@@ -10,7 +10,14 @@ priv fn page(rows: u64) -> State {
 
 priv fn send(mut w: ui.Scene<Msg>, mut s: State, ev: ui.Input) {
     w.input_with(mut s, ev, { s, mut v => draw(s, mut v) }, { mut s, move m, move c =>
-        if m is .Editor(e) { provide { bloodnote.editor.Metrics.Fixed } { let _ = s.ed.input(e) } }
+        provide { bloodnote.editor.Metrics.Fixed } {
+            match m {
+                .Editor(e) => { let _ = s.ed.input(e) }
+                .ScrollList(by) => s.scroll_list(by)
+                .Open(name) => s.note.name = name.clone()
+                _ => ()
+            }
+        }
         move c
     })
     let sh = ui.FakeShell {}
@@ -42,4 +49,36 @@ test "a click after scrolling lands on the line under the pointer" {
     let at = s.ed.lay.locate(s.ed.buf.sel.caret)
     let y = s.ed.top() + at.y
     assert y <= 300.0 && y + 30.0 > 300.0
+}
+
+test "clicks and the wheel reach the list or the page, whichever is under the pointer" {
+    let s = page(200)
+    for i in 100..200u64 { s.names.push("n${i}.md") }
+    s.listing = true
+    provide { bloodnote.editor.Metrics.Fixed } { s.arrange() }
+    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    send(mut w, mut s, .Wheel { x: 100.0, y: 300.0, dy: 72.0 })
+    assert s.list_scroll > 0.0 && s.ed.scroll == 0.0
+    send(mut w, mut s, .Wheel { x: 600.0, y: 300.0, dy: 60.0 })
+    assert s.ed.scroll > 0.0
+    // The row under the pointer is the one that opens.
+    let row = ((300.0 - LIST_ABOVE + s.list_scroll) / ROW_H).to_u64()
+    let want = s.entry(row).name
+    send(mut w, mut s, .Down { x: 100.0, y: 300.0 })
+    send(mut w, mut s, .Up { x: 100.0, y: 300.0 })
+    assert want != "" && s.note.name == want
+    // A click on the page counts from the page's own edge.
+    send(mut w, mut s, .Down { x: 900.0, y: 300.0 })
+    let at = s.ed.lay.locate(s.ed.buf.sel.caret)
+    assert s.ed.buf.sel.caret > 0 && s.ed.top() + at.y <= 300.0 && s.ed.top() + at.y + 30.0 > 300.0
+}
+
+test "text sits in the middle of its row in the page, the list and the notice" {
+    let rows: Vec<(f32, f32)> = [(17.0, 30.0), (21.0, 36.0), (27.0, 42.0), (15.0, ROW_H), (14.0, NOTICE_H)]
+    for (size, h) in rows {
+        let tall = h - slack(size, h) * 2.0
+        assert tall >= size * 1.3 && tall <= size * ui.engine.RUN_WRAP_HEIGHT_RATIO
+    }
 }

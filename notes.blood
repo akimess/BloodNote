@@ -1,0 +1,150 @@
+/// Moving between notes, and the list of them at the side of the window.
+namespace bloodnote
+
+const PANEL: f32 = 248.0
+const ROW_H: f32 = 36.0
+/// Lines the first title up with the first line of the page.
+const LIST_ABOVE: f32 = 87.0
+const LIST_BELOW: f32 = 48.0
+/// The least room worth leaving the page beside the list. With less, the list covers the page.
+const PAGE_MIN: f32 = 480.0
+/// How many notes keep their undo steps and place after you leave them.
+const PARKED: u64 = 8
+
+/// A note that was open earlier, just as it was left.
+pub struct Parked {
+    note: bloodnote.library.Note
+    ed: bloodnote.editor.Editor
+}
+
+/// One title in the list.
+pub struct Entry {
+    label: str
+    /// The file to open, or nothing for a note that has no file yet.
+    name: str
+    here: bool
+}
+
+/// Whether the list covers the page instead of sitting beside it.
+pub fn State.covers(s: State) -> bool { s.win_w < PANEL + PAGE_MIN }
+
+pub fn State.page_left(s: State) -> f32 { if s.listing && !s.covers() { PANEL } else { 0.0 } }
+
+/// Fits the page and the list to the window.
+pub fn State.arrange(mut s: State) needs { bloodnote.editor.Metrics } {
+    s.ed.resize(s.win_w - s.page_left(), s.win_h)
+    s.scroll_list(0.0)
+}
+
+/// Reads the folder again. If that fails, the list stays as it was.
+pub fn State.restock(mut s: State) needs { std.sys.Fs } {
+    if try { bloodnote.library.recent(s.note.dir)? } is .Ok(names) { s.names = names.clone() }
+}
+
+/// Where the open note is in `names`. A note without a file is not there.
+fn State.place(s: State) -> Option<u64> {
+    for i in 0..s.names.len() { if s.names[i] == s.note.name { return .Some(i) } }
+    .None
+}
+
+/// Rows in the list. An open note without a file gets a row of its own, above the rest.
+pub fn State.rows(s: State) -> u64 { s.names.len() + if s.place() is .None { 1 } else { 0 } }
+
+pub fn State.entry(s: State, row: u64) -> Entry {
+    let extra: u64 = if s.place() is .None { 1 } else { 0 }
+    if row < extra {
+        let text = s.ed.buf.text
+        let label: str = if std.text.trim(text) == "" { "New note" } else { bloodnote.library.stem(text) }
+        return Entry { label, name: "", here: true }
+    }
+    let name = s.names[row - extra]
+    Entry { label: name[0..name.len() - 3].clone(), name: name.clone(), here: name == s.note.name }
+}
+
+pub fn State.scroll_list(mut s: State, by: f32) {
+    let max = LIST_ABOVE + s.rows().to_f32() * ROW_H + LIST_BELOW - s.win_h
+    s.list_scroll += by
+    if s.list_scroll > max { s.list_scroll = max }
+    if s.list_scroll < 0.0 { s.list_scroll = 0.0 }
+}
+
+/// Scrolls the list just enough to show the open note.
+fn State.show_place(mut s: State) {
+    let row = s.place() ?? 0
+    let y = LIST_ABOVE + row.to_f32() * ROW_H
+    if y - ROW_H < s.list_scroll { s.scroll_list(y - ROW_H - s.list_scroll) }
+    else if y + ROW_H * 2.0 > s.list_scroll + s.win_h { s.scroll_list(y + ROW_H * 2.0 - s.win_h - s.list_scroll) }
+}
+
+pub fn State.show_list(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    s.listing = on
+    if on { s.restock() }
+    s.arrange()
+    if on { s.show_place() }
+}
+
+/// Puts `note` on the page and keeps the one before it for coming back. The caller has saved it.
+fn State.turn_to(mut s: State, move note: bloodnote.library.Note, move ed: bloodnote.editor.Editor) needs { bloodnote.editor.Metrics } {
+    let was = Parked { note: std.mem.replace(mut s.note, move note), ed: std.mem.replace(mut s.ed, move ed) }
+    if was.note.name != "" {
+        if s.parked.len() >= PARKED { let _ = try { s.parked.remove(0)? } }
+        s.parked.push(move was)
+    }
+    s.kept = s.ed.buf.rev
+    s.looked = s.kept
+    s.arrange()
+}
+
+/// Takes a note out of the parked ones, unless its file has changed since.
+fn State.unpark(mut s: State, name: str) -> Option<Parked> needs { std.sys.Fs } {
+    for i in 0..s.parked.len() {
+        if s.parked[i].note.name == name {
+            let .Ok(p) = try { s.parked.remove(i)? } else { return .None }
+            return if p.note.intact() { .Some(move p) } else { .None }
+        }
+    }
+    .None
+}
+
+/// Opens the note in file `name`, once the present one is safe.
+pub fn State.open_note(mut s: State, name: str) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if name != s.note.name {
+        if !s.keep(true) { return }
+        if s.unpark(name) is .Some(p) {
+            let Parked { note, ed } = move p
+            s.turn_to(move note, move ed)
+        } else if bloodnote.library.open(s.note.dir, name) is .Some(n) {
+            let ed = bloodnote.editor.Editor.open(n.saved, s.ed.view_w, s.ed.view_h)
+            s.turn_to(move n, move ed)
+        } else {
+            s.tell("Can't open ${name}", false)
+            s.restock()
+            return
+        }
+    }
+    if s.listing && s.covers() { s.show_list(false) }
+    s.show_place()
+}
+
+/// Opens the next note down the list, or the one above.
+pub fn State.step(mut s: State, down: bool) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    let n = s.names.len()
+    let to: Option<u64> = match s.place() {
+        .None => if down && n > 0 { .Some(0) } else { .None }
+        .Some(i) => if down { if i + 1 < n { .Some(i + 1) } else { .None } } else if i > 0 { .Some(i - 1) } else { .None }
+    }
+    if to is .Some(i) {
+        let name = s.names[i].clone()
+        s.open_note(name)
+    }
+}
+
+/// A blank page. The note before it stays where it is.
+pub fn State.fresh(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if !s.keep(true) { return }
+    let ed = bloodnote.editor.Editor.open("", s.ed.view_w, s.ed.view_h)
+    let note = bloodnote.library.Note { dir: s.note.dir.clone() }
+    s.turn_to(move note, move ed)
+    if s.listing && s.covers() { s.show_list(false) }
+    s.show_place()
+}

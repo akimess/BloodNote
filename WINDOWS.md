@@ -5,10 +5,12 @@ happens. A failure is a useful result, not a mistake on your side.
 
 What is known so far:
 
-- It built, passed its tests and ran well on Windows 11 on 24 December 2026, with Clang 21.1.8 and
-  Windows SDK 10.0.26100. `reports/windows.md` has the details. Compare your results with it, then
+- Writing and saving (checks 1 to 24) worked on Windows 11 on 24 December 2026, with Clang 21.1.8
+  and Windows SDK 10.0.26100. `reports/windows.md` has the details. Compare your results with it, then
   replace it with your own.
-- Not tried yet: Windows 10, other graphics cards, a PC without the Visual C++ runtime, and
+- Not tried on Windows yet: the list of notes and read-only files (checks 25 to 33). Those matter most
+  in the next run.
+- Also not tried: Windows 10, other graphics cards, a PC without the Visual C++ runtime, and
   Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -23,6 +25,8 @@ What is known so far:
   shown in step 3, so the user's real notes are never touched.
 
 ## 1. Setup
+
+Start from the newest code: `git switch main`, then `git pull`.
 
 Needs 64-bit Windows 10 or 11 and a processor with AVX2 (roughly 2013 or newer). See what is already
 there:
@@ -120,6 +124,21 @@ Then saving, starting with an empty scratch folder. Look at the files themselves
 | 23 | Release the file and wait 6 seconds | The text is saved, and the red line goes away |
 | 24 | Close the app, change a note's line endings to CRLF, open it and add a line | Every line still ends in CRLF |
 
+Then the list of notes. Keep the notes from above, and add enough to scroll:
+`1..60 | ForEach-Object { Set-Content "$env:BLOODNOTE_DIR\Extra $_.md" "# Extra $_" }`
+
+| # | Do this | Expect |
+|---|---|---|
+| 25 | Press Ctrl+\ | A list on the left, last changed first, with a red mark by the open note. Pressing it again hides the list. Note the keyboard layout, as some have no easy `\` key |
+| 26 | Click another note and type at once | It opens, and the typing goes into the page |
+| 27 | Move the cursor in a note, press Alt+Down, then Alt+Up | The next note opens, then the first one again with the cursor and undo as you left them. No Windows menu opens and nothing beeps |
+| 28 | Type in a note far down the list and wait 2 seconds | It moves to the top |
+| 29 | Scroll with the pointer over the list, then over a long page | Only the one under the pointer moves |
+| 30 | Make the window as narrow as it goes and press Ctrl+\ | The list covers part of the page. Picking a note, clicking the page or pressing Escape puts it away |
+| 31 | Give a note a very long first line | Its title is cut short with an ellipsis |
+| 32 | Lock the open note's file as in 22, type, then click another note | It stays on the note, with a red "Not saved" line. Release the file and it saves |
+| 33 | Mark the open note's file read-only with `Set-ItemProperty $path IsReadOnly $true`, then type. Clear the mark again and wait 6 seconds | A red line says the note is read-only, and the file is unchanged and still read-only. Once cleared, the text is saved |
+
 Then measure, with the app open and untouched:
 
 - **Processor use when idle**, over 10 seconds, from `$app.CPU` before and after. Expect almost zero.
@@ -172,7 +191,8 @@ Show the user the result. If they agree, put the report on its own branch so the
 it:
 
 ```powershell
-git switch -c windows-report
+git fetch . main:windows-report   # brings the report branch up to main, or creates it
+git switch windows-report
 git config user.email (git log -1 --format=%ae)   # keep the private no-reply address
 git add reports/windows.md
 git commit -m "Add Windows test report"

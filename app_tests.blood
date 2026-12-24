@@ -84,3 +84,25 @@ test "the app does not close or change notes over unsaved text without a warning
         assert read("Precious!.md") == "Precious!" && s.notice == "" && !s.alarm
     }
 }
+
+test "typing in a read-only note warns, and undoing it lets the writer move on" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, bloodnote.editor.Metrics.Fixed } {
+        std.r#test.with_temp_dir("bloodnote") { root =>
+            let path = std.path.join(root, "Trip.md")
+            std.sys.write_text(path, "Trip")?
+            std.sys.write_text(std.path.join(root, "Tea.md"), "Tea")?
+            bloodnote.library.protect(path, true)?
+            let s = blank()
+            s.note.dir = root.clone()
+            s.open_note("Trip.md")
+            s.ed.type_text("x")
+            s.open_note("Tea.md")
+            assert s.title() == "Trip" && s.alarm && s.notice == "Not saved: Trip is read-only"
+            assert std.sys.Fs.read_text(path)? == "Trip"
+            s.ed.buf.undo()
+            s.open_note("Tea.md")
+            assert s.title() == "Tea" && !s.alarm && s.notice == ""
+            bloodnote.library.protect(path, false)?
+        }?
+    }
+}

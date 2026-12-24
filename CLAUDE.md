@@ -8,9 +8,9 @@ propose another language or toolkit.
 
 ## State
 
-Writing works (Markdown styling, selection, clipboard, undo, two themes), and so does saving to plain
-`.md` files in the user's `Notes` folder. The app opens the note changed last. Next are a note list,
-quick search and deleting to a trash folder.
+Writing works (Markdown styling, selection, clipboard, undo, two themes), and so do saving to plain
+`.md` files in the user's `Notes` folder and the list of notes at the side. The app opens the note
+changed last. Next are quick search and deleting to a trash folder.
 
 **Set `BLOODNOTE_DIR` to a scratch folder whenever you run the app**, so tests never touch the user's
 real notes.
@@ -21,6 +21,7 @@ real notes.
 |---|---|
 | `main.blood` | Window, fonts, event loop |
 | `app.blood` | App state, messages, and when to save |
+| `notes.blood` | The list of notes, and moving between them |
 | `library.blood` | Notes on disk: reading, saving, naming |
 | `views.blood` | Everything drawn on screen |
 | `theme.blood` | Colours |

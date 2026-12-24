@@ -5,8 +5,10 @@ namespace bloodnote.theme
 pub struct Theme {
     dark: bool
     bg: ui.Color
+    /// Behind the list of notes.
+    panel: ui.Color
     text: ui.Color
-    /// Secondary text: quotes, the word count, other notes in the list.
+    /// Secondary text: quotes, and the other notes in the list.
     dim: ui.Color
     /// Markdown markers, which should be findable but not read.
     faint: ui.Color
@@ -22,8 +24,10 @@ pub fn blend(dark: bool, bg: u32, fg: u32, accent: u32) -> Theme {
     Theme {
         dark
         bg: b
+        panel: ui.Color.mix_srgb(b, f, 0.035)
         text: f
-        dim: ui.Color.mix_srgb(b, f, 0.55)
+        // Dark on light needs more ink for the same contrast.
+        dim: ui.Color.mix_srgb(b, f, if dark { 0.60 } else { 0.68 })
         faint: ui.Color.mix_srgb(b, f, 0.32)
         accent: a
         select: ui.Color.mix_srgb(b, a, if dark { 0.30 } else { 0.18 })

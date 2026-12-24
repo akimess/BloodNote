@@ -5,7 +5,7 @@ const W: f32 = 960.0
 const H: f32 = 680.0
 
 /// Shown until there is a note. It only becomes a file if it is edited.
-const WELCOME: str = "# Welcome to BloodNote\n\nStart writing. Everything is saved as you go, as plain Markdown files in the Notes folder in your home folder.\n\n## Good to know\n\n- Press Ctrl+N for a new note\n- The first line names the file\n- Press Enter in a list to carry it on, and again to end it\n- Press Ctrl+T to switch between night and paper\n\n> The scariest moment is always just before you start.\n\nEverything else stays out of the way.\n"
+const WELCOME: str = "# Welcome to BloodNote\n\nStart writing. Everything is saved as you go, as plain Markdown files in the Notes folder in your home folder.\n\n## Good to know\n\n- Press Ctrl+N for a new note, and Ctrl+\\ to see them all\n- The first line names the file\n- Press Enter in a list to carry it on, and again to end it\n- Press Ctrl+T to switch between night and paper\n\n> The scariest moment is always just before you start.\n\nEverything else stays out of the way.\n"
 
 /// The folder with the bundled fonts: beside the program, or in the source tree.
 fn font_dir() -> str needs { std.sys.Fs, std.sys.Env } {
@@ -36,6 +36,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env } {
         let note = found ?? bloodnote.library.Note { dir, saved: WELCOME }
         let ed = provide { bloodnote.editor.Metrics.Window(0) } { bloodnote.editor.Editor.open(note.saved, W, H) }
         let s = State { theme: bloodnote.theme.night(), ed: move ed, note: move note }
+        s.restock()
         if trouble != "" { s.tell(trouble, true) }
         while r.next(
             mut s,

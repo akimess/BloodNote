@@ -26,6 +26,8 @@ pub enum Saved {
     Done
     /// Another program had changed the file, so this version went to a new file with this name.
     Apart(str)
+    /// The file is marked read-only, so nothing was written.
+    Protected
 }
 
 /// What stands in the file now, compared with what the note last saw there.
@@ -103,6 +105,9 @@ fn Note.disk(n: Note) -> Disk needs { std.sys.Fs } fails { std.sys.IoError } {
     if decode(bytes) is .Some(d) && d.text == n.saved { .Same } else { .Other }
 }
 
+/// Whether the file still holds exactly what the note last saw there.
+pub fn Note.intact(n: Note) -> bool needs { std.sys.Fs } { try { n.disk()? } is .Ok(.Same) }
+
 /// The text now in the file, when another program changed it since the note was read or saved.
 pub fn Note.changed(n: Note) -> Option<Note> needs { std.sys.Fs } {
     if n.name == "" { return .None }
@@ -125,6 +130,8 @@ pub fn Note.save(mut n: Note, text: str, settled: bool) -> Saved needs { std.sys
             // Writing swaps in a new file, so go through a link to the file it points at.
             std.sys.Fs.make_dir_all(n.dir)?
             let path = std.sys.Fs.resolve(n.path())?
+            // Swapping would quietly get past a read-only mark, so look for one first.
+            if is_protected(path) { return .Protected }
             std.sys.write_text(path, n.encode(text))?
         }
         n.saved = text.clone()
@@ -132,6 +139,11 @@ pub fn Note.save(mut n: Note, text: str, settled: bool) -> Saved needs { std.sys
     // The text is safe by now, so a name that cannot change yet is not worth an alarm.
     if settled && n.follows && n.name != "" && std.text.trim(text) != "" { let _ = try { n.rename(stem(text))? } }
     how
+}
+
+/// Whether someone marked the file read-only. Without permission bits, as in tests, nothing is.
+fn is_protected(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)? } is .Ok(st) && st.mode != 0 && st.mode & 0o222 == 0
 }
 
 fn Note.write_new(mut n: Note, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {

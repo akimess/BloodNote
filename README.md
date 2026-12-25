@@ -83,14 +83,24 @@ Notes/
 ## Install
 
 > [!NOTE]
-> BloodNote is an early preview, and there is no ready-made download yet. The steps below build it on your
-> own computer.
+> BloodNote is an early preview. There is a ready-made download for Windows. On Linux, you build it on your
+> own computer for now.
 
 <details>
 <summary><b>Windows 10 or 11</b></summary>
 <br>
 
 You need 64-bit Windows 10 or 11 and a processor with AVX2 (roughly 2013 or newer).
+
+**Download it:** get the `.zip` from the [latest release](https://github.com/akimess/BloodNote/releases/latest),
+unpack the whole folder where you want to keep it, and open `BloodNote.exe`. To update, close BloodNote and
+replace the folder. Your notes and settings are kept elsewhere.
+
+- Windows may warn you the first time, because the app isn't signed. Choose **More info**, then **Run anyway**.
+- If `VCRUNTIME140.dll` is missing, install
+  [Microsoft's runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+
+**Or build it yourself**, which also adds it to your Start menu:
 
 1. Install Git, Clang and Microsoft's C++ tools. In PowerShell:
 
@@ -119,8 +129,8 @@ You need 64-bit Windows 10 or 11 and a processor with AVX2 (roughly 2013 or newe
 
    It installs for you alone, in `%LOCALAPPDATA%\Programs\BloodNote`.
 
-To update, close BloodNote, run `git pull` and then the last command again. With `remove` instead of
-`install`, it takes the app away and leaves your notes and settings.
+To update your own build, close BloodNote, run `git pull` and then the last command again. With `remove`
+instead of `install`, it takes the app away and leaves your notes and settings.
 
 To build without installing, use `build`. The app is then `build\BloodNote.exe`, and needs the `fonts`
 folder beside it. A console window opens with it, unless you add `-NoConsole`.

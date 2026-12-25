@@ -6,8 +6,8 @@ happens. A failure is a useful result, not a mistake on your side.
 What is known so far:
 
 - All checks up to 75 worked on Windows 11 on 25 December 2026, with Clang 21.1.8 and Windows SDK
-  10.0.26100. The tenth run tried only the clipboard. `git show 095d8f3:reports/windows.md` has the last full
-  report. Compare your results with it, then replace `reports/windows.md` with your own.
+  10.0.26100. The tenth run tried only the clipboard. If this PC still has the last report in
+  `reports/windows.md`, compare your results with it, then replace it with your own.
 - Not tried on Windows yet: pasting over selected text in a large note (check 76). Checks 1 to 69 and 73
   haven't been repeated since the clipboard changed.
 - Also not tried: Windows 10, other graphics cards, a PC without the Visual C++ runtime, and
@@ -272,6 +272,10 @@ Close the app with Ctrl+Q when you finish. If it hangs, stop only the process yo
 
 ## 4. Report
 
+**This repository is public, and a report describes the user's PC.** So reports stay on this PC: Git
+ignores `reports/`. Never commit or push one, and keep details about the PC out of commits, branches,
+issues and this file.
+
 Write `reports/windows.md`:
 
 ```markdown
@@ -300,20 +304,10 @@ Write `reports/windows.md`:
 <anything you edited, and why>
 ```
 
-Say plainly what you didn't test. Leave out user names, email addresses and personal folder paths,
-because this repository may become public.
+Say plainly what you didn't test. Leave out user names, email addresses and personal folder paths.
 
-Show the user the result. If they agree, put the report on its own branch so the Linux side can read
-it:
+Show the user the result, and list the problems in a few plain sentences without details about the PC.
+The user can pass those on to the Linux side.
 
-```powershell
-git fetch . main:windows-report   # brings the report branch up to main, or creates it
-git switch windows-report
-git config user.email (git log -1 --format=%ae)   # keep the private no-reply address
-git add reports/windows.md
-git commit -m "Add Windows test report"
-git push -u origin windows-report
-```
-
-Add `tools\windows.ps1` or this file to the commit if you changed them. Include a screenshot only if
-it shows a problem, saved in `reports/`.
+If you changed `tools\windows.ps1` or this file, ask the user before committing that. Keep the private
+no-reply address: `git config user.email (git log -1 --format=%ae)`. Save screenshots in `reports/` too.

@@ -1,2 +1,4 @@
 .blood/
 /build/
+# Test reports describe someone's PC, so they stay there.
+/reports/

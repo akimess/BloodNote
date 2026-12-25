@@ -36,7 +36,7 @@ real notes.
 | `*_tests.blood` | Tests, beside the code they cover |
 | `assets/` | The bundled font, the app icon and the README's pictures |
 | `tools/` | Setup, build and install scripts |
-| `reports/` | The latest test report from Windows |
+| `reports/` | The latest test report from Windows. It describes the user's PC, so it is never committed |
 
 Keep `package.blood` and `package.lock` in the main folder: Blood looks for sources below them. A file's
 `namespace` line, not its folder, decides what it belongs to.

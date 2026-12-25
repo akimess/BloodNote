@@ -35,7 +35,7 @@ real notes.
 | `src/views/icon.blood` | The window's icon on Windows |
 | `*_tests.blood` | Tests, beside the code they cover |
 | `assets/` | The bundled font, the app icon and the README's pictures |
-| `tools/` | Setup, build and install scripts |
+| `tools/` | Setup, build, install and release scripts |
 | `reports/` | The latest test report from Windows. It describes the user's PC, so it is never committed |
 
 Keep `package.blood` and `package.lock` in the main folder: Blood looks for sources below them. A file's
@@ -50,7 +50,8 @@ Keep `package.blood` and `package.lock` in the main folder: Blood looks for sour
 | Build | `tools\windows.ps1 build` | `BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote` |
 
 `tools/install-linux.sh` and `tools\windows.ps1 install` put the app into the user's home folder and
-menu, so run them only if the user agrees. On Linux, run `blood pkg fetch` once in a fresh clone. The Windows script does it for you.
+menu, so run them only if the user agrees. `tools/release-linux.sh VERSION` makes the Linux download in
+`build/`, with `tools/install-linux.sh` inside it as `install.sh`. On Linux, run `blood pkg fetch` once in a fresh clone. The Windows script does it for you.
 
 `blood lint` also reports on Blood's own packages. Only lines about `bloodnote` or files in this
 repository matter.

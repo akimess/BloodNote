@@ -83,8 +83,7 @@ Notes/
 ## Install
 
 > [!NOTE]
-> BloodNote is an early preview. There is a ready-made download for Windows. On Linux, you build it on your
-> own computer for now.
+> BloodNote is an early preview. There are ready-made downloads for Windows and Linux.
 
 <details>
 <summary><b>Windows 10 or 11</b></summary>
@@ -141,10 +140,25 @@ If the app keeps the processor busy after the mouse moves over it, try software 
 </details>
 
 <details>
-<summary><b>Arch Linux or Omarchy</b></summary>
+<summary><b>Linux</b></summary>
 <br>
 
-Install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then:
+You need a 64-bit Intel or AMD processor with AVX2 (roughly 2013 or newer) and a fairly recent system: Ubuntu
+24.04, Debian 13, Fedora 39, or an up-to-date Arch Linux or Omarchy.
+
+**Download it:** get the `linux-x64.tar.gz` from the
+[latest release](https://github.com/akimess/BloodNote/releases/latest), then:
+
+```sh
+tar -xzf BloodNote-*-linux-x64.tar.gz
+BloodNote/install.sh     # puts it in your app menu; asks for no password
+```
+
+It installs for you alone, in `~/.local`, so you can delete the unpacked folder afterwards. To update, do the
+same with the new version. `BloodNote/install.sh remove` takes the app away and leaves your notes and settings.
+To try it without installing, run `BloodNote/bloodnote`.
+
+**Or build it yourself** on Arch Linux or Omarchy. Install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22), then:
 
 ```sh
 git clone https://github.com/akimess/BloodNote.git
@@ -187,7 +201,8 @@ Undo, redo, copy, cut, paste and select all are where you expect them.
 ## Good to know
 
 - **Light on your computer:** it uses next to no processor time while you think, and about 100 MB of memory.
-- **Tested on** Omarchy and Windows 11. Windows 10 should work, but nobody has tried it yet.
+- **Tested on** Omarchy and Windows 11. The Linux download was also tried on bare copies of Ubuntu 24.04,
+  Debian 13, Fedora 43 and Arch Linux. Windows 10 should work, but nobody has tried it yet.
 - **On Linux**, Japanese and Chinese characters and emoji show as empty boxes for now. The file keeps them
   as they are.
 - **Notes over 8 MB** aren't opened, and are left as they are.

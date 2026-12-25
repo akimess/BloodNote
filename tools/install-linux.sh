@@ -4,9 +4,16 @@
 #   tools/install-linux.sh            build and install, or update
 #   tools/install-linux.sh remove     take it away again; notes and settings stay
 #
-# Run tools/setup-linux.sh once before this.
+# Run tools/setup-linux.sh once before this. In the Linux download, this script is install.sh. There it
+# installs the ready-made app beside it, and needs nothing else.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
+if [ -f bloodnote ]; then
+  ready=yes built=bloodnote fonts=fonts picture=bloodnote.svg
+else
+  cd ..
+  ready=no built=build/bloodnote fonts=assets/fonts picture=assets/icon/bloodnote.svg
+fi
 
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 app=$HOME/.local/lib/bloodnote
@@ -33,26 +40,29 @@ case ${1:-install} in
     echo "BloodNote is removed. Your notes and settings are still there."
     exit
     ;;
-  *) echo "Usage: tools/install-linux.sh [remove]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [remove]" >&2; exit 2 ;;
 esac
 
-# The Blood installer puts it here, but not on everyone's PATH.
-export PATH="$PATH:$HOME/.blood/bin"
-command -v blood > /dev/null || { echo "Blood 0.0.22 is missing. README.md says where to get it." >&2; exit 1; }
-if ! command -v clang > /dev/null || ! command -v ld.lld > /dev/null || [ ! -f /usr/local/lib/libwgpu_native.so ]; then
-  echo "Something to build with is missing. Run tools/setup-linux.sh first." >&2
-  exit 1
+if [ $ready = no ]; then
+  # The Blood installer puts it here, but not on everyone's PATH.
+  export PATH="$PATH:$HOME/.blood/bin"
+  command -v blood > /dev/null || { echo "Blood 0.0.22 is missing. README.md says where to get it." >&2; exit 1; }
+  if ! command -v clang > /dev/null || ! command -v ld.lld > /dev/null || [ ! -f /usr/local/lib/libwgpu_native.so ]; then
+    echo "Something to build with is missing. Run tools/setup-linux.sh first." >&2
+    exit 1
+  fi
+
+  # Blood does not download missing packages by itself. Once they are here, this is quick.
+  blood pkg fetch
+  BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote
 fi
 
-# Blood does not download missing packages by itself. Once they are here, this is quick.
-blood pkg fetch
-BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote
-
-install -Dm755 build/bloodnote "$app/bloodnote"
-install -Dm644 -t "$app/fonts" assets/fonts/*
+if [ $ready = yes ]; then install -Dm755 -t "$app/lib" lib/*; fi
+install -Dm755 "$built" "$app/bloodnote"
+install -Dm644 -t "$app/fonts" "$fonts"/*
 mkdir -p "$(dirname "$command")"
 ln -sfn "$app/bloodnote" "$command"
-install -Dm644 assets/icon/bloodnote.svg "$icon"
+install -Dm644 "$picture" "$icon"
 mkdir -p "$(dirname "$entry")"
 cat > "$entry" <<END
 [Desktop Entry]

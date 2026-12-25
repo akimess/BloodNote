@@ -7,7 +7,7 @@ const LONGEST: u64 = 80
 /// Where deleted notes go, inside the notes folder. Obsidian uses the same name.
 const TRASH: str = ".trash"
 /// Files bigger than this are left alone: they are not notes.
-const BIGGEST: u64 = 4194304
+pub const BIGGEST: u64 = 4194304
 
 /// One open note and the file it lives in. A new note has no name until it is first saved.
 pub struct Note {

@@ -20,8 +20,23 @@ const CF_UNICODETEXT: u32 = 13
 
 pub layer Clipboard.Window(host: u64): Clipboard needs { ui.WindowHost, WinClipboard } {
     fn put(text: str) -> bool { ui.engine.host_clipboard_write(host, text) }
-    fn get() -> Option<str> { ui.engine.host_clipboard_read(host) }
+    fn get() -> Option<str> { read_all(host) }
     fn has_text() -> bool { std.os.target() is .Windows && WinClipboard.has(CF_UNICODETEXT) != 0 }
+}
+
+/// The text on the clipboard. Blood's own helper stops at 1 MB, but a whole note can be cut, so this
+/// takes the largest one, also when Windows line endings make it longer.
+fn read_all(host: u64) -> Option<str> needs { ui.WindowHost } {
+    if host == 0 { return .None }
+    provide { std.mem.Arena } {
+        let none: [u8] = std.slice.new<u8>(0, 0)
+        let size = ui.WindowHost.clipboard_read(host, mut none)
+        if size == 0 || size > bloodnote.library.BIGGEST * 2 { return .None }
+        let bytes: [u8] = std.slice.new<u8>(size, 0)
+        // Another program may have changed it in between.
+        if ui.WindowHost.clipboard_read(host, mut bytes) != size { return .None }
+        .Some(std.text.from_utf8_lossy(bytes[0..size]))
+    }
 }
 
 /// How often to try a busy clipboard, and the wait in between in milliseconds. That is under 0.2 s in
@@ -49,13 +64,18 @@ pub fn State.carry_out(mut s: State, want: bloodnote.editor.Want) needs { Clipbo
             for i in 0..TRIES {
                 if i > 0 { std.time.sleep(std.time.millis(PAUSE_MS)) }
                 if Clipboard.get() is .Some(text) {
-                    s.ed.type_text(text)
+                    // A larger note could be saved, but never opened again.
+                    if s.ed.buf.text.len() + bloodnote.editor.normalize(text).len() > bloodnote.library.BIGGEST {
+                        s.mention("Not pasted: the note would be over 4 MB")
+                    } else {
+                        s.ed.type_text(text)
+                    }
                     return
                 }
                 // Empty, or a picture.
                 if !Clipboard.has_text() { return }
             }
-            s.mention("Not pasted: the clipboard is busy, or has over 1 MB of text")
+            s.mention("Not pasted: the clipboard didn't give any text. Try again")
         }
     }
 }

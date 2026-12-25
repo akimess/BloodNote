@@ -5,11 +5,10 @@ happens. A failure is a useful result, not a mistake on your side.
 
 What is known so far:
 
-- Everything up to installing (checks 1 to 69) worked on Windows 11 on 25 December 2026, with Clang 21.1.8
-  and Windows SDK 10.0.26100. `reports/windows.md` has the details. Compare your results with it, then
-  replace it with your own.
-- Not tried on Windows yet: the fixes for the last report (checks 70 to 73, and 8 and 65 again). Those
-  matter most in the next run.
+- All checks up to 73 worked on Windows 11 on 25 December 2026, with Clang 21.1.8 and Windows SDK
+  10.0.26100. `reports/windows.md` has the details. Compare your results with it, then replace it with your
+  own.
+- Not tried on Windows yet: pasting more than 1 MB (checks 74 and 75, and 70 to 72 again).
 - Also not tried: Windows 10, other graphics cards, a PC without the Visual C++ runtime, and
   Chinese, Japanese or Korean input.
 
@@ -219,17 +218,20 @@ Then the icon: a sheet of paper with a red cursor and two lines.
 | 64 | Look at `build\BloodNote.exe` in Explorer, with small and with large icons | The icon, sharp at both sizes |
 | 65 | Start it, and look at the title bar, the taskbar and Alt+Tab | The same icon in all three, also on the 100% screen if there is one |
 
-Installing changes the user's own Start menu, so **ask the user first**. The installed app uses their real
-notes, so look at it and close it again, and never type in it:
+**The user may be writing in BloodNote on this PC.** So install into stand-in folders, like for check 63:
+point `USERPROFILE` and `LOCALAPPDATA` at two scratch folders, with a Start menu folder in the first
+(`AppData\Roaming\Microsoft\Windows\Start Menu\Programs`). Compare the real notes, settings and installed
+copy before and after. Never close, replace or type in the user's own BloodNote:
 
 | # | Do this | Expect |
 |---|---|---|
 | 66 | Run `tools\windows.ps1 install` | "BloodNote is in your Start menu", without an administrator prompt |
-| 67 | Find BloodNote in the Start menu and open it | It has the icon, and no console window opens |
+| 67 | Open BloodNote through the new Start menu entry | It has the icon, and no console window opens |
 | 68 | Run `install` and `remove` while it is open | Both say to close BloodNote first, and change nothing |
 | 69 | Close it and run `remove` | The entry and `%LOCALAPPDATA%\Programs\BloodNote` are gone. `Notes` and `%LOCALAPPDATA%\bloodnote` are untouched |
 
-Ask whether the user wants to keep BloodNote. If so, run `install` once more.
+At the end, ask whether the user wants the new version. If so, ask them to close BloodNote, and run
+`install` in a normal window.
 
 Then a busy clipboard. Use a test program that opens the clipboard and keeps it open for a set time, and
 press the keys in BloodNote meanwhile:
@@ -239,14 +241,17 @@ press the keys in BloodNote meanwhile:
 | 70 | Keep it open for 0.1 s, and press Ctrl+X, Ctrl+C or Ctrl+V | All three work, just a moment later |
 | 71 | Keep it open for 2 s, and do the same | "Not cut", "Not copied" or "Not pasted" at the bottom. Ctrl+X leaves the text where it was |
 | 72 | Copy a picture, then press Ctrl+V. Do it again with an empty clipboard | Nothing happens, without a message or a wait |
+| 74 | Cut all of a 3 MB note, and paste it into a new one | The same text, to the letter |
+| 75 | Paste it once more into that note | "Not pasted: the note would be over 4 MB", and the note is unchanged |
+
+Text without any letters on the clipboard says "Not pasted: the clipboard didn't give any text. Try again".
+That is as it should be.
 
 And the icon again:
 
 | # | Do this | Expect |
 |---|---|---|
 | 73 | Move the window to a screen with other scaling, and back | The title bar's icon is sharp on both |
-
-`tools\windows.ps1 build` should also work in the window set up for check 63 now.
 
 Then measure, with the app open and untouched:
 

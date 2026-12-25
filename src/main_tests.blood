@@ -1,0 +1,7 @@
+namespace bloodnote
+
+test "the fonts are looked for beside the program, on Windows and on Linux" {
+    assert fonts_beside("C:\\My apps\\BloodNote\\BloodNote.exe", .Windows) == "C:\\My apps\\BloodNote\\fonts"
+    assert fonts_beside("build\\BloodNote.exe", .Windows) == "build\\fonts"
+    assert fonts_beside("/opt/bloodnote/bloodnote", .Posix) == "/opt/bloodnote/fonts"
+}

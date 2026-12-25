@@ -8,20 +8,41 @@ const H: f32 = 680.0
 const WELCOME: str = "# Welcome to BloodNote\n\nStart writing. Everything is saved as you go, as plain Markdown files in the Notes folder in your home folder.\n\n## Good to know\n\n- Press Ctrl+N for a new note, and Ctrl+\\ to see them all\n- Press Ctrl+P to find one by any word in it\n- Press Ctrl+D to delete a note, and Ctrl+Shift+D to get it back\n- The first line names the file\n- Press Enter in a list to carry it on, and again to end it\n- Press Ctrl+T to switch between night and paper\n\n> The scariest moment is always just before you start.\n\nEverything else stays out of the way.\n"
 
 /// The folder with the bundled fonts: beside the program, or in the source tree.
-fn font_dir() -> str needs { std.sys.Fs, std.sys.Env } {
-    let args = std.os.args()
-    let exe: str = if args.len() > 0 { args[0].clone() } else { "" }
-    if std.os.target() is .Linux { exe = std.sys.Fs.read_link("/proc/self/exe") ?? exe }
-    let beside = std.path.join(std.path.parent(exe) ?? ".", "fonts")
-    for dir in [beside, "assets/fonts"] {
+fn font_dir() -> str needs { std.sys.Fs, WinProgram } {
+    for dir in [fonts_beside(program(), std.path.host_flavor()), "assets/fonts"] {
         let probe = std.path.join(dir, "iAWriterQuattroS-Regular.ttf")
         if std.sys.Fs.exists(probe) ?? false { return dir.clone() }
     }
     "assets/fonts"
 }
 
+/// The one Windows call that says where the program is.
+pub extern service WinProgram {
+    fn path(module: u64, mut out: [u16]) -> u32 = "GetModuleFileNameW"
+}
+
+/// The longest path Windows has, in its own units.
+const LONGEST_PATH: u64 = 32768
+
+/// The path of this program, or nothing if the system doesn't say. The app can be started from any
+/// folder, and `std.os.args` leaves the program's own name out.
+fn program() -> str needs { std.sys.Fs, WinProgram } {
+    if !(std.os.target() is .Windows) { return std.sys.Fs.read_link("/proc/self/exe") ?? "" }
+    provide { std.mem.Arena } {
+        let room: [u16] = std.slice.new<u16>(LONGEST_PATH, 0)
+        let size = WinProgram.path(0, mut room).to_u64()
+        if size == 0 || size >= LONGEST_PATH { return "" }
+        std.sys.utf16_slice_to_utf8(room[0..size]) ?? ""
+    }
+}
+
+/// The `fonts` folder next to the program `exe`.
+fn fonts_beside(exe: str, flavor: std.path.PathFlavor) -> str {
+    std.path.join_in(flavor, std.path.parent_in(flavor, exe) ?? ".", "fonts")
+}
+
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
-    let fonts = font_dir()
+    let fonts = provide { WinProgram } { font_dir() }
     provide { ui.WindowHost, WinClipboard, bloodnote.icon.Win } {
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()

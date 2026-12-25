@@ -230,3 +230,12 @@ test "a read-only file is never changed" {
         }?
     }
 }
+
+test "a note that grew past the paste limit still opens, and a huge file is left alone" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(DIR)?
+        std.sys.write_text(at("Long.md"), "x".repeat(5000000))?
+        std.sys.write_text(at("Huge.md"), "x".repeat(BIGGEST + 1))?
+        assert open(DIR, "Long.md") is .Some(_) && open(DIR, "Huge.md") is .None
+    }
+}

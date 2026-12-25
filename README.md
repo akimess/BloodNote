@@ -180,7 +180,7 @@ Undo, redo, copy, cut, paste and select all are where you expect them.
 - **Tested on** Omarchy and Windows 11. Windows 10 should work, but nobody has tried it yet.
 - **On Linux**, Japanese and Chinese characters and emoji show as empty boxes for now. The file keeps them
   as they are.
-- **Notes over 4 MB** aren't opened, and are left as they are.
+- **Notes over 8 MB** aren't opened, and are left as they are.
 
 ## Made with
 

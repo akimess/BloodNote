@@ -69,8 +69,14 @@ test "a paste never makes a note too big to open again" {
     provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test } {
         let s = with_selected("tea")
         s.ed.buf.move_to(3, false)
-        std.sys.write_text("/clipboard", "x".repeat(bloodnote.library.BIGGEST - 2))?
+        std.sys.write_text("/clipboard", "x".repeat(FULL - 2))?
         provide { Clipboard.Busy(0) } { s.carry_out(.Paste) }
         assert s.ed.buf.text == "tea" && s.notice.starts_with("Not pasted: the note would be over")
+        // Selected text makes way, so only what stays counts.
+        assert s.room() == FULL - 3
+        s.ed.buf.select(0, 2)
+        assert s.room() == FULL - 1
+        s.ed.buf.select(3, 0)
+        assert s.room() == FULL
     }
 }

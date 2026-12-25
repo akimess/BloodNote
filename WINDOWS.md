@@ -5,10 +5,11 @@ happens. A failure is a useful result, not a mistake on your side.
 
 What is known so far:
 
-- All checks up to 73 worked on Windows 11 on 25 December 2026, with Clang 21.1.8 and Windows SDK
-  10.0.26100. `reports/windows.md` has the details. Compare your results with it, then replace it with your
-  own.
-- Not tried on Windows yet: pasting more than 1 MB (checks 74 and 75, and 70 to 72 again).
+- All checks up to 75 worked on Windows 11 on 25 December 2026, with Clang 21.1.8 and Windows SDK
+  10.0.26100. The tenth run tried only the clipboard. `git show 095d8f3:reports/windows.md` has the last full
+  report. Compare your results with it, then replace `reports/windows.md` with your own.
+- Not tried on Windows yet: pasting over selected text in a large note (check 76). Checks 1 to 69 and 73
+  haven't been repeated since the clipboard changed.
 - Also not tried: Windows 10, other graphics cards, a PC without the Visual C++ runtime, and
   Chinese, Japanese or Korean input.
 
@@ -243,6 +244,7 @@ press the keys in BloodNote meanwhile:
 | 72 | Copy a picture, then press Ctrl+V. Do it again with an empty clipboard | Nothing happens, without a message or a wait |
 | 74 | Cut all of a 3 MB note, and paste it into a new one | The same text, to the letter |
 | 75 | Paste it once more into that note | "Not pasted: the note would be over 4 MB", and the note is unchanged |
+| 76 | Select all of that note, and paste again | The paste replaces it: the same text once, without a message |
 
 Text without any letters on the clipboard says "Not pasted: the clipboard didn't give any text. Try again".
 That is as it should be.

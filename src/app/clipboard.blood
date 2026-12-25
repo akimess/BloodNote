@@ -31,7 +31,7 @@ fn read_all(host: u64) -> Option<str> needs { ui.WindowHost } {
     provide { std.mem.Arena } {
         let none: [u8] = std.slice.new<u8>(0, 0)
         let size = ui.WindowHost.clipboard_read(host, mut none)
-        if size == 0 || size > bloodnote.library.BIGGEST * 2 { return .None }
+        if size == 0 || size > bloodnote.library.BIGGEST { return .None }
         let bytes: [u8] = std.slice.new<u8>(size, 0)
         // Another program may have changed it in between.
         if ui.WindowHost.clipboard_read(host, mut bytes) != size { return .None }
@@ -54,6 +54,16 @@ fn put_patiently(text: str) -> bool needs { Clipboard, std.sys.Clock } {
     false
 }
 
+/// Pasting stops at this many bytes. It is half of what `library.blood` opens, so that a note can still
+/// be opened after more typing, and with Windows line endings, which are longer in the file.
+const FULL: u64 = 4194304
+
+/// How many bytes a paste can add. What is selected makes way for it.
+fn State.room(s: State) -> u64 {
+    let stays = s.ed.buf.len() - (s.ed.buf.sel.hi() - s.ed.buf.sel.lo())
+    if stays < FULL { FULL - stays } else { 0 }
+}
+
 /// Does what the editor can't do by itself. Text is only cut once the clipboard has it.
 pub fn State.carry_out(mut s: State, want: bloodnote.editor.Want) needs { Clipboard, bloodnote.editor.Metrics, std.sys.Clock } {
     match want {
@@ -64,8 +74,7 @@ pub fn State.carry_out(mut s: State, want: bloodnote.editor.Want) needs { Clipbo
             for i in 0..TRIES {
                 if i > 0 { std.time.sleep(std.time.millis(PAUSE_MS)) }
                 if Clipboard.get() is .Some(text) {
-                    // A larger note could be saved, but never opened again.
-                    if s.ed.buf.text.len() + bloodnote.editor.normalize(text).len() > bloodnote.library.BIGGEST {
+                    if bloodnote.editor.normalize(text).len() > s.room() {
                         s.mention("Not pasted: the note would be over 4 MB")
                     } else {
                         s.ed.type_text(text)

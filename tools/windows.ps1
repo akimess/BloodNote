@@ -48,68 +48,6 @@ function Show-Tool([string]$Name) {
     Write-Output "${Name}: $version ($($found.Source))"
 }
 
-# Puts the pictures from an .ico file into a program, as its icon number 1. Blood has no setting for
-# this yet (anomalyco/blood#1162).
-function Add-Icon([string]$Program, [string]$Icon) {
-    if (-not ('ProgramIcon' -as [type])) {
-        Add-Type -TypeDefinition @'
-using System;
-using System.ComponentModel;
-using System.IO;
-using System.Runtime.InteropServices;
-
-public static class ProgramIcon {
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
-    static extern IntPtr BeginUpdateResourceW(string file, bool deleteExisting);
-    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
-    static extern bool UpdateResourceW(IntPtr update, IntPtr type, IntPtr name, ushort language, byte[] data, int size);
-    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
-    static extern bool EndUpdateResourceW(IntPtr update, bool discard);
-
-    static void Check(bool done) { if (!done) throw new Win32Exception(Marshal.GetLastWin32Error()); }
-
-    static void Put(IntPtr update, int type, int name, byte[] data) {
-        Check(UpdateResourceW(update, (IntPtr)type, (IntPtr)name, 0x409, data, data.Length));
-    }
-
-    public static void Set(string program, string icon) {
-        byte[] file = File.ReadAllBytes(icon);
-        IntPtr update = BeginUpdateResourceW(program, false);
-        Check(update != IntPtr.Zero);
-        try {
-            // A program lists its pictures like an .ico file does, but by number instead of by position.
-            MemoryStream list = new MemoryStream();
-            list.Write(file, 0, 6);
-            for (int i = 0; i < BitConverter.ToUInt16(file, 4); i++) {
-                int entry = 6 + 16 * i;
-                byte[] picture = new byte[BitConverter.ToInt32(file, entry + 8)];
-                Array.Copy(file, BitConverter.ToInt32(file, entry + 12), picture, 0, picture.Length);
-                Put(update, 3, i + 1, picture);
-                list.Write(file, entry, 12);
-                list.Write(BitConverter.GetBytes((ushort)(i + 1)), 0, 2);
-            }
-            Put(update, 14, 1, list.ToArray());
-        } catch {
-            EndUpdateResourceW(update, true);
-            throw;
-        }
-        Check(EndUpdateResourceW(update, false));
-    }
-}
-'@
-    }
-    # Windows wants full paths here: it doesn't know PowerShell's current folder.
-    $Program = (Resolve-Path -LiteralPath $Program).ProviderPath
-    $Icon = (Resolve-Path -LiteralPath $Icon).ProviderPath
-    # Virus scanners like to open a new program just when it is being changed, so try a few times.
-    for ($try = 1; ; $try++) {
-        try { [ProgramIcon]::Set($Program, $Icon); return } catch {
-            if ($try -eq 5) { throw "Could not add the icon to ${Program}: $($_.Exception.GetBaseException().Message)" }
-            Start-Sleep -Milliseconds 400
-        }
-    }
-}
-
 # A new Windows doesn't have this file from Microsoft's C++ runtime, and BloodNote doesn't start without it.
 # Microsoft lets programs bring it along, and its C++ tools have a copy for that.
 function Add-Runtime([string]$Dir) {
@@ -202,7 +140,6 @@ switch ($Task) {
             editbin /NOLOGO /SUBSYSTEM:WINDOWS 'build\BloodNote.exe'
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         }
-        Add-Icon 'build\BloodNote.exe' 'assets\icon\bloodnote.ico'
         if ($Task -eq 'install') { Install-App }
     }
 }

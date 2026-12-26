@@ -1,7 +1,7 @@
 # BloodNote
 
 A minimal, good-looking Markdown notes app for Linux and Windows, written in
-[Blood](https://github.com/anomalyco/blood) 0.0.23. Using Blood is a deliberate choice, so don't
+[Blood](https://github.com/anomalyco/blood) 0.0.24. Using Blood is a deliberate choice, so don't
 propose another language or toolkit.
 
 **On Windows, read `WINDOWS.md` first.** It covers setup, building, testing and what to report.
@@ -36,7 +36,6 @@ real notes.
 | `src/views/views.blood` | Everything drawn on screen, except the panels |
 | `src/views/panes.blood` | The two buttons and their panels |
 | `src/views/theme.blood` | Colours |
-| `src/views/icon.blood` | The window's icon on Windows |
 | `src/views/titlebar.blood` | The title bar's colours on Windows 11 |
 | `*_tests.blood` | Tests, beside the code they cover |
 | `assets/` | The bundled font, the app icon and the README's pictures |
@@ -51,8 +50,8 @@ Keep `package.blood` and `package.lock` in the main folder: Blood looks for sour
 | | Windows | Linux |
 |---|---|---|
 | Check | `tools\windows.ps1 check` | `blood check` |
-| Test | `tools\windows.ps1 test` | `BLOOD_CC="$PWD/tools/cc" blood test` |
-| Build | `tools\windows.ps1 build` | `BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote` |
+| Test | `tools\windows.ps1 test` | `blood test` |
+| Build | `tools\windows.ps1 build` | `blood build -o build/bloodnote` |
 
 `tools/install-linux.sh` and `tools\windows.ps1 install` put the app into the user's home folder and
 menu, so run them only if the user agrees. `tools/release-linux.sh VERSION` makes the Linux download in
@@ -65,9 +64,8 @@ A new or changed key also belongs in `KEYS` in `src/app/panes.blood` and in the 
 
 ## Rules
 
-- Stay on Blood 0.0.23 and leave `package.lock` alone unless the user asks for an upgrade.
-- Don't switch off or trick Blood's safety checks to get a build through. `tools/cc` is the one
-  agreed exception, for Linux only.
+- Stay on Blood 0.0.24 and leave `package.lock` alone unless the user asks for an upgrade.
+- Don't switch off or trick Blood's safety checks to get a build through.
 - Ask the user before committing, pushing, or posting anything to Blood's repository.
 - Never overwrite a file whose contents the app has not seen, and never drop a failed save silently.
 - Add a test for each bug you fix or behaviour you add.
@@ -76,7 +74,7 @@ A new or changed key also belongs in `KEYS` in `src/app/panes.blood` and in the 
 
 Blood is new, so don't guess its syntax. For the matching version, read
 `skills/blood/references/language.md`, `docs/guide/ui.md` and `pkg/ui/examples/` in
-https://github.com/anomalyco/blood/tree/v0.0.23. `blood map --sig FILE` lists a file's functions.
+https://github.com/anomalyco/blood/tree/v0.0.24. `blood map --sig FILE` lists a file's functions.
 
 A `view_escapes` error usually means a slice such as `s[a..b]` was passed straight to a function that
 keeps it. Copy it first: `let x: str = s[a..b].clone()`.

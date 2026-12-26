@@ -2,23 +2,42 @@
 /// has a dark and a light grey of its own. Windows 10 can't do this, and keeps those.
 namespace bloodnote.titlebar
 
-/// The one Windows call this takes. The window is a plain number here.
-pub extern service Dwm {
+/// The few Windows calls this takes. A window is a plain number here, and 0 is none.
+pub extern service Win {
+    fn thread() -> u32 = "GetCurrentThreadId"
+    fn find(parent: u64, after: u64, @ptr kind: [u16], title: u64) -> u64 = "FindWindowExW"
+    fn thread_of(window: u64, process: u64) -> u32 = "GetWindowThreadProcessId"
     fn set(window: u64, what: u32, @ptr value: [u32], size: u32) -> i32 = "DwmSetWindowAttribute"
 }
+
+/// The name Blood gives its kind of window.
+const CLASS: str = "BloodUiWindowClass"
 
 const BORDER: u32 = 34
 const BAR: u32 = 35
 const TITLE: u32 = 36
 
+/// This program's window, or 0 if there is none yet.
+fn window() -> u64 needs { Win } {
+    let kind: Vec<u16> = []
+    for i in 0..CLASS.len() { kind.push(CLASS.byte(i).to_u16()) }
+    kind.push(0)
+    let window: u64 = 0
+    loop {
+        window = Win.find(0, window, kind, 0)
+        // Other programs made with Blood have windows of the same kind.
+        if window == 0 || Win.thread_of(window, 0) == Win.thread() { return window }
+    }
+}
+
 /// Gives the title bar of this program's window the colours of the theme.
-pub fn paint(t: bloodnote.theme.Theme) needs { Dwm, bloodnote.icon.Win } {
+pub fn paint(t: bloodnote.theme.Theme) needs { Win } {
     if !(std.os.target() is .Windows) { return }
-    let window = bloodnote.icon.window()
+    let window = window()
     if window == 0 { return }
     for (what, color) in [(BAR, t.bg), (TITLE, t.dim), (BORDER, t.edge)] {
         // Windows 10 refuses, which leaves the bar as it was.
-        let _ = Dwm.set(window, what, [packed(color)], 4)
+        let _ = Win.set(window, what, [packed(color)], 4)
     }
 }
 

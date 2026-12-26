@@ -16,6 +16,9 @@ What is known so far:
   between notes worked in that VM on 26 December 2026. The other checks were done with Blood 0.0.22.
 - Checks 82 to 85 worked there too, with all eight known fonts of that VM. For check 85, pictures taken
   about every 65 ms showed no other font. Not tried on a real screen yet.
+- With Blood 0.0.24, these worked in that VM on the same day: the tests, the build, `install` and `remove`,
+  the icon, checks 78, 86 and 87, saving, renaming, deleting and bringing back a note, search, the list, copy
+  and paste. The app now takes about 105 MB there instead of 52, because of the sharper text.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -50,9 +53,9 @@ winget install LLVM.LLVM --version 21.1.8
 # Microsoft's C++ tools and Windows SDK (several GB)
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 
-# Blood 0.0.23 (no administrator rights needed)
-Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.23/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
-powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.23
+# Blood 0.0.24 (no administrator rights needed)
+Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.24/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.24
 ```
 
 If another version of Clang is already installed, try it first and note the version. Run `doctor`
@@ -67,7 +70,7 @@ fine. Use a normal PowerShell, not a Developer one. The first run downloads Bloo
 |---|---|---|
 | Check | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 check` | `ok: check` |
 | Test | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 test` | `failed=0`, and every test picked has passed |
-| Build | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 build` | `build\BloodNote.exe` and `build\vcruntime140.dll` exist, and no error about the icon |
+| Build | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 build` | `build\BloodNote.exe` and `build\vcruntime140.dll` exist |
 
 If a step fails, save the full output and still try the next one: the app may build even if the tests
 don't. Common causes:
@@ -267,6 +270,7 @@ And the icon again:
 | # | Do this | Expect |
 |---|---|---|
 | 73 | Move the window to a screen with other scaling, and back | The title bar's icon is sharp on both |
+| 86 | Run `(Get-Item build\BloodNote.exe).VersionInfo \| Format-List FileDescription, ProductName, ProductVersion` | "BloodNote" twice, and the version from `package.blood` |
 
 And the runtime, which a new Windows doesn't have:
 
@@ -289,6 +293,13 @@ And the two buttons in the bottom right corner:
 | 83 | In the settings, go through all fonts, with the arrow keys and with clicks | Each one shows on the page at once, with bold headings. Nothing is cut off or overlaps |
 | 84 | Change the size, spacing and width, then press Ctrl and +, − and 0 | The page follows, and the line with the cursor stays in view |
 | 85 | Close the app and open it again | It looks the same, without another font flashing up first |
+
+And the text and the mouse, which changed with Blood 0.0.24:
+
+| # | Do this | Expect |
+|---|---|---|
+| 87 | Select a word, and right-click and middle-click somewhere else on the page. Then turn the wheel | The clicks do nothing, and the word stays selected. The page scrolls as far as in other programs |
+| 88 | Look closely at the text in both themes, also while you scroll and with a panel open | Sharp, without coloured edges that you notice from where you sit |
 
 Then measure, with the app open and untouched:
 

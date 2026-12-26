@@ -1,11 +1,15 @@
 /// BloodNote: a quiet place for plain Markdown notes.
 Package {
     name: "bloodnote"
+    // The latest release. Raise it before making the next one: Windows shows it in the program's details.
+    version: "0.1.2"
     entry: "bloodnote.main"
     caps: [.Fs, .Env, .Clock, .Stdio]
     // No C of its own: this lets `Metrics.Window` measure text through the `ui` package, and
-    // `icon.blood`, `titlebar.blood`, `clipboard.blood` and `main.blood` make a few calls to Windows.
-    ffi: Ffi { symbols: ["GetModuleHandleW", "GetModuleFileNameW", "GetDpiForWindow", "GetSystemMetricsForDpi", "LoadImageW", "GetCurrentThreadId", "FindWindowExW", "GetWindowThreadProcessId", "SendMessageW", "DestroyIcon", "IsClipboardFormatAvailable", "DwmSetWindowAttribute"] }
+    // `titlebar.blood`, `clipboard.blood` and `main.blood` make a few calls to Windows.
+    ffi: Ffi { symbols: ["GetModuleFileNameW", "GetCurrentThreadId", "FindWindowExW", "GetWindowThreadProcessId", "IsClipboardFormatAvailable", "DwmSetWindowAttribute"] }
+    // Linux takes the icon from the menu entry instead.
+    windows: Windows { icon: "assets/icon/bloodnote.ico", product: "BloodNote", description: "BloodNote" }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }

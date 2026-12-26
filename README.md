@@ -113,11 +113,11 @@ replace the folder. Your notes and settings are kept elsewhere.
 
    Clang 21.1.8 is the version Blood's interface library has been reported to work with on Windows.
 
-2. Install Blood 0.0.23. Its installer needs no administrator rights:
+2. Install Blood 0.0.24. Its installer needs no administrator rights:
 
    ```powershell
-   Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.23/tools/install/install.ps1 -OutFile install-blood.ps1
-   powershell -ExecutionPolicy Bypass -File install-blood.ps1 -Version 0.0.23
+   Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.24/tools/install/install.ps1 -OutFile install-blood.ps1
+   powershell -ExecutionPolicy Bypass -File install-blood.ps1 -Version 0.0.24
    ```
 
 3. In a new PowerShell window, get the code, build it and add it to your Start menu:
@@ -160,7 +160,7 @@ It installs for you alone, in `~/.local`, so you can delete the unpacked folder 
 same with the new version. `BloodNote/install.sh remove` takes the app away and leaves your notes and settings.
 To try it without installing, run `BloodNote/bloodnote`.
 
-**Or build it yourself** on Arch Linux or Omarchy. Install [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23), then:
+**Or build it yourself** on Arch Linux or Omarchy. Install [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24), then:
 
 ```sh
 git clone https://github.com/akimess/BloodNote.git
@@ -176,11 +176,9 @@ To build without installing:
 
 ```sh
 blood pkg fetch
-BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote
+blood build -o build/bloodnote
 ./build/bloodnote
 ```
-
-`tools/cc` works around a Blood bug on Linux; the file explains what it does.
 
 </details>
 

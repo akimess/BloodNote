@@ -58,7 +58,7 @@ fn fonts_beside(exe: str, flavor: std.path.PathFlavor) -> str {
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let fonts = provide { WinProgram } { font_dir() }
-    provide { ui.WindowHost, WinClipboard, bloodnote.icon.Win, bloodnote.titlebar.Dwm } {
+    provide { ui.WindowHost, WinClipboard, bloodnote.titlebar.Win } {
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         r.font(FACE_APP, std.path.join(fonts, REGULAR))
@@ -79,7 +79,6 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
         s.restock()
         if was.list { provide { bloodnote.editor.Metrics.Window(0) } { s.show_list(true) } }
         if trouble != "" { s.tell(trouble, true) }
-        let shown: f32 = 0.0
         let painted: Option<bloodnote.theme.Theme> = .None
         while r.next(
             mut s,
@@ -88,7 +87,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
                     kind: .Standard { initial_size: ui.app.Size.new(W, H), min: .Some(ui.app.Size.new(420.0, 320.0)) }
                     theme: if s.theme.dark { .Dark } else { .Light }
                 })
-                sh.on_change { w => .Window { w: w.w, h: w.h, scale: w.scale, focused: w.focused } }
+                sh.on_change { w => .Window { w: w.w, h: w.h, focused: w.focused } }
                 sh.on_close(.Quit)
                 if s.unsaved() { sh.every("save", std.time.millis(TICK_MS), .Tick) }
             },
@@ -115,11 +114,6 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
                 let host = s.host
                 provide { bloodnote.editor.Metrics.Window(host) } { s.arrange() }
                 r.invalidate_all()
-            }
-            // Another screen can need another size of icon.
-            if s.scale != shown {
-                shown = s.scale
-                bloodnote.icon.show()
             }
             if painted != .Some(s.theme) {
                 painted = .Some(s.theme)

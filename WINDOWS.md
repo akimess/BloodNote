@@ -14,8 +14,8 @@ What is known so far:
   graphics card. Not tried on a real screen yet.
 - With Blood 0.0.23, the tests, the build, check 80 and a quick look at search, both themes and moving
   between notes worked in that VM on 26 December 2026. The other checks were done with Blood 0.0.22.
-- The buttons, both panels, all eight known fonts of that VM, the text size and a restart worked there too.
-  Not tried on Windows yet: line spacing and width (part of check 84), and watching for a flash (85).
+- Checks 82 to 85 worked there too, with all eight known fonts of that VM. For check 85, pictures taken
+  about every 65 ms showed no other font. Not tried on a real screen yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules

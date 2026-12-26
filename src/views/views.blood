@@ -265,35 +265,63 @@ fn draw_page(e: bloodnote.editor.Editor, t: bloodnote.theme.Theme, mut v: ui.Vie
     }
 }
 
-/// One line: the selection behind it, its Markdown marker, its text, then the caret.
+/// A piece of a line in one style: its bytes in the paragraph, and where it is.
+@derive(Copy)
+struct Bit { from: u64, to: u64, style: u8, x: f32, w: f32 }
+
+/// One line. From back to front: what is behind code, the selection, the Markdown marker, the text
+/// with its lines under and through it, and the caret.
 fn draw_line(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i: u64, row: u64, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let lk = bloodnote.editor.look(p.kind, e.lay.ty)
-    let font = ui.Font.sized(lk.size, lk.face)
     let left = e.left()
     let line = p.lines[i]
     let lo = start + line.start
     let hi = start + line.end
-    let marked = if i == 0 { p.prefix } else { 0 }
-    let body = lo + marked
     let sel = e.buf.sel
     let last = i + 1 == p.lines.len()
+    let body = if line.start > p.prefix { line.start } else { p.prefix }
+    let bits: Vec<Bit> = []
+    let x = left + p.indent()
+    let at = body
+    while at < line.end {
+        let (to, style) = p.piece(at, line.end)
+        let w = v.measure_text(e.buf.text[start + at..start + to], ui.Font.sized(lk.size, bloodnote.editor.face(lk, style)))
+        bits.push(Bit { from: at, to, style, x, w })
+        x += w
+        at = to
+    }
     v.stack_ix(row, ui.Box { w: .Fill, h: .Fixed(lk.height) }) { mut v =>
-        let mark_x = left + p.marker_x()
-        let text_x = left + p.indent()
+        if p.kind is .Code | .Fence { draw_code_row(e, p, start, i, lk.height, t, mut v) }
+        for k in 0..bits.len() {
+            // Code and the backticks around it share one background.
+            if bits[k].style & bloodnote.editor.CODE == 0 || (k > 0 && bits[k - 1].style & bloodnote.editor.CODE != 0) { continue }
+            let j = k
+            while j + 1 < bits.len() && bits[j + 1].style & bloodnote.editor.CODE != 0 { j += 1 }
+            let h = std.f32.round(lk.size * 1.4)
+            block("code${k}", bits[k].x - 1.0, std.f32.round((lk.height - h) * 0.5), bits[j].x + bits[j].w - bits[k].x + 2.0, h, ui.Style { bg: .Some(t.code), radius: 4.0 }, mut v)
+        }
         if !sel.is_empty() && sel.lo() <= hi && sel.hi() > lo && !(sel.lo() == hi && !last) {
-            let a = if sel.lo() > lo { sel.lo() } else { lo }
-            let b = if sel.hi() < hi { sel.hi() } else { hi }
-            let x0 = x_at(e, a, body, lo, mark_x, text_x, font, mut v)
-            let x1 = x_at(e, b, body, lo, mark_x, text_x, font, mut v)
+            let x0 = x_at(e, p, start, i, if sel.lo() > lo { sel.lo() } else { lo }, lk, mut v)
+            let x1 = x_at(e, p, start, i, if sel.hi() < hi { sel.hi() } else { hi }, lk, mut v)
             // A selected line break shows as a sliver, so an empty line still looks selected.
             if sel.hi() > hi && last { x1 += 7.0 }
             block("sel", x0, 0.0, x1 - x0, lk.height, ui.Style { bg: .Some(t.select) }, mut v)
         }
-        if marked > 0 { words("mark", e.buf.text[lo..body], mark_x, lk.height, font, t.faint, mut v) }
-        let ink = if p.kind is .Quote { t.dim } else { t.text }
-        if hi > body { words("text", e.buf.text[body..hi], text_x, lk.height, font, ink, mut v) }
+        if i == 0 && p.prefix > 0 {
+            let font = ui.Font.sized(lk.size, lk.face)
+            if p.tick > 0 { words("mark", e.buf.text[start..start + p.tick], left + p.marker_x(), lk.height, font, t.faint, mut v) }
+            if p.kind is .Todo(done) { draw_box(x_at(e, p, start, i, start + p.tick, lk, mut v), done, lk, t, mut v) }
+        }
+        // A line across the page shows how it is written only while someone is working on it.
+        let here = sel.lo() <= hi && sel.hi() >= lo
+        if p.kind is .Rule && !here {
+            block("rule", left, std.f32.round(lk.height * 0.5), e.lay.width, 1.0, ui.Style { bg: .Some(t.faint) }, mut v)
+        } else {
+            let ink = match p.kind { .Quote | .Todo(true) => t.dim, .Rule | .Fence => t.faint, _ => t.text }
+            for k in 0..bits.len() { draw_bit(e.buf.text[start + bits[k].from..start + bits[k].to], bits[k], k, !last && k + 1 == bits.len(), lk, ink, t, mut v) }
+        }
         if sel.caret >= lo && (sel.caret < hi || (last && sel.caret == hi)) {
-            let x = x_at(e, sel.caret, body, lo, mark_x, text_x, font, mut v)
+            let x = x_at(e, p, start, i, sel.caret, lk, mut v)
             let h = std.f32.round(lk.size * 1.4)
             if h > lk.height { h = lk.height }
             block("caret", x - 1.0, std.f32.round((lk.height - h) * 0.5), 2.0, h, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v)
@@ -301,9 +329,51 @@ fn draw_line(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i
     }
 }
 
-fn x_at(e: bloodnote.editor.Editor, off: u64, body: u64, lo: u64, mark_x: f32, text_x: f32, font: ui.Font, mut v: ui.View<Msg>) -> f32 {
-    if off < body { mark_x + v.measure_text(e.buf.text[lo..off], font) }
-    else { text_x + v.measure_text(e.buf.text[body..off], font) }
+/// The background of a line in a code block, a little wider than the text and round at the ends.
+fn draw_code_row(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i: u64, h: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let opens = p.kind is .Fence && p.after.n > 0 && i == 0
+    let ends = i + 1 == p.lines.len() && ((p.kind is .Fence && p.after.n == 0) || start + p.len == e.buf.text.len())
+    let top: f32 = if opens { 6.0 } else { 0.0 }
+    let bottom: f32 = if ends { 6.0 } else { 0.0 }
+    let look = ui.Style { bg: .Some(t.code), radii: .Some(ui.CornerRadii { tl: top, tr: top, br: bottom, bl: bottom }) }
+    block("block", e.left() - 14.0, 0.0, e.lay.width + 28.0, h, look, mut v)
+}
+
+/// A to-do's box: an outline, or filled with a tick once it is done.
+fn draw_box(x: f32, done: bool, lk: bloodnote.editor.Look, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let side = bloodnote.editor.box_side(lk)
+    let y = std.f32.round((lk.height - side) * 0.5)
+    let look = if done { ui.Style { bg: .Some(t.faint), radius: 4.0 } } else { ui.Style { border: .Some(t.dim), border_w: 1.5, radius: 4.0 } }
+    block("box", std.f32.round(x), y, side, side, look, mut v)
+    if !done { return }
+    v.row("tick", ui.Box { w: .Fill, h: .Fixed(y + side), pad: ui.Insets { left: std.f32.round(x), top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.canvas("c", ui.Size { w: side, h: side }) { mut c, _ =>
+            let st = ui.canvas.StrokeStyle { width: side * 0.12, ink: t.bg }
+            let mid = ui.canvas.Pt { x: side * 0.43, y: side * 0.70 }
+            c.line(ui.canvas.Pt { x: side * 0.25, y: side * 0.52 }, mid, st)
+            c.line(mid, ui.canvas.Pt { x: side * 0.76, y: side * 0.32 }, st)
+        }
+    }
+}
+
+/// One piece of text in its style. `wraps` says that the line goes on below, so a space at its end
+/// is not really there.
+fn draw_bit(text: str, b: Bit, k: u64, wraps: bool, lk: bloodnote.editor.Look, ink: ui.Color, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(lk.size, bloodnote.editor.face(lk, b.style))
+    let mark = b.style & bloodnote.editor.MARK != 0
+    let struck = b.style & bloodnote.editor.STRUCK != 0
+    words("text${k}", text, b.x, lk.height, font, if mark { t.faint } else if struck { t.dim } else { ink }, mut v)
+    let link = b.style & bloodnote.editor.LINK != 0 && !mark
+    if !link && !(struck && !mark) { return }
+    let w = if wraps { v.measure_text(std.text.trim_end(text), font) } else { b.w }
+    let mid = lk.height * 0.5
+    if link { block("under${k}", b.x, std.f32.round(mid + lk.size * 0.58), w, 1.0, ui.Style { bg: .Some(t.dim) }, mut v) }
+    if struck { block("through${k}", b.x, std.f32.round(mid + lk.size * 0.12), w, 1.0, ui.Style { bg: .Some(t.dim) }, mut v) }
+}
+
+/// Where byte `off` of the note is on line `i` of the paragraph that starts at `start`.
+fn x_at(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i: u64, off: u64, lk: bloodnote.editor.Look, mut v: ui.View<Msg>) -> f32 {
+    e.left() + p.x_at(i, off - start, lk, { a, b, f => v.measure_text(e.buf.text[start + a..start + b], ui.Font.sized(lk.size, f)) })
 }
 
 fn words(key: str, text: str, x: f32, h: f32, font: ui.Font, ink: ui.Color, mut v: ui.View<Msg>) {

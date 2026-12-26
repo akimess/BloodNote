@@ -24,7 +24,7 @@ priv fn with_selected(text: str) -> State needs { bloodnote.editor.Metrics } {
 }
 
 test "cut text is only removed once the clipboard has it" {
-    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
         let s = with_selected("one\ntwo")
         provide { Clipboard.Busy(100000) } { s.carry_out(.Cut("one\ntwo")) }
         assert s.ed.buf.text == "one\ntwo" && holds() == "(empty)"
@@ -35,7 +35,7 @@ test "cut text is only removed once the clipboard has it" {
 }
 
 test "a clipboard that is busy for a moment is tried again" {
-    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
         let s = with_selected("tea")
         provide { Clipboard.Busy(100) } { s.carry_out(.Cut("tea")) }
         assert s.ed.buf.text == "" && holds() == "tea" && s.notice == ""
@@ -46,7 +46,7 @@ test "a clipboard that is busy for a moment is tried again" {
 }
 
 test "failed copies and pastes are mentioned, and an empty clipboard is not" {
-    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
         let s = with_selected("tea")
         provide { Clipboard.Busy(100000) } {
             s.carry_out(.Paste)
@@ -66,7 +66,7 @@ test "failed copies and pastes are mentioned, and an empty clipboard is not" {
 }
 
 test "a paste never makes a note too big to open again" {
-    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test } {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
         let s = with_selected("tea")
         s.ed.buf.move_to(3, false)
         std.sys.write_text("/clipboard", "x".repeat(FULL - 2))?

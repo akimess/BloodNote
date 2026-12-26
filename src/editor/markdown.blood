@@ -1,0 +1,428 @@
+/// Reads Markdown one line at a time: what kind of paragraph a line is, and which parts of it are
+/// bold, code or a link. It follows CommonMark and GitHub, except that nothing carries on over a line
+/// break but a code block.
+namespace bloodnote.editor
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    Body
+    Heading { level: u8 }
+    Item
+    /// A list item with a box to tick.
+    Todo { done: bool }
+    Quote
+    /// A line across the page.
+    Rule
+    /// A line in a code block, and a line that opens or closes one.
+    Code
+    Fence
+}
+
+fn past_spaces(line: str, from: u64) -> u64 {
+    let i = from
+    while i < line.len() && line.byte(i) == ' ' { i += 1 }
+    i
+}
+
+/// How many times the character at `at` is there in a row.
+fn run_of(line: str, at: u64) -> u64 {
+    let i = at
+    while i < line.len() && line.byte(i) == line.byte(at) { i += 1 }
+    i - at
+}
+
+/// A line of Markdown's kind outside a code block, and how many bytes of marker (`## `, `- [ ] `,
+/// `> `) open it.
+pub fn classify(line: str) -> (Kind, u64) {
+    let n = line.len()
+    let i: u64 = 0
+    while i < n && line.byte(i) == '#' { i += 1 }
+    if i > 0 && i <= 6 && i < n && line.byte(i) == ' ' { return (.Heading(i.to_u8()), i + 1) }
+    if is_rule(line) { return (.Rule, 0) }
+    i = past_spaces(line, 0)
+    if i < n && line.byte(i) == '>' {
+        while i < n && line.byte(i) == '>' {
+            i += 1
+            if i < n && line.byte(i) == ' ' { i += 1 }
+        }
+        return (.Quote, i)
+    }
+    let after = past_bullet(line, i)
+    if after == i { return (.Body, 0) }
+    if after + 3 < n && line.byte(after) == '[' && line.byte(after + 2) == ']' && line.byte(after + 3) == ' ' {
+        let c = line.byte(after + 1)
+        if c == ' ' || c == 'x' || c == 'X' { return (.Todo(c != ' '), after + 4) }
+    }
+    (.Item, after)
+}
+
+/// Where the text after the bullet or number at `i` starts, or `i` if there is none.
+fn past_bullet(line: str, i: u64) -> u64 {
+    let n = line.len()
+    if i + 1 >= n { return i }
+    let c = line.byte(i)
+    if (c == '-' || c == '*' || c == '+') && line.byte(i + 1) == ' ' { return i + 2 }
+    let d = i
+    while d < n && d < i + 9 && std.text.is_ascii_digit(line.byte(d)) { d += 1 }
+    if d > i && d + 1 < n && (line.byte(d) == '.' || line.byte(d) == ')') && line.byte(d + 1) == ' ' { return d + 2 }
+    i
+}
+
+/// Three or more dashes, stars or underscores, and nothing else but spaces.
+fn is_rule(line: str) -> bool {
+    let i = past_spaces(line, 0)
+    if i >= line.len() { return false }
+    let c = line.byte(i)
+    if c != '-' && c != '*' && c != '_' { return false }
+    let count: u64 = 0
+    while i < line.len() {
+        if line.byte(i) == c { count += 1 } else if line.byte(i) != ' ' { return false }
+        i += 1
+    }
+    count >= 3
+}
+
+/// Where the part of a to-do's marker starts that shows as a box: the bullet, or the bracket after a
+/// number. `prefix` is the length of the whole marker.
+fn box_of(line: str, prefix: u64) -> u64 {
+    let c = line.byte(prefix - 6)
+    if c == '-' || c == '*' || c == '+' { prefix - 6 } else { prefix - 4 }
+}
+
+/// The code block a line is in: the character that opened it, and how many. None is no block.
+@derive(Copy, Eq, Show)
+pub struct Block { ch: u8 = 0, n: u64 = 0 }
+
+/// A line's kind and marker when `b` is open before it, and the block that is open after it.
+fn read_line(line: str, b: Block) -> (Kind, u64, Block) {
+    let i = past_spaces(line, 0)
+    let n: u64 = 0
+    let ch: u8 = 0
+    if i < line.len() && (line.byte(i) == '`' || line.byte(i) == '~') {
+        ch = line.byte(i)
+        n = run_of(line, i)
+    }
+    let rest = i + n
+    if b.n > 0 {
+        let closes = ch == b.ch && n >= b.n && past_spaces(line, rest) == line.len()
+        return if closes { (.Fence, 0, Block {}) } else { (.Code, 0, b) }
+    }
+    // Backticks further on mean code inside a line, like ```this```.
+    let opens = n >= 3 && (ch == '~' || std.bytes.count_byte(line, '`') == n)
+    if opens { return (.Fence, 0, Block { ch, n }) }
+    let (kind, prefix) = classify(line)
+    (kind, prefix, b)
+}
+
+pub const BOLD: u8 = 1
+pub const SLANT: u8 = 2
+pub const STRUCK: u8 = 4
+pub const CODE: u8 = 8
+pub const LINK: u8 = 16
+/// Part of the Markdown itself, like the stars around a bold word.
+pub const MARK: u8 = 32
+
+/// A piece of a line in one style, which is a sum of the constants above.
+@derive(Copy, Eq, Show)
+pub struct Span { start: u64, end: u64, style: u8 }
+
+/// A link in a line, with everything that belongs to it, and the part of it that says where it goes.
+@derive(Copy, Eq, Show)
+struct Link { start: u64, end: u64, to: u64, to_end: u64 }
+
+/// Stars, underscores or tildes in a row, which may open or close a style.
+@derive(Copy)
+struct Run {
+    /// The first one that is still free, and how many are.
+    at: u64
+    n: u64
+    /// How many there were.
+    all: u64
+    ch: u8
+    opens: bool
+    closes: bool
+}
+
+/// A line that has been read: the style of each byte, and the links.
+struct Inline { style: Vec<u8>, links: Vec<Link> }
+
+/// The styles in a line from byte `from` on, or none if all of it is plain.
+pub fn spans(line: str, from: u64) -> Vec<Span> {
+    let out: Vec<Span> = []
+    if !may_have_style(line, from) { return out }
+    let style = read_inline(line, from).style
+    let start = from
+    for i in from..line.len() {
+        if i + 1 == line.len() || style[i + 1] != style[i] {
+            out.push(Span { start, end: i + 1, style: style[i] })
+            start = i + 1
+        }
+    }
+    if out.len() == 1 && out[0].style == 0 { out.clear() }
+    out
+}
+
+/// Most lines are plain, and this is the quick way to tell.
+fn may_have_style(line: str, from: u64) -> bool {
+    for i in from..line.len() {
+        let c = line.byte(i)
+        if c == '*' || c == '_' || c == '~' || c == '`' || c == '[' || c == '<' || c == '\\' { return true }
+        if (c == ':' || c == '.') && i >= from + 3 { return true }
+    }
+    false
+}
+
+/// Where the link around byte `off` goes, as it is written in the line.
+pub fn link_at(line: str, from: u64, off: u64) -> Option<str> {
+    let found: Option<str> = .None
+    // A link's own text can hold an address too. The whole link comes later and counts.
+    for l in read_inline(line, from).links {
+        if off >= l.start && off <= l.end { found = .Some(line[l.to..l.to_end].clone()) }
+    }
+    found
+}
+
+/// The text of a line from byte `from` on, without the marks around it.
+pub fn bare(line: str, from: u64) -> str {
+    let out: str = ""
+    let at = from
+    for s in spans(line, from) {
+        if s.style & MARK == 0 { out.push(line[s.start..s.end]) }
+        at = s.end
+    }
+    out.push(line[at..line.len()])
+    out
+}
+
+fn paint(mut style: Vec<u8>, from: u64, to: u64, with: u8) {
+    for i in from..to { style[i] = style[i] | with }
+}
+
+fn is_mark(c: u8) -> bool { c > ' ' && c < 127 && !std.text.is_ascii_alnum(c) }
+
+fn read_inline(line: str, from: u64) -> Inline {
+    let n = line.len()
+    let style: Vec<u8> = Vec.with_capacity(n)
+    for _ in 0..n { style.push(0) }
+    let links: Vec<Link> = []
+    let runs: Vec<Run> = []
+    // Square brackets that are still open, and whether each one starts a picture.
+    let open: Vec<(u64, bool)> = []
+    let i = from
+    while i < n {
+        let c = line.byte(i)
+        if c == '\\' && i + 1 < n && is_mark(line.byte(i + 1)) {
+            paint(mut style, i, i + 1, MARK)
+            i += 2
+        } else if c == '`' {
+            let k = run_of(line, i)
+            if same_run(line, i + k, k) is .Some(end) {
+                paint(mut style, i, end + k, CODE)
+                paint(mut style, i, i + k, MARK)
+                paint(mut style, end, end + k, MARK)
+                i = end + k
+            } else { i += k }
+        } else if c == '*' || c == '_' || c == '~' {
+            let r = run_at(line, i)
+            i += r.n
+            if c != '~' || r.n == 2 { runs.push(move r) }
+        } else if c == '[' {
+            open.push((i, false))
+            i += 1
+        } else if c == '!' && i + 1 < n && line.byte(i + 1) == '[' {
+            open.push((i, true))
+            i += 2
+        } else if c == ']' {
+            let end = i + 1
+            if (try open.pop()).ok() is .Some((at, picture)) && target(line, i + 1) is .Some((to, to_end, past)) {
+                let text = at + if picture { 2 } else { 1 }
+                paint(mut style, at, text, MARK)
+                paint(mut style, text, i, LINK)
+                paint(mut style, i, past, MARK)
+                links.push(Link { start: at, end: past, to, to_end })
+                // A link holds no other links, but a picture can be in one.
+                if !picture { open.clear() }
+                end = past
+            }
+            i = end
+        } else if c == '<' && in_points(line, i) is .Some(end) {
+            paint(mut style, i, i + 1, MARK)
+            paint(mut style, i + 1, end - 1, LINK)
+            paint(mut style, end - 1, end, MARK)
+            links.push(Link { start: i, end, to: i + 1, to_end: end - 1 })
+            i = end
+        } else if web_at(line, from, i) is .Some(end) {
+            paint(mut style, i, end, LINK)
+            links.push(Link { start: i, end, to: i, to_end: end })
+            i = end
+        } else { i += 1 }
+    }
+    pair_up(move runs, mut style)
+    Inline { style: move style, links: move links }
+}
+
+/// The next run of exactly `k` backticks from `from` on.
+fn same_run(line: str, from: u64, k: u64) -> Option<u64> {
+    let i = from
+    while i < line.len() {
+        if line.byte(i) != '`' { i += 1; continue }
+        let r = run_of(line, i)
+        if r == k { return .Some(i) }
+        i += r
+    }
+    .None
+}
+
+/// The stars, underscores or tildes at `at`. What stands beside them says whether they can open a
+/// style or close one, so `2 * 3 * 4` and `snake_case_name` stay as they are.
+fn run_at(line: str, at: u64) -> Run {
+    let n = run_of(line, at)
+    let ch = line.byte(at)
+    let before: u8 = if at > 0 { line.byte(at - 1) } else { ' ' }
+    let after: u8 = if at + n < line.len() { line.byte(at + n) } else { ' ' }
+    let left = after > ' ' && (!is_mark(after) || before <= ' ' || is_mark(before))
+    let right = before > ' ' && (!is_mark(before) || after <= ' ' || is_mark(after))
+    let inside = ch == '_' && left && right
+    Run { at, n, all: n, ch, opens: left && (!inside || is_mark(before)), closes: right && (!inside || is_mark(after)) }
+}
+
+/// Finds the runs that belong together, and styles what is between them.
+fn pair_up(move runs: Vec<Run>, mut style: Vec<u8>) {
+    // Where looking for an opening run can stop, because an earlier look found nothing before it.
+    let floor: [u64; 18] = [0; 18]
+    let c: u64 = 0
+    while c < runs.len() {
+        if !runs[c].closes || runs[c].n == 0 { c += 1; continue }
+        let ch = runs[c].ch
+        let which = (if ch == '*' { 0 } else if ch == '_' { 6 } else { 12 }) + (runs[c].all % 3) * 2 + if runs[c].opens { 1 } else { 0 }
+        let o = c
+        let found = false
+        while o > floor[which] && !found {
+            o -= 1
+            found = runs[o].ch == ch && runs[o].opens && runs[o].n > 0 && fits(runs[o], runs[c])
+        }
+        if !found {
+            floor[which] = c
+            c += 1
+            continue
+        }
+        let two = runs[o].n >= 2 && runs[c].n >= 2
+        let k: u64 = if two { 2 } else { 1 }
+        let start = runs[o].at + runs[o].n
+        let end = runs[c].at
+        paint(mut style, start - k, start, MARK)
+        paint(mut style, start, end, if ch == '~' { STRUCK } else if two { BOLD } else { SLANT })
+        paint(mut style, end, end + k, MARK)
+        runs[o].n -= k
+        runs[c].n -= k
+        runs[c].at += k
+        // What is left open in between can't reach past this pair.
+        for i in o + 1..c { runs[i].n = 0 }
+    }
+}
+
+/// CommonMark's rule for runs that could both open and close, which keeps `*a**b*` one piece.
+fn fits(a: Run, b: Run) -> bool {
+    if !a.closes && !b.opens { return true }
+    (a.all + b.all) % 3 != 0 || (a.all % 3 == 0 && b.all % 3 == 0)
+}
+
+/// The `(address "title")` at `at`: where the address starts and ends, and where all of it ends.
+fn target(line: str, at: u64) -> Option<(u64, u64, u64)> {
+    let n = line.len()
+    if at >= n || line.byte(at) != '(' { return .None }
+    let i = past_spaces(line, at + 1)
+    let to = i
+    let to_end = i
+    if i < n && line.byte(i) == '<' {
+        while i < n && line.byte(i) != '>' { i += 1 }
+        if i == n { return .None }
+        to += 1
+        to_end = i
+        i += 1
+    } else {
+        let depth: u64 = 0
+        while i < n && line.byte(i) > ' ' {
+            let c = line.byte(i)
+            if c == '(' { depth += 1 }
+            if c == ')' { if depth == 0 { break }; depth -= 1 }
+            if depth > 32 { return .None }
+            i += if c == '\\' && i + 1 < n && is_mark(line.byte(i + 1)) { 2 } else { 1 }
+        }
+        if depth > 0 { return .None }
+        to_end = i
+    }
+    let gap = past_spaces(line, i)
+    if gap > i && gap < n && (line.byte(gap) == '"' || line.byte(gap) == '\'') {
+        let q = line.byte(gap)
+        i = gap + 1
+        while i < n && line.byte(i) != q { i += 1 }
+        if i == n { return .None }
+        gap = past_spaces(line, i + 1)
+    }
+    if gap < n && line.byte(gap) == ')' { .Some((to, to_end, gap + 1)) } else { .None }
+}
+
+/// The end of an address between `<` and `>`, if that is what starts at `at`.
+fn in_points(line: str, at: u64) -> Option<u64> {
+    let i = at + 1
+    while i < line.len() && line.byte(i) > ' ' && line.byte(i) != '<' && line.byte(i) != '>' { i += 1 }
+    if i >= line.len() || line.byte(i) != '>' { return .None }
+    let inside: str = line[at + 1..i].clone()
+    if address(inside) is .Some(_) { .Some(i + 1) } else { .None }
+}
+
+/// The end of a web address that stands in the text by itself, if one starts at `at`.
+fn web_at(line: str, from: u64, at: u64) -> Option<u64> {
+    let c = line.byte(at) | 32
+    if c != 'h' && c != 'w' { return .None }
+    if at > from && (std.text.is_ascii_alnum(line.byte(at - 1)) || line.byte(at - 1) >= 128) { return .None }
+    let start = at
+    for head in ["https://", "http://", "www."] { if opens_with(line, at, head) { start = at + head.len(); break } }
+    if start == at || start >= line.len() || (is_mark(line.byte(start)) && line.byte(start) != '[') { return .None }
+    let end = start
+    let depth: u64 = 0
+    while end < line.len() && line.byte(end) > ' ' {
+        let c = line.byte(end)
+        if c == '<' || c == '>' || c == '"' || c == '`' || c == ']' || c == '|' { break }
+        // A bracket belongs to the address only if it was opened there.
+        if c == '(' { depth += 1 }
+        if c == ')' { if depth == 0 { break }; depth -= 1 }
+        end += 1
+    }
+    // The end of a sentence isn't part of the address.
+    while end > start && ends_text(line.byte(end - 1)) { end -= 1 }
+    if end > start { .Some(end) } else { .None }
+}
+
+fn ends_text(c: u8) -> bool { c == '.' || c == ',' || c == ':' || c == ';' || c == '!' || c == '?' || c == '*' || c == '_' || c == '~' || c == '\'' }
+
+/// Whether `head`, which is in small letters, stands at `at` in small or capital letters.
+fn opens_with(line: str, at: u64, head: str) -> bool {
+    if at + head.len() > line.len() { return false }
+    for i in 0..head.len() {
+        let c = line.byte(at + i)
+        if (if std.text.is_ascii_upper(c) { c + 32 } else { c }) != head.byte(i) { return false }
+    }
+    true
+}
+
+/// `raw` as something a browser or mail program can open, or nothing if it is anything else. A note
+/// can come from someone else, so a link in it must never start a program or open a file.
+pub fn address(raw: str) -> Option<str> {
+    for i in 0..raw.len() {
+        let c = raw.byte(i)
+        if c <= ' ' || c == 127 || c == '"' || c == '<' || c == '>' || c == '`' { return .None }
+    }
+    for head in ["https://", "http://", "mailto:"] {
+        if opens_with(raw, 0, head) { return if raw.len() > head.len() { .Some(raw.clone()) } else { .None } }
+    }
+    if opens_with(raw, 0, "www.") && raw.len() > 4 { return .Some("https://${raw}") }
+    let at: u64 = 0
+    while at < raw.len() && raw.byte(at) != '@' {
+        if is_mark(raw.byte(at)) && raw.byte(at) != '.' && raw.byte(at) != '_' && raw.byte(at) != '-' && raw.byte(at) != '+' { return .None }
+        at += 1
+    }
+    if at == 0 || at + 1 >= raw.len() || !std.text.contains(raw[at + 1..raw.len()], ".") { return .None }
+    .Some("mailto:${raw}")
+}

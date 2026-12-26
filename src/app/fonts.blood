@@ -19,12 +19,60 @@ pub const FACE_APP: u8 = 18
 const FACE_PROBE: u8 = 19
 
 /// The fonts on this computer.
-pub service Fonts { fn has(name: str) -> bool; }
+pub service Fonts {
+    fn has(name: str) -> bool
+    /// What to load for a font's italics: a name or a file. Nothing if it has none.
+    fn italics(name: str, bold: bool) -> Option<str>
+}
 
-pub layer Fonts.Window(host: u64): Fonts needs { ui.WindowHost } {
-    fn has(name: str) -> bool {
-        ui.WindowHost.font(host, FACE_PROBE.to_u64(), std.bytes.of_str(name), 0) != 0
+pub layer Fonts.Window(host: u64): Fonts needs { ui.WindowHost, std.sys.Process } {
+    fn has(name: str) -> bool { is_font(host, name) }
+    fn italics(name: str, bold: bool) -> Option<str> {
+        if std.os.target() is .Windows {
+            for face in italic_names(name, bold) { if is_font(host, face) { return .Some(face.clone()) } }
+            return .None
+        }
+        // On Linux, Blood 0.0.24 finds a face by its own name only in the system's usual font.
+        let asked: Option<std.sys.Output> = try std.sys.Process.run(std.sys.Command { args: italic_question(name, bold), ..std.sys.command("fc-match") })
+        let .Some(out) = asked else { return .None }
+        let .Some(file) = italic_file(out.stdout, name, bold) else { return .None }
+        if is_font(host, file) { .Some(file) } else { .None }
     }
+}
+
+/// Whether there is a font with this name, or in this file.
+fn is_font(host: u64, name: str) -> bool needs { ui.WindowHost } {
+    ui.WindowHost.font(host, FACE_PROBE.to_u64(), std.bytes.of_str(name), 0) != 0
+}
+
+/// The names that the italics of a font go by: every face has a name of its own, and those follow a
+/// custom.
+fn italic_names(name: str, bold: bool) -> Vec<str> {
+    let stem = std.text.replace(std.text.replace(name, " Nerd Font", "NF"), " ", "")
+    let out: Vec<str> = []
+    for slant in ["Italic", "Oblique", "It"] { out.push("${stem}-${if bold { "Bold" } else { "" }}${slant}") }
+    out
+}
+
+/// What to ask Fontconfig, and how it should answer.
+fn italic_question(name: str, bold: bool) -> Vec<str> {
+    let safe: str = name.clone()
+    // These mean something in a question.
+    for c in ["\\", "-", ":", ","] { safe = std.text.replace(safe, c, "\\${c}") }
+    ["-f", "%{slant}|%{weight}|%{index}|%{family}|%{file}", "${safe}:slant=100:weight=${if bold { "200" } else { "80" }}"]
+}
+
+/// The file in Fontconfig's answer, if it has the italics that were asked for. Fontconfig always
+/// answers something, also when the font has none.
+fn italic_file(answer: str, name: str, bold: bool) -> Option<str> {
+    let parts = std.text.trim(answer).split("|")
+    if parts.len() != 5 { return .None }
+    let slant = std.num.parse_u64(parts[0]) ?? 0
+    let weight = std.num.parse_u64(parts[1]) ?? 0
+    // Blood opens the first face in a file.
+    if slant == 0 || (bold && weight < 180) || parts[2] != "0" { return .None }
+    for family in parts[3].split(",") { if std.text.lower(family) == std.text.lower(name) { return .Some(parts[4].clone()) } }
+    .None
 }
 
 /// The font the page is in: the writer's, or the app's own where this computer doesn't have that.

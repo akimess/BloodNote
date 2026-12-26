@@ -8,10 +8,10 @@ propose another language or toolkit.
 
 ## State
 
-Writing works (Markdown styling, selection, clipboard, undo, two themes), and so do saving to plain
-`.md` files in the user's `Notes` folder, the list of notes at the side, quick search, deleting to
-a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app opens the note changed
-last, and remembers the settings and the list.
+Writing works (Markdown styling with to-do boxes and links, selection, clipboard, undo, two themes),
+and so do saving to plain `.md` files in the user's `Notes` folder, the list of notes at the side, quick
+search, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
+opens the note changed last, and remembers the settings and the list. Tables and pictures aren't drawn.
 
 **Set `BLOODNOTE_DIR` to a scratch folder whenever you run the app**, so tests never touch the user's
 real notes.
@@ -23,22 +23,25 @@ real notes.
 | `src/main.blood` | Window, fonts, event loop |
 | `src/app/app.blood` | App state, messages, and when to save |
 | `src/app/clipboard.blood` | Cutting, copying and pasting |
+| `src/app/browser.blood` | Opening links |
 | `src/app/settings.blood` | The remembered settings and list |
-| `src/app/fonts.blood` | The fonts on offer |
+| `src/app/fonts.blood` | The fonts on offer, and their italics |
 | `src/app/panes.blood` | The keys and the settings: what the two panels hold and do |
 | `src/notes/library.blood` | Notes on disk: reading, saving, naming |
 | `src/notes/notes.blood` | The list of notes, and moving between them |
 | `src/notes/search.blood` | Quick search: matching, ranking and opening |
 | `src/notes/trash.blood` | Deleting notes and bringing them back |
 | `src/editor/buffer.blood` | Text, selection, undo |
-| `src/editor/layout.blood` | Line wrapping, Markdown line styles, text measuring |
+| `src/editor/markdown.blood` | Reading Markdown: kinds of lines, bold, links, code |
+| `src/editor/layout.blood` | Line wrapping, the type of each line, text measuring |
+| `src/editor/format.blood` | Ctrl+B, Ctrl+I and to-dos |
 | `src/editor/editor.blood` | Keys, mouse, scrolling |
 | `src/views/views.blood` | Everything drawn on screen, except the panels |
 | `src/views/panes.blood` | The two buttons and their panels |
 | `src/views/theme.blood` | Colours |
 | `src/views/titlebar.blood` | The title bar's colours on Windows 11 |
 | `*_tests.blood` | Tests, beside the code they cover |
-| `assets/` | The bundled font, the app icon and the README's pictures |
+| `assets/` | The bundled fonts, the app icon and the README's pictures |
 | `tools/` | Setup, build, install and release scripts |
 | `reports/` | The latest test report from Windows. It describes the user's PC, so it is never committed |
 

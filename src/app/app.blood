@@ -236,7 +236,7 @@ fn past_first_line(text: str, caret: u64) -> bool {
     false
 }
 
-pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, Clipboard, Fonts, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, Clipboard, Browser, Fonts, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
     let told = s.notices
     match msg {
         .Start => cmds.focus(editor_id())

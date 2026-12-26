@@ -11,7 +11,7 @@ pub enum Choice { Theme, Font, Size, Spacing, Width, Reset }
 pub const CHOICES: [Choice; 6] = [.Theme, .Font, .Size, .Spacing, .Width, .Reset]
 
 /// Every key worth knowing, and what it does. An empty one leaves a gap.
-pub const KEYS: [(str, str); 20] = [
+pub const KEYS: [(str, str); 24] = [
     ("Ctrl N", "New note"),
     ("Ctrl P", "Find a note"),
     ("Ctrl \\", "Show or hide the list"),
@@ -20,6 +20,10 @@ pub const KEYS: [(str, str); 20] = [
     ("Ctrl D", "Delete this note"),
     ("Ctrl Shift D", "Bring back a deleted note"),
     ("", ""),
+    ("Ctrl B", "Bold"),
+    ("Ctrl I", "Italic"),
+    ("Ctrl Enter", "Make a to-do, or tick it"),
+    ("Ctrl click", "Open a link"),
     ("Tab", "Indent a list item"),
     ("Shift Tab", "Outdent it"),
     ("Ctrl Z", "Undo"),

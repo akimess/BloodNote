@@ -1,5 +1,5 @@
-/// Where a note's text sits on screen: which kind of paragraph each line of Markdown is, where it
-/// wraps, and the way between byte offsets and points. An edit re-wraps only the paragraphs it touched.
+/// Where a note's text sits on screen: the type each line of Markdown is set in, where it wraps, and
+/// the way between byte offsets and points. An edit re-wraps only the paragraphs it touched.
 namespace bloodnote.editor
 
 /// Measures text. The window's fonts do it in the app; `Metrics.Fixed` does it in tests.
@@ -22,9 +22,9 @@ pub layer Metrics.Fixed: Metrics {
 
 pub const FACE_TEXT: u8 = 16
 pub const FACE_BOLD: u8 = 17
-
-@derive(Copy, Eq, Show)
-pub enum Kind { Body, Heading { level: u8 }, Item, Quote }
+pub const FACE_SLANT: u8 = 20
+pub const FACE_BOLD_SLANT: u8 = 21
+pub const FACE_CODE: u8 = 22
 
 /// The size of plain text, and the smallest and largest it can be set to.
 pub const SIZE: u64 = 17
@@ -58,6 +58,7 @@ pub fn look(k: Kind, ty: Typeset) -> Look {
         .Heading(1) => (27.0, FACE_BOLD, 42.0)
         .Heading(2) => (21.0, FACE_BOLD, 36.0)
         .Heading(_) => (17.0, FACE_BOLD, 30.0)
+        .Code | .Fence => (15.0, FACE_CODE, 26.0)
         _ => (17.0, FACE_TEXT, 30.0)
     }
     let apart: f32 = match ty.spacing { .Less => 0.87, .Normal => 1.0, .More => 1.2 }
@@ -66,24 +67,17 @@ pub fn look(k: Kind, ty: Typeset) -> Look {
     Look { size: std.f32.round(size * zoom * 4.0) / 4.0, face, height: std.f32.round(height * zoom * apart) }
 }
 
-/// A line of Markdown's kind, and how many bytes of marker (`## `, `- `, `> `) open it.
-pub fn classify(line: str) -> (Kind, u64) {
-    let n = line.len()
-    let i: u64 = 0
-    while i < n && line.byte(i) == '#' { i += 1 }
-    if i > 0 && i <= 6 && i < n && line.byte(i) == ' ' { return (.Heading(i.to_u8()), i + 1) }
-    i = 0
-    while i < n && line.byte(i) == ' ' { i += 1 }
-    if i + 1 < n && line.byte(i + 1) == ' ' {
-        let c = line.byte(i)
-        if c == '-' || c == '*' || c == '+' { return (.Item, i + 2) }
-        if c == '>' { return (.Quote, i + 2) }
-    }
-    let d = i
-    while d < n && d < i + 9 && line.byte(d) >= '0' && line.byte(d) <= '9' { d += 1 }
-    if d > i && d + 1 < n && line.byte(d) == '.' && line.byte(d + 1) == ' ' { return (.Item, d + 2) }
-    (.Body, 0)
+/// The face for text in `style` on a line set in `lk`.
+pub fn face(lk: Look, style: u8) -> u8 {
+    if style & CODE != 0 { return FACE_CODE }
+    let bold = lk.face == FACE_BOLD || style & BOLD != 0
+    if style & SLANT != 0 { return if bold { FACE_BOLD_SLANT } else { FACE_SLANT } }
+    if bold { FACE_BOLD } else { lk.face }
 }
+
+/// The side of a to-do's box, and the room it takes up in front of the text.
+pub fn box_side(lk: Look) -> f32 { std.f32.round(lk.size * 0.94) }
+fn box_room(lk: Look) -> f32 { std.f32.round(lk.size * 1.6) }
 
 /// One line on screen, as bytes from its paragraph's start.
 @derive(Copy, Eq, Show)
@@ -93,19 +87,67 @@ pub struct Line { start: u64, end: u64 }
 pub struct Para {
     len: u64
     kind: Kind
+    /// The marker's length. In a to-do, the part of it from `tick` on shows as a box; elsewhere the
+    /// two are the same.
     prefix: u64
+    tick: u64
     prefix_w: f32
+    /// The code block that is open after this line.
+    after: Block
+    /// The styles in the text after the marker, or none if it is plain.
+    spans: Vec<Span>
     lines: Vec<Line>
 }
 
 /// Where a paragraph's text starts: lists and quotes hang their wrapped lines under the text,
 /// and a heading's marker sits out in the margin.
 pub fn Para.indent(p: Para) -> f32 {
-    match p.kind { .Item | .Quote => p.prefix_w, _ => 0.0 }
+    match p.kind { .Item | .Todo(_) | .Quote => p.prefix_w, _ => 0.0 }
 }
 
 /// Where the marker starts.
 pub fn Para.marker_x(p: Para) -> f32 { if p.kind is .Heading(_) { 0.0 - p.prefix_w } else { 0.0 } }
+
+/// The piece of text in one style that starts at byte `at`: its end, which is `to` at the furthest,
+/// and the style.
+pub fn Para.piece(p: Para, at: u64, to: u64) -> (u64, u8) {
+    let lo: u64 = 0
+    let hi = p.spans.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if p.spans[mid].end <= at { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == p.spans.len() { return (to, 0) }
+    (if p.spans[lo].end < to { p.spans[lo].end } else { to }, p.spans[lo].style)
+}
+
+/// How wide the text from byte `from` to `to` is. `width` measures a piece of it in one face.
+fn Para.across(p: Para, from: u64, to: u64, lk: Look, width: (u64, u64, u8) -> f32) -> f32 {
+    let x: f32 = 0.0
+    let at = from
+    while at < to {
+        let (end, style) = p.piece(at, to)
+        x += width(at, end, face(lk, style))
+        at = end
+    }
+    x
+}
+
+/// How far byte `off` of the paragraph is from the left edge of the text, on line `i`.
+pub fn Para.x_at(p: Para, i: u64, off: u64, lk: Look, width: (u64, u64, u8) -> f32) -> f32 {
+    if off < p.prefix {
+        let to = if off < p.tick { off } else { p.tick }
+        return p.marker_x() + if to > 0 { width(0, to, lk.face) } else { 0.0 }
+    }
+    let start = p.lines[i].start
+    p.indent() + p.across(if start < p.prefix { p.prefix } else { start }, off, lk, width)
+}
+
+/// Byte `off` of the paragraph, or the side of the to-do's box it is in. A box is one thing to the
+/// cursor, because what it is written with doesn't show.
+fn Para.beside(p: Para, off: u64, right: bool) -> u64 {
+    if off <= p.tick || off >= p.prefix { off } else if right { p.prefix } else { p.tick }
+}
 
 pub fn Para.height(p: Para, ty: Typeset) -> f32 { p.lines.len().to_f32() * look(p.kind, ty).height }
 
@@ -123,7 +165,7 @@ pub struct Layout {
 }
 
 pub fn Layout.new(text: str, width: f32, ty: Typeset = Typeset {}) -> Layout needs { Metrics } {
-    Layout { width, ty, paras: wrap_all(text, width, ty) }
+    Layout { width, ty, paras: wrap_all(text, width, ty, Block {}) }
 }
 
 /// The type of paragraph `i`.
@@ -149,43 +191,68 @@ pub fn Layout.edit(mut l: Layout, text: str, s: Splice) needs { Metrics } {
         last += 1
         end += l.paras[last].len + 1
     }
-    let fresh = wrap_all(text[at..end + s.inserted - s.removed], l.width, l.ty)
+    let before = if first > 0 { l.paras[first - 1].after } else { Block {} }
+    let was = l.paras[last].after
+    let fresh = wrap_all(text[at..end + s.inserted - s.removed], l.width, l.ty, before)
+    let below = first + fresh.len()
     if fresh.len() == 1 && first == last {
         for p in move fresh { l.paras[first] = move p }
-        return
+    } else {
+        let next: Vec<Para> = Vec.with_capacity(l.paras.len() + fresh.len())
+        let old = std.mem.replace(mut l.paras, [])
+        let i: u64 = 0
+        let added = move fresh
+        for p in move old {
+            if i == first { for f in move added { next.push(move f) }; added = [] }
+            if i < first || i > last { next.push(move p) }
+            i += 1
+        }
+        l.paras = move next
     }
-    let next: Vec<Para> = Vec.with_capacity(l.paras.len() + fresh.len())
-    let old = std.mem.replace(mut l.paras, [])
-    let i: u64 = 0
-    let added = move fresh
-    for p in move old {
-        if i == first { for f in move added { next.push(move f) }; added = [] }
-        if i < first || i > last { next.push(move p) }
-        i += 1
-    }
-    l.paras = move next
+    l.reread(text, below, end + s.inserted - s.removed + 1, was)
 }
 
-fn wrap_all(text: str, width: f32, ty: Typeset) -> Vec<Para> needs { Metrics } {
+/// Opening or closing a code block changes the lines below it too. This reads them again, from
+/// paragraph `below` at byte `start`, until one starts in the same block as before. `was` is the
+/// block that was open there.
+fn Layout.reread(mut l: Layout, text: str, below: u64, start: u64, was: Block) needs { Metrics } {
+    let i = below
+    let at = start
+    let old = was
+    while i < l.paras.len() && l.paras[i - 1].after != old {
+        old = l.paras[i].after
+        let end = at + l.paras[i].len
+        l.paras[i] = wrap(text[at..end], l.width, l.ty, l.paras[i - 1].after)
+        at = end + 1
+        i += 1
+    }
+}
+
+fn wrap_all(text: str, width: f32, ty: Typeset, before: Block) -> Vec<Para> needs { Metrics } {
     let out: Vec<Para> = []
     let from: u64 = 0
     let n = text.len()
-    for i in 0..n {
-        if text.byte(i) == '\n' {
-            out.push(wrap(text[from..i], width, ty))
+    let b = before
+    for i in 0..n + 1 {
+        if i == n || text.byte(i) == '\n' {
+            let p = wrap(text[from..i], width, ty, b)
+            b = p.after
+            out.push(move p)
             from = i + 1
         }
     }
-    out.push(wrap(text[from..n], width, ty))
     out
 }
 
-fn wrap(line: str, width: f32, ty: Typeset) -> Para needs { Metrics } {
-    let (kind, prefix) = classify(line)
+fn wrap(line: str, width: f32, ty: Typeset, before: Block) -> Para needs { Metrics } {
+    let (kind, prefix, after) = read_line(line, before)
     let lk = look(kind, ty)
     let n = line.len()
-    let prefix_w: f32 = if prefix > 0 { run_w(line, 0, prefix, lk) } else { 0.0 }
-    let p = Para { len: n, kind, prefix, prefix_w, lines: [] }
+    let boxed = kind is .Todo(_)
+    let tick = if boxed { box_of(line, prefix) } else { prefix }
+    let prefix_w = run_w(line, 0, tick, lk) + if boxed { box_room(lk) } else { 0.0 }
+    let plain = kind is .Code | .Fence | .Rule
+    let p = Para { len: n, kind, prefix, tick, prefix_w, after, spans: if plain { [] } else { spans(line, prefix) }, lines: [] }
     let room = width - p.indent()
     if room < 40.0 { room = 40.0 }
     let from: u64 = 0
@@ -194,16 +261,15 @@ fn wrap(line: str, width: f32, ty: Typeset) -> Para needs { Metrics } {
     while at < n {
         let word = at
         while word < n && line.byte(word) != ' ' { word += 1 }
-        let next = word
-        while next < n && line.byte(next) == ' ' { next += 1 }
-        let w = run_w(line, at, word, lk)
+        let next = past_spaces(line, word)
+        let w = p.text_w(line, at, word, lk)
         if x > 0.0 && x + w > room {
             p.lines.push(Line { start: from, end: at })
             from = at
             x = 0.0
         }
         if w > room {
-            let cut = fit(line, at, word, room, lk)
+            let cut = p.fit(line, at, word, room, lk)
             if cut < word {
                 p.lines.push(Line { start: from, end: cut })
                 from = cut
@@ -212,11 +278,16 @@ fn wrap(line: str, width: f32, ty: Typeset) -> Para needs { Metrics } {
                 continue
             }
         }
-        x += w + run_w(line, word, next, lk)
+        x += w + p.text_w(line, word, next, lk)
         at = next
     }
     p.lines.push(Line { start: from, end: n })
     p
+}
+
+/// How wide the text from byte `from` to `to` of a paragraph is. `line` is all of the paragraph.
+fn Para.text_w(p: Para, line: str, from: u64, to: u64, lk: Look) -> f32 needs { Metrics } {
+    p.across(from, to, lk, { a, b, f => Metrics.width(std.bytes.of_str(line)[a..b], lk.size, f.to_u64()) })
 }
 
 fn run_w(s: str, from: u64, to: u64, lk: Look) -> f32 needs { Metrics } {
@@ -237,13 +308,13 @@ fn stops(s: str, from: u64, to: u64) -> Vec<u64> {
 }
 
 /// The furthest boundary after `from` that still fits in `room`; at least one character.
-fn fit(s: str, from: u64, to: u64, room: f32, lk: Look) -> u64 needs { Metrics } {
+fn Para.fit(p: Para, s: str, from: u64, to: u64, room: f32, lk: Look) -> u64 needs { Metrics } {
     let marks = stops(s, from, to)
     let lo: u64 = 1
     let hi = marks.len() - 1
     while lo < hi {
         let mid = (lo + hi + 1) / 2
-        if run_w(s, from, marks[mid], lk) <= room { lo = mid } else { hi = mid - 1 }
+        if p.text_w(s, from, marks[mid], lk) <= room { lo = mid } else { hi = mid - 1 }
     }
     marks[lo]
 }
@@ -265,11 +336,14 @@ pub fn Layout.locate(l: Layout, off: u64) -> Spot {
 
 fn Layout.x_of(l: Layout, text: str, s: Spot, off: u64) -> f32 needs { Metrics } {
     let lk = l.look(s.para)
-    let prefix = l.paras[s.para].prefix
-    if off - s.at < prefix { return l.paras[s.para].marker_x() + run_w(text, s.at, off, lk) }
-    let start = l.paras[s.para].lines[s.line].start
-    let from = if start < prefix { prefix } else { start }
-    l.paras[s.para].indent() + run_w(text, s.at + from, off, lk)
+    let at = s.at
+    l.paras[s.para].x_at(s.line, off - at, lk, { a, b, f => Metrics.width(std.bytes.of_str(text)[at + a..at + b], lk.size, f.to_u64()) })
+}
+
+/// `off`, or the side of a to-do's box if it is in one.
+pub fn Layout.beside(l: Layout, off: u64, right: bool) -> u64 {
+    let s = l.locate(off)
+    s.at + l.paras[s.para].beside(off - s.at, right)
 }
 
 pub fn Layout.caret(l: Layout, text: str, off: u64) -> Caret needs { Metrics } {
@@ -292,9 +366,9 @@ fn line_ends_at(l: Layout, text: str, s: Spot) -> (u64, u64) {
     (s.at + line.start, hi)
 }
 
-/// The offset nearest to the point `(x, y)`.
-pub fn Layout.hit(l: Layout, text: str, x: f32, y: f32) -> u64 needs { Metrics } {
-    if y < 0.0 { return 0 }
+/// The line at height `y`, or nothing above the first line and below the last.
+fn Layout.line_at(l: Layout, y: f32) -> Option<Spot> {
+    if y < 0.0 { return .None }
     let at: u64 = 0
     let top: f32 = 0.0
     let i: u64 = 0
@@ -303,11 +377,16 @@ pub fn Layout.hit(l: Layout, text: str, x: f32, y: f32) -> u64 needs { Metrics }
         at += l.paras[i].len + 1
         i += 1
     }
-    if i == l.paras.len() { return text.len() }
+    if i == l.paras.len() { return .None }
     let h = l.look(i).height
     let line = ((y - top) / h).to_u64()
     if line >= l.paras[i].lines.len() { line = l.paras[i].lines.len() - 1 }
-    let s = Spot { para: i, line, at, y: top + line.to_f32() * h }
+    .Some(Spot { para: i, line, at, y: top + line.to_f32() * h })
+}
+
+/// The offset nearest to the point `(x, y)`.
+pub fn Layout.hit(l: Layout, text: str, x: f32, y: f32) -> u64 needs { Metrics } {
+    let .Some(s) = l.line_at(y) else { return if y < 0.0 { 0 } else { text.len() } }
     let (lo, hi) = line_ends_at(l, text, s)
     let marks = stops(text, lo, hi)
     let a: u64 = 0
@@ -317,7 +396,26 @@ pub fn Layout.hit(l: Layout, text: str, x: f32, y: f32) -> u64 needs { Metrics }
         if l.x_of(text, s, marks[mid]) < x { a = mid + 1 } else { b = mid }
     }
     if a > 0 && x - l.x_of(text, s, marks[a - 1]) < l.x_of(text, s, marks[a]) - x { a -= 1 }
-    marks[a]
+    s.at + l.paras[s.para].beside(marks[a] - s.at, false)
+}
+
+/// The to-do whose box is at the point `(x, y)`.
+pub fn Layout.box_at(l: Layout, text: str, x: f32, y: f32) -> Option<Spot> needs { Metrics } {
+    let .Some(s) = l.line_at(y) else { return .None }
+    if s.line > 0 || !(l.paras[s.para].kind is .Todo(_)) { return .None }
+    let left = l.x_of(text, s, s.at + l.paras[s.para].tick)
+    // A little beside the box counts too, up to where the text starts.
+    if x >= left - 6.0 && x < l.paras[s.para].indent() - 2.0 { .Some(s) } else { .None }
+}
+
+/// Where the link at the point `(x, y)` goes, as it is written in the note.
+pub fn Layout.link_at(l: Layout, text: str, x: f32, y: f32) -> Option<str> needs { Metrics } {
+    let .Some(s) = l.line_at(y) else { return .None }
+    if l.paras[s.para].spans.len() == 0 { return .None }
+    let line = l.paras[s.para].lines[s.line]
+    if x > l.x_of(text, s, s.at + line.end) { return .None }
+    let off = l.hit(text, x, y) - s.at
+    link_at(text[s.at..s.at + l.paras[s.para].len], l.paras[s.para].prefix, off)
 }
 
 /// The offset one line up or down from `off`, as close to `x` as that line allows.

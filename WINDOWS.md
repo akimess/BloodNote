@@ -19,6 +19,7 @@ What is known so far:
 - With Blood 0.0.24, these worked in that VM on the same day: the tests, the build, `install` and `remove`,
   the icon, checks 78, 86 and 87, saving, renaming, deleting and bringing back a note, search, the list, copy
   and paste. The app now takes about 105 MB there instead of 52, because of the sharper text.
+- Not tried on Windows at all yet: checks 89 to 95, bold, italics, code, links and to-dos.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -300,6 +301,27 @@ And the text and the mouse, which changed with Blood 0.0.24:
 |---|---|---|
 | 87 | Select a word, and right-click and middle-click somewhere else on the page. Then turn the wheel | The clicks do nothing, and the word stays selected. The page scrolls as far as in other programs |
 | 88 | Look closely at the text in both themes, also while you scroll and with a panel open | Sharp, without coloured edges that you notice from where you sit |
+
+And the Markdown inside a line, which is new. Paste this into a new note first:
+
+```markdown
+Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://example.com/?a=1&b=2).
+
+- [ ] Milk
+- [x] Eggs
+
+---
+```
+
+| # | Do this | Expect |
+|---|---|---|
+| 89 | Look at it in both themes | Each word in its style, with fainter marks. Boxes instead of `[ ]` and `[x]`, and a line across the page |
+| 90 | Click both boxes, then press Ctrl+Z twice | They change with each click, the cursor stays where it was, and undo brings them back |
+| 91 | Put the cursor on a new line and press Ctrl+Enter, type a word, press Enter twice | A box, then a second one, then an empty line. No extra line appears |
+| 92 | Select a word and press Ctrl+B, Ctrl+I, Ctrl+B, Ctrl+I | Bold, both, italic, plain again. No tab or other character appears |
+| 93 | Hold Ctrl and click the link. Click it without Ctrl | The browser opens `https://example.com/?a=1&b=2`, in full. Without Ctrl only the cursor moves |
+| 94 | Hold Ctrl and click a link to `file:///C:/Windows/System32/calc.exe` | A message at the bottom, and nothing opens |
+| 95 | In the settings, go through all fonts again | Italic words are slanted in each font that has italics, such as Calibri, Consolas, Georgia and Segoe UI |
 
 Then measure, with the app open and untouched:
 

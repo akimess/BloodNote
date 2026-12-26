@@ -89,7 +89,7 @@ test "text sits in the middle of its row in the page, the list and the notice" {
     // The page in every size and spacing it can have.
     for size in bloodnote.editor.SMALLEST..bloodnote.editor.LARGEST + 1 {
         for spacing in [bloodnote.editor.Step.Less, .Normal, .More] {
-            for kind in [bloodnote.editor.Kind.Body, .Heading(1), .Heading(2), .Heading(3)] {
+            for kind in [bloodnote.editor.Kind.Body, .Heading(1), .Heading(2), .Heading(3), .Code] {
                 let lk = bloodnote.editor.look(kind, bloodnote.editor.Typeset { size, spacing })
                 rows.push((lk.size, lk.height))
             }

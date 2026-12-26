@@ -1,0 +1,32 @@
+/// Opening links, in whatever this computer uses for web pages and mail.
+namespace bloodnote
+
+pub service Browser {
+    /// Answers whether something took the address.
+    fn open(address: str) -> bool
+}
+
+/// The address is handed over by itself as "$1", so nothing in it is ever run. The browser can stay
+/// open for hours, so nobody waits for it.
+const OPEN_LINUX: str = "command -v xdg-open > /dev/null || exit 1; xdg-open \"$1\" > /dev/null 2>&1 &"
+
+pub layer Browser.System: Browser needs { std.sys.Process } {
+    fn open(address: str) -> bool {
+        let cmd = if std.os.target() is .Windows {
+            std.sys.Command { args: ["url.dll,FileProtocolHandler", address.clone()], ..std.sys.command("rundll32.exe") }
+        } else {
+            std.sys.Command { args: ["-c", OPEN_LINUX, "sh", address.clone()], ..std.sys.command("sh") }
+        }
+        let ran: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+        ran is .Some(_)
+    }
+}
+
+/// Opens a link as it is written in a note. Only web pages and mail open; see `address`.
+fn State.follow(mut s: State, link: str) needs { Browser } {
+    let .Some(address) = bloodnote.editor.address(link) else {
+        s.mention("Only links to web pages and mail addresses open")
+        return
+    }
+    if !Browser.open(address) { s.mention("Not opened: no browser took the link") }
+}

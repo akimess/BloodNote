@@ -22,6 +22,8 @@ pub enum Want {
     /// Copy this, and take out the selection only if that worked.
     Cut(str)
     Paste
+    /// Open this link.
+    Follow(str)
 }
 
 pub struct Editor {
@@ -60,6 +62,7 @@ pub fn Editor.reload(mut e: Editor, text: str) needs { Metrics } {
     let scroll = e.scroll
     e = Editor.open(text, e.view_w, e.view_h, e.lay.ty)
     e.buf.move_to(caret, false)
+    e.leave_box()
     e.scroll_to(scroll)
 }
 
@@ -102,8 +105,18 @@ fn Editor.scroll_to(mut e: Editor, y: f32) {
 /// Puts the cursor at `off` and brings it into view.
 pub fn Editor.go_to(mut e: Editor, off: u64) {
     e.buf.move_to(off, false)
+    e.leave_box()
     e.goal = .None
     e.reveal()
+}
+
+/// Keeps the ends of the selection out of the boxes of to-dos, which count as one thing.
+fn Editor.leave_box(mut e: Editor) {
+    let s = e.buf.sel
+    let lo = e.lay.beside(s.lo(), s.is_empty())
+    let hi = e.lay.beside(s.hi(), true)
+    if lo == s.lo() && hi == s.hi() { return }
+    e.buf.sel = if s.caret < s.anchor { Selection { anchor: hi, caret: lo } } else { Selection { anchor: lo, caret: hi } }
 }
 
 fn Editor.reveal(mut e: Editor) {
@@ -140,19 +153,30 @@ fn meaning(key: ui.KeyIn, m: ui.Mods, selected: bool) -> ui.EditKey {
 }
 
 fn takes_key(key: ui.KeyIn, m: ui.Mods) -> bool {
-    if !(meaning(key, m, false) is .Pass) { return true }
+    if !(meaning(key, m, false) is .Pass) || !(chord(key, m) is .Off) { return true }
     if m.cmd || m.ctrl || m.opt { return false }
     key is .Up | .Down | .PageUp | .PageDown | .Enter | .Tab | .Space
 }
 
 pub fn Editor.input(mut e: Editor, ev: ui.InputEvent) -> Want needs { Metrics } {
     match ev.kind {
-        .Down { clicks, .. } => e.press(ev.x, ev.y, clicks, ev.mods.shift)
+        .Down { clicks, .. } => {
+            let x = ev.x - e.left()
+            let y = ev.y - e.top()
+            if ev.mods.cmd && e.lay.link_at(e.buf.text, x, y) is .Some(link) { return .Follow(link) }
+            if !ev.mods.shift && e.lay.box_at(e.buf.text, x, y) is .Some(s) { e.flip_box(s); return .Nothing }
+            e.press(ev.x, ev.y, clicks, ev.mods.shift)
+        }
         .Move => e.drag(ev.x, ev.y)
         .Up { .. } | .Cancel => { e.grab = .Off }
         .Wheel { dy, precise, .. } => e.scroll_to(e.scroll + if precise { dy } else { dy * 3.0 })
         .Text { text } => e.type_text(text)
-        .Key { key, .. } => return e.press_key(key, ev.mods)
+        .Key { key, repeat } => {
+            let c = chord(key, ev.mods)
+            if c is .Off { return e.press_key(key, ev.mods) }
+            // Holding the key down does it once, not on and off again.
+            if !repeat { e.press_chord(c) }
+        }
         _ => ()
     }
     .Nothing
@@ -177,7 +201,7 @@ fn Editor.press(mut e: Editor, x: f32, y: f32, clicks: u32, shift: bool) needs {
         e.buf.move_to(at, shift)
         return
     }
-    if e.grab is .Span { lo, hi } { e.buf.select(lo, hi) }
+    if e.grab is .Span { lo, hi } { e.buf.select(lo, hi); e.leave_box() }
 }
 
 fn Editor.drag(mut e: Editor, x: f32, y: f32) needs { Metrics } {
@@ -198,6 +222,7 @@ pub fn Editor.type_text(mut e: Editor, text: str) needs { Metrics } {
 
 fn Editor.after(mut e: Editor, s: Option<Splice>) needs { Metrics } {
     if s is .Some(done) { e.lay.edit(e.buf.text, done) }
+    e.leave_box()
     e.goal = .None
     e.scroll_to(e.scroll)
     e.reveal()
@@ -254,7 +279,7 @@ fn Editor.target(e: Editor, unit: ui.CaretUnit, right: bool) -> u64 {
         let (lo, hi) = e.lay.line_ends(e.buf.text, at)
         return if right { hi } else { lo }
     }
-    ui.edit_step(e.buf.text, 0, e.buf.len(), at, right, unit)
+    e.lay.beside(ui.edit_step(e.buf.text, 0, e.buf.len(), at, right, unit), right)
 }
 
 priv fn Editor.step(mut e: Editor, unit: ui.CaretUnit, right: bool, extend: bool) {
@@ -275,18 +300,20 @@ priv fn Editor.vertical(mut e: Editor, down: bool, rows: u64, extend: bool) need
     e.goal = .Some(x)
 }
 
-/// Enter carries a list or quote on to the next line, and ends it from an empty one.
+/// Enter carries a list, to-do or quote on to the next line, and ends it from an empty one.
 fn Editor.new_line(mut e: Editor) needs { Metrics } {
     let s = e.lay.locate(e.buf.sel.lo())
     let kind = e.lay.paras[s.para].kind
     let prefix = e.lay.paras[s.para].prefix
-    let carries = (kind is .Item | .Quote) && e.buf.sel.lo() >= s.at + prefix
+    let carries = (kind is .Item | .Todo(_) | .Quote) && e.buf.sel.lo() >= s.at + prefix
     if carries && e.lay.paras[s.para].len == prefix && e.buf.sel.is_empty() {
         let cleared = e.buf.replace(s.at, s.at + prefix, "")
         e.after(cleared)
         return
     }
     let marker: str = e.buf.text[s.at..s.at + prefix].clone()
+    // The next to-do is still to be done.
+    if kind is .Todo(_) { marker = "${marker[0..prefix - 4]}[ ] " }
     let with: str = "\n"
     if carries { with.push(next_marker(marker)) }
     let done = e.buf.insert(with)
@@ -304,14 +331,14 @@ fn next_marker(marker: str) -> str {
         i += 1
     }
     if i == from { return marker.clone() }
-    "${marker[0..from]}${num + 1}. "
+    "${marker[0..from]}${num + 1}${marker[i..marker.len()]}"
 }
 
 /// Tab indents a list item; anywhere else it types spaces.
 fn Editor.tab(mut e: Editor, back: bool) needs { Metrics } {
     let sel = e.buf.sel
     let s = e.lay.locate(sel.caret)
-    let item = e.lay.paras[s.para].kind is .Item
+    let item = e.lay.paras[s.para].kind is .Item | .Todo(_)
     if !item || !sel.is_empty() {
         if !back { e.type_text("    ") }
         return

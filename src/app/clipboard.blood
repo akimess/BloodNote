@@ -50,9 +50,10 @@ fn State.room(s: State) -> u64 {
 }
 
 /// Does what the editor can't do by itself. Text is only cut once the clipboard has it.
-pub fn State.carry_out(mut s: State, want: bloodnote.editor.Want) needs { Clipboard, bloodnote.editor.Metrics, std.sys.Clock } {
+pub fn State.carry_out(mut s: State, want: bloodnote.editor.Want) needs { Clipboard, Browser, bloodnote.editor.Metrics, std.sys.Clock } {
     match want {
         .Nothing => ()
+        .Follow(link) => s.follow(link)
         .Copy(text) => if !put_patiently(text) { s.mention("Not copied: the clipboard didn't take it. Try again") }
         .Cut(text) => if put_patiently(text) { s.ed.type_text("") } else { s.mention("Not cut: the clipboard didn't take it. Try again") }
         .Paste => {

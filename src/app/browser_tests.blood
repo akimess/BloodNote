@@ -1,0 +1,23 @@
+namespace bloodnote
+
+/// Opens web pages by writing their address to a file, and has no mail program.
+layer Browser.Note: Browser needs { std.sys.Fs } {
+    fn open(address: str) -> bool {
+        address.starts_with("http") && try { std.sys.write_text("/opened", address)? } is .Ok(_)
+    }
+}
+
+priv fn opened() -> str needs { std.sys.Fs } { std.sys.Fs.read_text("/opened") ?? "nothing" }
+
+test "web links open, and a link that can't says so" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, Browser.Note } {
+        let s = State { theme: bloodnote.theme.night(), ed: bloodnote.editor.Editor.open("", 960.0, 680.0), note: bloodnote.library.Note { dir: "/notes" } }
+        s.follow("file:///etc/passwd")
+        assert opened() == "nothing" && s.notice.starts_with("Only links")
+        s.follow("me@a.b")
+        assert opened() == "nothing" && s.notice.starts_with("Not opened")
+        s.tell("", false)
+        s.follow("www.a.b")
+        assert opened() == "https://www.a.b" && s.notice == ""
+    }
+}

@@ -17,7 +17,8 @@ priv fn fresh() -> Note { Note { dir: DIR } }
 
 test "the first line of text names the file, safely for every system" {
     assert stem("# Shopping list\n\nmilk") == "Shopping list"
-    assert stem("\n\n- [ ] call Ana") == "[ ] call Ana"
+    assert stem("\n\n- [ ] call Ana") == "call Ana"
+    assert stem("# The *new* `code` for [Ana](https://a.b)") == "The new code for Ana"
     assert stem("> quoted") == "quoted"
     assert stem("What? A/B: \"yes\" <no>") == "What A B yes no"
     assert stem("  ...hidden. ") == "hidden"

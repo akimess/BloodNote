@@ -3,6 +3,7 @@ namespace bloodnote
 /// A computer with a few fonts.
 pub layer Fonts.Here: Fonts {
     fn has(name: str) -> bool { name == "Georgia" || name == "Noto Sans" || name == "Comic Neue" }
+    fn italics(name: str, bold: bool) -> Option<str> { .None }
 }
 
 const KEPT_LOOKS: str = "/state/settings.txt"
@@ -123,4 +124,23 @@ test "a note left open earlier comes back in the type of now" {
         s.open_note("A.md")
         assert s.ed.lay.ty == s.ty && s.ty.size == bloodnote.editor.SIZE + 1
     }
+}
+
+test "italics are looked for under the names fonts give them" {
+    assert std.text.join(italic_names("Noto Sans", false), " ") == "NotoSans-Italic NotoSans-Oblique NotoSans-It"
+    assert italic_names("JetBrainsMono Nerd Font", true)[0] == "JetBrainsMonoNF-BoldItalic"
+}
+
+test "Fontconfig's answer only counts if it is the font's own italics" {
+    assert italic_question("A-B: C", true)[2] == "A\\-B\\: C:slant=100:weight=200"
+    assert italic_question("ヒラギノ", false)[2] == "ヒラギノ:slant=100:weight=80"
+    assert italic_file("100|80|0|Noto Serif|/f/NotoSerif-Italic.ttf\n", "Noto Serif", false) == .Some("/f/NotoSerif-Italic.ttf")
+    assert italic_file("110|200|0|Some Font,Some|/f/a|b.ttf", "some", true) == .None
+    assert italic_file("110|200|0|Some Font,Some|/f/b.ttf", "some", true) == .Some("/f/b.ttf")
+    // Upright, not bold, another font, or not the first face in its file.
+    assert italic_file("0|80|0|Fira Code|/f/FiraCode.ttf", "Fira Code", false) == .None
+    assert italic_file("100|80|0|Noto Serif|/f/a.ttf", "Noto Serif", true) == .None
+    assert italic_file("100|80|0|Liberation Sans|/f/a.ttf", "Fira Code", false) == .None
+    assert italic_file("100|80|65536|Inter|/f/a.ttf", "Inter", false) == .None
+    assert italic_file("", "Inter", false) == .None
 }

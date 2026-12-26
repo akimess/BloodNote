@@ -1,0 +1,248 @@
+/// The keys that write Markdown for you: bold, italics and to-dos. Each press is one step to undo.
+namespace bloodnote.editor
+
+/// What Ctrl and a key write.
+@derive(Copy, Eq)
+enum Chord { Off, Bold, Slant, Todo }
+
+fn chord(key: ui.KeyIn, m: ui.Mods) -> Chord {
+    if !m.cmd || m.shift || m.ctrl || m.opt { return .Off }
+    match key {
+        .Enter => .Todo
+        .Char { ch } => if ch == 'b' || ch == 'B' { .Bold } else if ch == 'i' || ch == 'I' { .Slant } else { .Off }
+        _ => .Off
+    }
+}
+
+fn Editor.press_chord(mut e: Editor, c: Chord) needs { Metrics } {
+    match c {
+        .Bold => e.mark(BOLD)
+        .Slant => e.mark(SLANT)
+        .Todo => e.todo()
+        .Off => ()
+    }
+}
+
+/// `out` bytes at `at` make way for `with`.
+struct Fix { at: u64, out: u64, with: str }
+
+/// Where `off` is after `fixes`. `past` says whether it goes along with what is put in right there.
+fn moved(fixes: Vec<Fix>, off: u64, past: bool) -> u64 {
+    let to = off
+    for f in fixes { if f.at + f.out <= off && (f.at < off || past) { to = to + f.with.len() - f.out } }
+    to
+}
+
+/// Makes `fixes`, which stand in order, as one step, and selects from `anchor` to `caret`.
+fn Editor.make(mut e: Editor, fixes: Vec<Fix>, anchor: u64, caret: u64) needs { Metrics } {
+    let n = fixes.len()
+    if n == 0 { return }
+    let lo = fixes[0].at
+    let hi = fixes[n - 1].at + fixes[n - 1].out
+    let with: str = ""
+    let at = lo
+    for f in fixes {
+        with.push(e.buf.text[at..f.at])
+        with.push(f.with)
+        at = f.at + f.out
+    }
+    e.buf.seal()
+    let done = e.buf.replace(lo, hi, with)
+    if done is .Some(s) { e.lay.edit(e.buf.text, s) }
+    e.buf.select(anchor, caret)
+    e.goal = .None
+    e.scroll_to(e.scroll)
+    e.reveal()
+}
+
+/// How many marks stand at each end of text in `style`.
+fn marks_of(style: u8) -> u64 { if style == BOLD { 2 } else { 1 } }
+
+/// The parts of a line in `style`, without the marks around them.
+fn styled(line: str, from: u64, style: u8) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for s in spans(line, from) {
+        if s.style & style == 0 { continue }
+        let start = s.start
+        if (try out.pop()).ok() is .Some(last) {
+            if last.1 == s.start { start = last.0 } else { out.push(last) }
+        }
+        out.push((start, s.end))
+    }
+    out
+}
+
+/// The selected text `lo..hi` of one line, and the parts in a style that it touches.
+struct Stretch { lo: u64, hi: u64, parts: Vec<(u64, u64)> }
+
+/// Whether all of it is in the style already.
+fn Stretch.has(s: Stretch, text: str, k: u64) -> bool {
+    let at = s.lo
+    for p in s.parts {
+        while at + k < p.0 { if text.byte(at) != ' ' { return false }; at += 1 }
+        if at < p.1 + k { at = p.1 + k }
+    }
+    at >= s.hi
+}
+
+/// The selection line by line, without the lines and ends that have nothing to style.
+fn Editor.stretches(e: Editor, style: u8) -> Vec<Stretch> {
+    let out: Vec<Stretch> = []
+    let k = marks_of(style)
+    let sel = e.buf.sel
+    let first = e.lay.locate(sel.lo())
+    let at = first.at
+    for i in first.para..e.lay.paras.len() {
+        if at >= sel.hi() { break }
+        let start = at
+        let end = at + e.lay.paras[i].len
+        let prefix = e.lay.paras[i].prefix
+        at = end + 1
+        if e.lay.paras[i].kind is .Code | .Fence | .Rule { continue }
+        let lo = if sel.lo() > start + prefix { sel.lo() } else { start + prefix }
+        let hi = if sel.hi() < end { sel.hi() } else { end }
+        while lo < hi && e.buf.text.byte(lo) == ' ' { lo += 1 }
+        while lo < hi && e.buf.text.byte(hi - 1) == ' ' { hi -= 1 }
+        if lo >= hi { continue }
+        let parts: Vec<(u64, u64)> = []
+        for p in styled(e.buf.text[start..end], prefix, style) {
+            if start + p.1 + k > lo && start + p.0 < hi + k { parts.push((start + p.0, start + p.1)) }
+        }
+        out.push(Stretch { lo, hi, parts })
+    }
+    out
+}
+
+/// Puts the selection in `style`, or takes it out if all of it is.
+fn Editor.mark(mut e: Editor, style: u8) needs { Metrics } {
+    if e.buf.sel.is_empty() { e.mark_here(style); return }
+    let k = marks_of(style)
+    let found = e.stretches(style)
+    if found.len() == 0 { return }
+    let all = true
+    for s in found { if !s.has(e.buf.text, k) { all = false } }
+    let mark: str = if k == 2 { "**" } else { "*" }
+    let fixes: Vec<Fix> = []
+    let from = found[0].lo
+    let to = found[found.len() - 1].hi
+    for s in found {
+        if !all && s.has(e.buf.text, k) { continue }
+        let lo = s.lo
+        let hi = s.hi
+        if !all {
+            // Styled parts that the selection cuts through become one with it.
+            let n = s.parts.len()
+            if n > 0 && s.parts[0].0 - k < lo { lo = s.parts[0].0 - k }
+            if n > 0 && s.parts[n - 1].1 + k > hi { hi = s.parts[n - 1].1 + k }
+            if lo < from { from = lo }
+            if hi > to { to = hi }
+            fixes.push(Fix { at: lo, out: 0, with: mark.clone() })
+        }
+        for p in s.parts {
+            fixes.push(Fix { at: p.0 - k, out: k, with: "" })
+            fixes.push(Fix { at: p.1, out: k, with: "" })
+        }
+        if !all { fixes.push(Fix { at: hi, out: 0, with: mark.clone() }) }
+    }
+    let lo = moved(fixes, from, true)
+    let hi = moved(fixes, to, false)
+    let back = e.buf.sel.caret < e.buf.sel.anchor
+    e.make(fixes, if back { hi } else { lo }, if back { lo } else { hi })
+}
+
+/// How many stars or underscores there are on both sides of `at`.
+fn marks_around(line: str, at: u64) -> u64 {
+    if at == 0 || at >= line.len() || (line.byte(at) != '*' && line.byte(at) != '_') { return 0 }
+    let n = run_of(line, at)
+    let before: u64 = 0
+    while before < at && line.byte(at - before - 1) == line.byte(at) { before += 1 }
+    if before < n { before } else { n }
+}
+
+/// With nothing selected: steps out of `style` at its end, takes it away inside it, and otherwise
+/// starts it, around the word the cursor is in or for what is typed next.
+fn Editor.mark_here(mut e: Editor, style: u8) needs { Metrics } {
+    let k = marks_of(style)
+    let caret = e.buf.sel.caret
+    let s = e.lay.locate(caret)
+    let from = e.lay.paras[s.para].prefix
+    let at = caret - s.at
+    if e.lay.paras[s.para].kind is .Code | .Fence || at < from { return }
+    let line: str = e.buf.text[s.at..s.at + e.lay.paras[s.para].len].clone()
+    for (lo, hi) in styled(line, from, style) {
+        if at == hi { e.go(caret + k, false); return }
+        if at >= lo && at < hi {
+            e.make([Fix { at: s.at + lo - k, out: k, with: "" }, Fix { at: s.at + hi, out: k, with: "" }], caret - k, caret - k)
+            return
+        }
+    }
+    // Pressed twice, with nothing typed in between.
+    let around = marks_around(line, at)
+    if if k == 2 { around >= 2 } else { around % 2 == 1 } {
+        e.make([Fix { at: caret - k, out: k * 2, with: "" }], caret - k, caret - k)
+        return
+    }
+    // Text in a style can't end in a space, so one typed at the end goes behind the marks.
+    let word = at
+    while word > from && line.byte(word - 1) == ' ' { word -= 1 }
+    if word < at && at + k <= line.len() {
+        let swapped: str = "${line[at..at + k]}${line[word..at]}"
+        let would: str = "${line[0..word]}${swapped}${line[at + k..line.len()]}"
+        for (_, hi) in styled(would, from, style) {
+            if hi == word {
+                e.make([Fix { at: s.at + word, out: at + k - word, with: swapped }], caret + k, caret + k)
+                return
+            }
+        }
+    }
+    let mark: str = if k == 2 { "**" } else { "*" }
+    if at > from && at < line.len() && in_word(line.byte(at - 1)) && in_word(line.byte(at)) {
+        let (lo, hi) = ui.edit_run(line, 0, line.len(), at)
+        e.make([Fix { at: s.at + lo, out: 0, with: mark.clone() }, Fix { at: s.at + hi, out: 0, with: mark }], caret + k, caret + k)
+        return
+    }
+    e.make([Fix { at: caret, out: 0, with: "${mark}${mark}" }], caret + k, caret + k)
+}
+
+fn in_word(c: u8) -> bool { std.text.is_ascii_alnum(c) || c >= 128 }
+
+/// Makes the selected lines to-dos. If they all are, it ticks them, or unticks them if that is done too.
+fn Editor.todo(mut e: Editor) needs { Metrics } {
+    let sel = e.buf.sel
+    let first = e.lay.locate(sel.lo())
+    let last = e.lay.locate(sel.hi()).para
+    let single = first.para == last
+    let make: Vec<Fix> = []
+    let tick: Vec<Fix> = []
+    let untick: Vec<Fix> = []
+    let at = first.at
+    for i in first.para..last + 1 {
+        let prefix = e.lay.paras[i].prefix
+        let end = at + e.lay.paras[i].len
+        let text = past_spaces(e.buf.text, at)
+        match e.lay.paras[i].kind {
+            .Todo(done) => {
+                let fix = Fix { at: at + prefix - 3, out: 1, with: if done { " " } else { "x" } }
+                if done { untick.push(move fix) } else { tick.push(move fix) }
+            }
+            .Item => make.push(Fix { at: at + prefix, out: 0, with: "[ ] " })
+            .Body => if text < end || single { make.push(Fix { at: text, out: 0, with: "- [ ] " }) }
+            _ => ()
+        }
+        at = end + 1
+    }
+    let fixes = if make.len() > 0 { make } else if tick.len() > 0 { tick } else { untick }
+    let anchor = moved(fixes, sel.anchor, true)
+    let caret = moved(fixes, sel.caret, true)
+    e.make(fixes, anchor, caret)
+}
+
+/// Ticks or unticks the box of the to-do at `s`. The cursor and the page stay where they are.
+fn Editor.flip_box(mut e: Editor, s: Spot) needs { Metrics } {
+    let done = e.lay.paras[s.para].kind == .Todo(true)
+    let at = s.at + e.lay.paras[s.para].prefix - 3
+    let sel = e.buf.sel
+    let changed = e.buf.replace(at, at + 1, if done { " " } else { "x" })
+    if changed is .Some(c) { e.lay.edit(e.buf.text, c) }
+    e.buf.select(sel.anchor, sel.caret)
+}

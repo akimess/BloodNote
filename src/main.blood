@@ -5,21 +5,36 @@ const W: f32 = 960.0
 const H: f32 = 680.0
 
 /// Shown until there is a note. It only becomes a file if it is edited.
-const WELCOME: str = "# Welcome to BloodNote\n\nStart writing. Everything is saved as you go, as plain Markdown files in the Notes folder in your home folder.\n\n## Good to know\n\n- Press Ctrl+N for a new note, and Ctrl+\\ to see them all\n- Press Ctrl+P to find one by any word in it\n- Press Ctrl+D to delete a note, and Ctrl+Shift+D to get it back\n- The first line names the file\n- Press Enter in a list to carry it on, and again to end it\n- Press Ctrl+T to switch between night and paper\n- Press F1 for all the keys, and Ctrl+, to change the font and its size\n\n> The scariest moment is always just before you start.\n\nEverything else stays out of the way.\n"
+const WELCOME: str = "# Welcome to BloodNote\n\nStart writing. Everything is saved as you go, as plain Markdown files in the Notes folder in your home folder.\n\n## Good to know\n\n- Press Ctrl+N for a new note, and Ctrl+\\ to see them all\n- Press Ctrl+P to find one by any word in it\n- Press Ctrl+D to delete a note, and Ctrl+Shift+D to get it back\n- The first line names the file\n- Press Enter in a list to carry it on, and again to end it\n- Press Ctrl+B for **bold** and Ctrl+I for *italic*\n- [ ] Press Ctrl+Enter for a to-do like this, and click its box when done\n- Press Ctrl+T to switch between night and paper\n- Press F1 for all the keys, and Ctrl+, to change the font and its size\n\n> The scariest moment is always just before you start.\n\nEverything else stays out of the way.\n"
 
 /// The files of the app's own font.
 const REGULAR: str = "iAWriterQuattroS-Regular.ttf"
 const BOLD: str = "iAWriterQuattroS-Bold.ttf"
+const SLANT: str = "iAWriterQuattroS-Italic.ttf"
+const BOLD_SLANT: str = "iAWriterQuattroS-BoldItalic.ttf"
+const CODE: str = "iAWriterMonoS-Regular.ttf"
 
 /// Puts a font on the page: the app's own from the folder `own`, or an installed one by its name.
 fn dress(mut r: ui.app.Runner<ui.app.Main, Msg>, own: str, name: str) needs { ui.WindowHost } {
     if name == bloodnote.settings.OWN_FONT {
         r.font(bloodnote.editor.FACE_TEXT, std.path.join(own, REGULAR))
         r.font(bloodnote.editor.FACE_BOLD, std.path.join(own, BOLD))
+        r.font(bloodnote.editor.FACE_SLANT, std.path.join(own, SLANT))
+        r.font(bloodnote.editor.FACE_BOLD_SLANT, std.path.join(own, BOLD_SLANT))
     } else {
         r.font(bloodnote.editor.FACE_TEXT, name)
         r.font(bloodnote.editor.FACE_BOLD, name, 3)
+        // A font without italics stays upright.
+        r.font(bloodnote.editor.FACE_SLANT, name)
+        r.font(bloodnote.editor.FACE_BOLD_SLANT, name, 3)
     }
+}
+
+/// Puts on the italics of an installed font, which takes a window to look for them.
+fn dress_italics(mut r: ui.app.Runner<ui.app.Main, Msg>, name: str) needs { ui.WindowHost, Fonts } {
+    if name == bloodnote.settings.OWN_FONT { return }
+    if Fonts.italics(name, false) is .Some(face) { r.font(bloodnote.editor.FACE_SLANT, face) }
+    if Fonts.italics(name, true) is .Some(face) { r.font(bloodnote.editor.FACE_BOLD_SLANT, face) }
 }
 
 /// The folder with the bundled fonts: beside the program, or in the source tree.
@@ -56,12 +71,13 @@ fn fonts_beside(exe: str, flavor: std.path.PathFlavor) -> str {
     std.path.join_in(flavor, std.path.parent_in(flavor, exe) ?? ".", "fonts")
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
     let fonts = provide { WinProgram } { font_dir() }
     provide { ui.WindowHost, WinClipboard, bloodnote.titlebar.Win } {
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         r.font(FACE_APP, std.path.join(fonts, REGULAR))
+        r.font(bloodnote.editor.FACE_CODE, std.path.join(fonts, CODE))
         let dir = bloodnote.library.folder()
         let trouble: str = ""
         let found = try { bloodnote.library.latest(dir)? } catch { e => {
@@ -94,24 +110,26 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
             { _w, s, mut v => draw(s, mut v) },
             { mut s, move m, mut c =>
                 let host = s.host
-                provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Fonts.Window(host) } { update(mut s, move m, mut c) }
+                provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Browser.System, Fonts.Window(host) } { update(mut s, move m, mut c) }
             },
         ) {
             if s.host == 0 {
                 s.host = r.window_handle(ui.app.MAIN)
                 let host = s.host
+                provide { Fonts.Window(host) } { dress_italics(mut r, worn) }
                 // The first layout had no window to measure with, so open the note again.
                 provide { bloodnote.editor.Metrics.Window(host) } { s.ed = bloodnote.editor.Editor.open(s.note.saved, s.ed.view_w, s.ed.view_h, s.ty) }
                 provide { Fonts.Window(host) } { s.check_font() }
-                let _ = r.send(mut s, ui.app.MAIN, .Start, { mut s, move m, mut c => provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Fonts.Window(host) } { update(mut s, move m, mut c) } })
+                let _ = r.send(mut s, ui.app.MAIN, .Start, { mut s, move m, mut c => provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Browser.System, Fonts.Window(host) } { update(mut s, move m, mut c) } })
                 r.invalidate_all()
             }
             let font = s.page_font()
             if font != worn {
                 dress(mut r, fonts, font)
-                worn = font
+                worn = font.clone()
                 s.ty.font += 1
                 let host = s.host
+                provide { Fonts.Window(host) } { dress_italics(mut r, font) }
                 provide { bloodnote.editor.Metrics.Window(host) } { s.arrange() }
                 r.invalidate_all()
             }

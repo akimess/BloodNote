@@ -11,19 +11,6 @@ priv fn shape(l: Layout) -> str {
     out
 }
 
-test "Markdown markers set the kind of a line" {
-    assert classify("# Title") == (.Heading(1), 2)
-    assert classify("### Small") == (.Heading(3), 4)
-    assert classify("#tag") == (.Body, 0)
-    assert classify("####### x") == (.Body, 0)
-    assert classify("- milk") == (.Item, 2)
-    assert classify("  * nested") == (.Item, 4)
-    assert classify("12. twelve") == (.Item, 4)
-    assert classify("> said") == (.Quote, 2)
-    assert classify("2026 was") == (.Body, 0)
-    assert classify("") == (.Body, 0)
-}
-
 test "text wraps between words, and a long word breaks" {
     provide { Metrics.Fixed } {
         assert shape(Layout.new("one two three", 85.0)) == "0-8 8-13 | "
@@ -96,6 +83,71 @@ test "editing a layout matches building it again" {
         while b.undo() is .Some(s) {
             l.edit(b.text, s)
             assert shape(l) == shape(Layout.new(b.text, 100.0))
+        }
+    }
+}
+
+/// Bold letters are twice as wide as the rest here, and code is half as wide.
+layer Metrics.Faces: Metrics {
+    fn width(text: [u8], size: f32, face: u64) -> f32 {
+        let part: f32 = if face == FACE_BOLD.to_u64() { 1.0 } else if face == FACE_CODE.to_u64() { 0.25 } else { 0.5 }
+        text.len().to_f32() * size * part
+    }
+}
+
+test "each style counts with its own width" {
+    provide { Metrics.Faces } {
+        let text = "a **bb** `c` d"
+        let l = Layout.new(text, 900.0)
+        assert l.caret(text, 4).x == 34.0
+        assert l.caret(text, 6).x == 68.0
+        assert l.caret(text, 9).x == 93.5
+        assert l.caret(text, 12).x == 93.5 + 12.75
+        // Wider letters wrap sooner.
+        assert Layout.new("aa bb cc", 70.0).paras[0].lines.len() == 1
+        assert Layout.new("**aa bb cc**", 100.0).paras[0].lines.len() == 3
+    }
+}
+
+test "every caret position in styled text survives a round trip through a click" {
+    provide { Metrics.Faces } {
+        let text = "some **bold é text** and *more* of [it](https://a.b)\n- [ ] do `this` one day soon\n1. [x] done\n```\ncode\n```\n> > q"
+        let l = Layout.new(text, 180.0)
+        let i: u64 = 0
+        while i < text.len() {
+            let c = l.caret(text, i)
+            // Inside a box there is no place for the caret, so a click there lands before it.
+            assert l.hit(text, c.x, c.y + c.h * 0.5) == l.beside(i, false)
+            i = std.text.next_grapheme(text, i)
+        }
+        assert i == text.len()
+    }
+}
+
+priv fn kinds(l: Layout) -> str {
+    let out: str = ""
+    for p in l.paras { out.push(match p.kind { .Fence => "F", .Code => "c", .Heading(_) => "h", .Item => "-", .Rule => "=", .Todo(_) => "t", .Quote => ">", .Body => "." }) }
+    out
+}
+
+test "opening and closing a code block changes the lines below it" {
+    provide { Metrics.Fixed } {
+        let b = Buffer.new("# a\n\n- b\n---\n```\n# c\n```\nd")
+        let l = Layout.new(b.text, 200.0)
+        assert kinds(l) == "h.-=FcF."
+        let steps: [(u64, u64, str, str); 6] = [
+            (4, 4, "```", "hFccFhFc"), (4, 7, "", "h.-=FcF."), (12, 16, "", "h.-=hF"), (0, 0, "~~~\n", "Fcccccc")
+            (0, 4, "", "h.-=hF"), (4, 4, "~~~\nx\n~~~\n", "hFcF.-=hF")
+        ]
+        for s in steps {
+            if b.replace(s.0, s.1, s.2) is .Some(done) { l.edit(b.text, done) }
+            let fresh = Layout.new(b.text, 200.0)
+            assert kinds(l) == kinds(fresh) && shape(l) == shape(fresh)
+        }
+        while b.undo() is .Some(done) {
+            l.edit(b.text, done)
+            let fresh = Layout.new(b.text, 200.0)
+            assert kinds(l) == kinds(fresh) && shape(l) == shape(fresh)
         }
     }
 }

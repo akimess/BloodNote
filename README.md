@@ -38,7 +38,7 @@
     </td>
     <td valign="top">
       <p><b>Night and paper</b></p>
-      <p>Two calm themes, one key apart: <kbd>Ctrl</kbd> <kbd>T</kbd>. Headings, lists and quotes take shape as you type, and lists carry on when you press <kbd>Enter</kbd>.</p>
+      <p>Two calm themes, one key apart: <kbd>Ctrl</kbd> <kbd>T</kbd>. Headings, <b>bold</b>, <i>italics</i>, links and code take shape as you type, and to-dos get a box to tick.</p>
     </td>
   </tr>
 </table>
@@ -196,10 +196,29 @@ blood build -o build/bloodnote
 | <kbd>Ctrl</kbd> <kbd>+</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>−</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>0</kbd> | Larger, smaller or usual text size |
 | <kbd>Ctrl</kbd> <kbd>,</kbd> | Open the settings, like the **Aa** button |
 | <kbd>F1</kbd> | Show these keys, like the **?** button |
+| <kbd>Ctrl</kbd> <kbd>B</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>I</kbd> | Bold or italic, and back |
+| <kbd>Ctrl</kbd> <kbd>Enter</kbd> | Make a to-do, or tick it. A click on its box does too |
+| <kbd>Ctrl</kbd> and a click | Open a link |
 | <kbd>Tab</kbd> &nbsp; <kbd>Shift</kbd> <kbd>Tab</kbd> | Indent or outdent a list item |
 | <kbd>Ctrl</kbd> <kbd>Q</kbd> | Quit |
 
-Undo, redo, copy, cut, paste and select all are where you expect them.
+Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Enter</kbd> carries a list or a to-do on, and ends it from an empty line.
+
+## Markdown
+
+The marks stay where you type them, only fainter, so what you see is what is in the file.
+
+| Write | For |
+|---|---|
+| `# Title` &nbsp; `## Smaller` | Headings |
+| `**bold**` &nbsp; `*italic*` &nbsp; `~~gone~~` | **Bold**, *italic* and ~~struck out~~ text |
+| `- [ ] milk` &nbsp; `- [x] eggs` | To-dos, open and done |
+| `- one` &nbsp; `1. one` &nbsp; `> said` | Lists and quotes |
+| `[a page](https://example.com)` | Links. Plain web addresses work too |
+| `` `code` `` | Code in a line. Three backticks above and below make a block |
+| `---` | A line across the page |
+
+Tables and pictures aren't drawn yet and show as you wrote them. Only links to web pages and mail addresses open.
 
 ## Good to know
 

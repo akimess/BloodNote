@@ -1,0 +1,190 @@
+namespace bloodnote.editor
+
+/// Opens `text`, where `[` and `]` stand for the ends of the selection, or `|` for the cursor.
+priv fn opened(text: str) -> Editor needs { Metrics } {
+    let plain: str = ""
+    let sel = Selection {}
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '|' { sel = Selection.at(plain.len()) }
+        else if c == '{' { sel.anchor = plain.len() }
+        else if c == '}' { sel.caret = plain.len() }
+        else { plain.push(text[i..i + 1]) }
+    }
+    let e = Editor.open(plain, 900.0, 600.0)
+    e.buf.select(sel.anchor, sel.caret)
+    e
+}
+
+/// The text with its selection, written the same way.
+priv fn shown(e: Editor) -> str {
+    let s = e.buf.sel
+    let t = e.buf.text.clone()
+    if s.is_empty() { return "${t[0..s.caret]}|${t[s.caret..t.len()]}" }
+    let (a, b) = if s.anchor < s.caret { ("{", "}") } else { ("}", "{") }
+    "${t[0..s.lo()]}${a}${t[s.lo()..s.hi()]}${b}${t[s.hi()..t.len()]}"
+}
+
+priv fn press(key: ui.KeyIn, m: ui.Mods, repeat: bool = false) -> ui.InputEvent {
+    ui.InputEvent { kind: .Key { key, repeat }, x: 0.0, y: 0.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, mods: m, time_ns: 0 }
+}
+
+priv fn after(text: str, key: ui.KeyIn, m: ui.Mods = ui.Mods { cmd: true }) -> str needs { Metrics } {
+    let e = opened(text)
+    let before = shown(e)
+    let _ = e.input(press(key, m))
+    let now = shown(e)
+    // What a key writes is one step to undo, and the layout has kept up with it.
+    let fresh = Layout.new(e.buf.text, e.lay.width, e.lay.ty)
+    assert fresh.height() == e.lay.height()
+    for i in 0..fresh.paras.len() { assert fresh.paras[i].kind == e.lay.paras[i].kind && fresh.paras[i].spans == e.lay.paras[i].spans }
+    if e.buf.undo() is .Some(_) { assert shown(e) == before }
+    now
+}
+
+test "Ctrl+B and Ctrl+I put the selection in a style and take it out again" {
+    provide { Metrics.Fixed } {
+        let b = ui.KeyIn.Char { ch: 'b' }
+        let i = ui.KeyIn.Char { ch: 'i' }
+        assert after("a {word} b", b) == "a **{word}** b"
+        assert after("a **{word}** b", b) == "a {word} b"
+        assert after("a {**word**} b", b) == "a {word} b"
+        assert after("a {word} b", i) == "a *{word}* b"
+        assert after("a _{word}_ b", i) == "a {word} b"
+        // The two go together.
+        assert after("a **{word}** b", i) == "a ***{word}*** b"
+        assert after("a ***{word}*** b", b) == "a *{word}* b"
+        assert after("a ***{word}*** b", i) == "a **{word}** b"
+        // Backwards, and with spaces at the ends, which can't be styled.
+        assert after("a}word{ b", b) == "a**}word{** b"
+        assert after("a{ word }b", b) == "a **{word}** b"
+        assert after("a{  }b", b) == "a{  }b"
+        // Text that is partly bold becomes all bold.
+        assert after("{one **two** three}", b) == "**{one two three}**"
+        assert after("**one {two** three}", b) == "**{one two three}**"
+    }
+}
+
+test "a style goes on each line by itself, and never on a marker" {
+    provide { Metrics.Fixed } {
+        let b = ui.KeyIn.Char { ch: 'b' }
+        assert after("{# One\n\n- two\n- [ ] three}", b) == "# **{One**\n\n- **two**\n- [ ] **three}**"
+        assert after("# **{One**\n\n- **two**\n- [ ] **three}**", b) == "# {One\n\n- two\n- [ ] three}"
+        assert after("{**one**\ntwo}", b) == "{**one**\n**two}**"
+        assert after("```\n{code}\n```", b) == "```\n{code}\n```"
+    }
+}
+
+test "with nothing selected, a style is for the word or for what comes next" {
+    provide { Metrics.Fixed } {
+        let b = ui.KeyIn.Char { ch: 'b' }
+        let i = ui.KeyIn.Char { ch: 'i' }
+        assert after("a |", b) == "a **|**"
+        assert after("|", i) == "*|*"
+        assert after("a **|**", b) == "a |"
+        assert after("a **|**", i) == "a ***|***"
+        assert after("some wo|rd", b) == "some **wo|rd**"
+        assert after("some **wo|rd**", b) == "some wo|rd"
+        assert after("```\n|\n```", b) == "```\n|\n```"
+        // Typed, and on to plain text.
+        let e = opened("|")
+        let _ = e.input(press(b, ui.Mods { cmd: true }))
+        e.type_text("new")
+        let _ = e.input(press(b, ui.Mods { cmd: true }))
+        assert shown(e) == "**new**|"
+        // A space typed last goes behind the marks, or they wouldn't count.
+        assert after("**new |**", b) == "**new** |"
+    }
+}
+
+test "holding the key down does it once" {
+    provide { Metrics.Fixed } {
+        let e = opened("a {word} b")
+        let _ = e.input(press(.Char { ch: 'b' }, ui.Mods { cmd: true }))
+        for _ in 0..3u64 { let _ = e.input(press(.Char { ch: 'b' }, ui.Mods { cmd: true }, true)) }
+        assert shown(e) == "a **{word}** b"
+        assert e.takes(press(.Char { ch: 'i' }, ui.Mods { cmd: true })) && e.takes(press(.Enter, ui.Mods { cmd: true }))
+        assert !e.takes(press(.Char { ch: 'b' }, ui.Mods { cmd: true, shift: true }))
+    }
+}
+
+test "Ctrl+Enter makes to-dos, ticks them and unticks them" {
+    provide { Metrics.Fixed } {
+        assert after("mi|lk", .Enter) == "- [ ] mi|lk"
+        assert after("|", .Enter) == "- [ ] |"
+        assert after("- mi|lk", .Enter) == "- [ ] mi|lk"
+        assert after("  2. mi|lk", .Enter) == "  2. [ ] mi|lk"
+        assert after("- [ ] mi|lk", .Enter) == "- [x] mi|lk"
+        assert after("- [x] mi|lk", .Enter) == "- [ ] mi|lk"
+        assert after("{milk\n\n- eggs\n- [x] tea}", .Enter) == "- [ ] {milk\n\n- [ ] eggs\n- [x] tea}"
+        assert after("{- [ ] milk\n- [x] tea}", .Enter) == "{- [x] milk\n- [x] tea}"
+        assert after("{- [x] milk\n- [X] tea}", .Enter) == "{- [ ] milk\n- [ ] tea}"
+        for s in ["# Ti|tle", "> qu|ote", "--|-"] { assert after(s, .Enter) == s }
+    }
+}
+
+test "enter carries a to-do on with an empty box, and ends it from an empty one" {
+    provide { Metrics.Fixed } {
+        let plain = ui.Mods {}
+        assert after("- [x] milk|", .Enter, plain) == "- [x] milk\n- [ ] |"
+        assert after("1. [x] milk|", .Enter, plain) == "1. [x] milk\n2. [ ] |"
+        assert after("3) milk|", .Enter, plain) == "3) milk\n4) |"
+        assert after("- [ ] |", .Enter, plain) == "|"
+        assert after("- [ ] milk|", .Tab, plain) == "  - [ ] milk|"
+    }
+}
+
+test "the cursor passes a box in one step, and one key deletes it" {
+    provide { Metrics.Fixed } {
+        let plain = ui.Mods {}
+        assert after("a\n- [ ] |milk", .Left, plain) == "a\n|- [ ] milk"
+        assert after("a\n|- [ ] milk", .Right, plain) == "a\n- [ ] |milk"
+        assert after("- [ ] |milk", .Backspace, plain) == "|milk"
+        assert after("1. [ ] |milk", .Backspace, plain) == "1. |milk"
+        assert after("|- [ ] milk", .Delete, plain) == "|milk"
+        assert after("- [ ] |milk", .Left, ui.Mods { shift: true }) == "}- [ ] {milk"
+        // Typing the last sign of a box leaves the cursor behind it.
+        let e = opened("- [|] milk")
+        e.type_text(" ")
+        assert shown(e) == "- [ ] |milk"
+    }
+}
+
+priv fn click(mut e: Editor, x: f32, y: f32, ctrl: bool = false) -> Want needs { Metrics } {
+    e.input(ui.InputEvent { kind: .Down { button: .Left, clicks: 1 }, x, y, ..press(.Enter, ui.Mods { cmd: ctrl }) })
+}
+
+test "a click on a box ticks it, without moving the cursor or the page" {
+    provide { Metrics.Fixed } {
+        let text: str = "start\n"
+        for i in 0..60u64 { text.push("- [ ] thing ${i}\n") }
+        let e = Editor.open(text, 900.0, 600.0)
+        e.go_to(2)
+        e.scroll_to(900.0)
+        let y = 300.0
+        let x = e.left() + 5.0
+        let _ = click(mut e, x, y)
+        let at = e.lay.locate(e.lay.hit(e.buf.text, 200.0, y - e.top())).at
+        assert e.buf.text[at..at + 6] == "- [x] "
+        assert e.scroll == 900.0 && e.buf.sel == Selection.at(2) && !e.dragging()
+        let _ = click(mut e, x, y)
+        assert e.buf.text[at..at + 6] == "- [ ] "
+        // Beside the box, on the text, it is a click like any other.
+        let _ = click(mut e, x + 60.0, y)
+        assert e.buf.text[at..at + 6] == "- [ ] " && e.buf.sel.caret > at + 6 && e.dragging()
+    }
+}
+
+test "Ctrl and a click open a link, and a plain click doesn't" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("see [this page](https://a.b/c) now\n`https://x.y`", 900.0, 600.0)
+        let x = e.left() + 8.5 * 8.0
+        let y = ABOVE + 10.0
+        assert click(mut e, x, y, true) == .Follow("https://a.b/c")
+        assert click(mut e, x, y, false) == .Nothing
+        assert click(mut e, e.left() + 8.5, y, true) == .Nothing
+        // Past the end of the line, and on code, there is no link.
+        assert click(mut e, e.left() + 600.0, y, true) == .Nothing
+        assert click(mut e, x, y + 30.0, true) == .Nothing
+    }
+}

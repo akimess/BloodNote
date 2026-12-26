@@ -249,7 +249,7 @@ pub fn stem(text: str) -> str {
     let title: str = ""
     for line in text.lines() {
         let (_, mark) = bloodnote.editor.classify(line)
-        title = plain(line[mark..line.len()])
+        title = plain(bloodnote.editor.bare(line, mark))
         if title != "" { break }
     }
     if title.len() > LONGEST { title = plain(title[0..bloodnote.editor.snap(title, LONGEST)]) }

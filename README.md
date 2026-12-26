@@ -96,8 +96,7 @@ unpack the whole folder where you want to keep it, and open `BloodNote.exe`. To 
 replace the folder. Your notes and settings are kept elsewhere.
 
 - Windows may warn you the first time, because the app isn't signed. Choose **More info**, then **Run anyway**.
-- If `VCRUNTIME140.dll` is missing, install
-  [Microsoft's runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- Keep the other files in the folder beside `BloodNote.exe`. It needs them to start.
 
 **Or build it yourself**, which also adds it to your Start menu:
 

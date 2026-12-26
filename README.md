@@ -131,7 +131,7 @@ To update your own build, close BloodNote, run `git pull` and then the last comm
 instead of `install`, it takes the app away and leaves your notes and settings.
 
 To build without installing, use `build`. The app is then `build\BloodNote.exe`, and needs the `fonts`
-folder beside it. A console window opens with it, unless you add `-NoConsole`.
+folder and `vcruntime140.dll` beside it. A console window opens with it, unless you add `-NoConsole`.
 
 If the app keeps the processor busy after the mouse moves over it, try software drawing:
 `$env:BLOOD_UI_PREFER_WARP = "1"`, then start it again.

@@ -110,6 +110,17 @@ public static class ProgramIcon {
     }
 }
 
+# A new Windows doesn't have this file from Microsoft's C++ runtime, and BloodNote doesn't start without it.
+# Microsoft lets programs bring it along, and its C++ tools have a copy for that.
+function Add-Runtime([string]$Dir) {
+    $file = $null
+    if ($env:VCToolsRedistDir) {
+        $file = Get-ChildItem (Join-Path $env:VCToolsRedistDir 'x64\Microsoft.VC*.CRT\vcruntime140.dll') -ErrorAction SilentlyContinue | Select-Object -First 1
+    }
+    if (-not $file) { throw "The C++ tools don't have vcruntime140.dll, which BloodNote needs beside it. Repair them in the Visual Studio Installer." }
+    Copy-Item -LiteralPath $file.FullName $Dir -Force
+}
+
 $Installed = Join-Path $env:LOCALAPPDATA 'Programs\BloodNote'
 
 function Get-StartMenuEntry {
@@ -131,6 +142,7 @@ function Install-App {
     $link = Get-StartMenuEntry
     New-Item -ItemType Directory -Force "$Installed\fonts" | Out-Null
     Copy-Item 'build\BloodNote.exe' "$Installed\BloodNote.exe" -Force
+    Copy-Item 'build\vcruntime140.dll' $Installed -Force
     Copy-Item 'build\fonts\*' "$Installed\fonts" -Force
     $entry = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
     $entry.TargetPath = "$Installed\BloodNote.exe"
@@ -185,6 +197,7 @@ switch ($Task) {
         blood build -o 'build\BloodNote.exe'
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         Copy-Item 'assets\fonts\*' 'build\fonts' -Force
+        Add-Runtime 'build'
         if ($NoConsole -or $Task -eq 'install') {
             editbin /NOLOGO /SUBSYSTEM:WINDOWS 'build\BloodNote.exe'
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

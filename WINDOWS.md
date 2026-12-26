@@ -10,8 +10,8 @@ What is known so far:
   `reports/windows.md`, compare your results with it, then replace it with your own.
 - Not tried on Windows yet: pasting over selected text in a large note (check 76). Checks 1 to 69 and 73
   haven't been repeated since the clipboard changed.
-- Also not tried: Windows 10, other graphics cards, a PC without the Visual C++ runtime, and
-  Chinese, Japanese or Korean input.
+- Also not tried: Windows 10, other graphics cards, `build` putting `vcruntime140.dll` beside the app
+  (check 77), and Chinese, Japanese or Korean input.
 
 ## Ground rules
 
@@ -61,7 +61,7 @@ fine. Use a normal PowerShell, not a Developer one. The first run downloads Bloo
 |---|---|---|
 | Check | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 check` | `ok: check` |
 | Test | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 test` | `failed=0`, and every test picked has passed |
-| Build | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 build` | `build\BloodNote.exe` exists, and no error about the icon |
+| Build | `powershell -ExecutionPolicy Bypass -File tools\windows.ps1 build` | `build\BloodNote.exe` and `build\vcruntime140.dll` exist, and no error about the icon |
 
 If a step fails, save the full output and still try the next one: the app may build even if the tests
 don't. Common causes:
@@ -71,7 +71,7 @@ don't. Common causes:
 | `outside package root` | The C++ tools weren't loaded. Check `doctor`. |
 | `inline assembly keyword ... is not allowed` | This Clang and SDK pair trips a Blood safety check ([issue #214](https://github.com/anomalyco/blood/issues/214)). Try Clang 21.1.8. Don't work around the check. |
 | `unresolved external` or `machine type` | Probably 32-bit libraries. Look at `$env:LIB`. |
-| `VCRUNTIME140.dll` when starting the app | The Visual C++ runtime is missing ([issue #1470](https://github.com/anomalyco/blood/issues/1470)). |
+| `VCRUNTIME140.dll` when starting the app | The file isn't beside `BloodNote.exe`, where `build` and `install` put it, and Windows doesn't have it either ([issue #1470](https://github.com/anomalyco/blood/issues/1470)). |
 
 ## 3. Try the app
 
@@ -254,6 +254,12 @@ And the icon again:
 | # | Do this | Expect |
 |---|---|---|
 | 73 | Move the window to a screen with other scaling, and back | The title bar's icon is sharp on both |
+
+And the runtime, which a new Windows doesn't have:
+
+| # | Do this | Expect |
+|---|---|---|
+| 77 | Start the app from `build`, and run `(Get-Process BloodNote).Modules \| Where-Object ModuleName -like 'vcruntime*'`. After `install` (check 66), do the same with the installed app | `vcruntime140.dll` comes from the app's own folder both times |
 
 Then measure, with the app open and untouched:
 

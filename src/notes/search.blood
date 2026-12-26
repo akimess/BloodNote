@@ -140,34 +140,49 @@ pub fn Doc.hit(d: Doc, words: Vec<str>) -> Hit {
             return h
         }
     }
-    // The name says it all, so show how the note goes on.
-    while body < d.text.len() && std.text.trim(d.text[body..line_end(d.text, body)]) == "" { body = line_end(d.text, body) + 1 }
-    if body < d.text.len() {
-        let (_, mark) = bloodnote.editor.classify(d.text[body..line_end(d.text, body)])
-        h.quote(d.text, body + mark, body + mark)
+    // The name says it all, so show how the note goes on: the next line with words in it.
+    let block = bloodnote.editor.block_at(d.text, body)
+    while body < d.text.len() {
+        let end = line_end(d.text, body)
+        let (kind, mark, next) = bloodnote.editor.read_line(d.text[body..end], block)
+        if !(kind is .Rule) && !(kind is .Fence) && std.text.trim(d.text[body + mark..end]) != "" {
+            h.quote(d.text, body + mark, body + mark)
+            break
+        }
+        block = next
+        body = end + 1
     }
     h
 }
 
-/// Fills in the line around `lo..hi`, without its Markdown marker.
+/// Fills in the line around `lo..hi` as it reads on the page, without its Markdown marks.
 fn Hit.quote(mut h: Hit, text: str, lo: u64, hi: u64) {
     let start = lo
     while start > 0 && text.byte(start - 1) != '\n' { start -= 1 }
-    let end = line_end(text, hi)
-    let (_, mark) = bloodnote.editor.classify(text[start..end])
-    if start + mark <= lo { start += mark }
-    let cut = lo - start > LEAD
-    if cut {
-        start = bloodnote.editor.snap(text, lo - LEAD)
+    let line: str = text[start..line_end(text, hi)].clone()
+    let (kind, mark, _) = bloodnote.editor.read_line(line, bloodnote.editor.block_at(text, start))
+    let a = lo - start
+    let b = hi - start
+    // In a code block every sign counts as text.
+    let spans = if kind is .Code || kind is .Fence { [] } else { bloodnote.editor.spans(line, mark) }
+    // A match in the marks themselves, such as a link's address, only makes sense with them.
+    let as_written = a < mark
+    for s in spans { if s.style & bloodnote.editor.MARK != 0 && s.start < b && s.end > a { as_written = true } }
+    if as_written { spans.clear() }
+    let before = bloodnote.editor.unmarked(line, spans, if a < mark { 0 } else { mark }, a)
+    let after = bloodnote.editor.unmarked(line, spans, b, line.len())
+    h.before = ""
+    if before.len() > LEAD {
+        let from = bloodnote.editor.snap(before, before.len() - LEAD)
         // Begin at a whole word where there is one.
-        for i in start..lo { if text.byte(i) == ' ' { start = i + 1; break } }
+        for i in from..before.len() { if before.byte(i) == ' ' { from = i + 1; break } }
+        h.before.push("…")
+        before = before[from..before.len()].clone()
     }
-    if end - hi > SNIPPET { end = bloodnote.editor.snap(text, hi + SNIPPET) }
-    if lo == hi && start < lo { start = lo }
-    h.before = if cut { "…" } else { "" }
-    h.before.push(text[start..lo])
-    h.found = text[lo..hi].clone()
-    h.after = std.text.trim_end(text[hi..end]).clone()
+    h.before.push(before)
+    h.found = line[a..b].clone()
+    if after.len() > SNIPPET { after = after[0..bloodnote.editor.snap(after, SNIPPET)].clone() }
+    h.after = std.text.trim_end(after).clone()
 }
 
 /// Looks through the notes again for what the field says now.

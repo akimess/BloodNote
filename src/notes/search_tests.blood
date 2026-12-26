@@ -50,6 +50,41 @@ test "a match is shown as it is written, without Markdown markers" {
     assert Doc.new("Empty.md", "").hit([]).after == ""
 }
 
+/// The match for `query` in a note, with the words that were found in brackets.
+priv fn excerpt(text: str, query: str) -> str {
+    let h = Doc.new("Note.md", "Note\n${text}").hit(words_of(query))
+    "${h.before}[${h.found}]${h.after}"
+}
+
+test "excerpts read like the page, without the marks inside a line" {
+    assert excerpt("Slow, quiet, and *worth the wait*.", "note") == "[]Slow, quiet, and worth the wait."
+    assert excerpt("- [ ] a **bold** needle and `code`", "needle") == "a bold [needle] and code"
+    assert excerpt("so **very good** it ~~was~~ is", "good") == "so very [good] it was is"
+    assert excerpt("**needle** first", "needle") == "[needle] first"
+    assert excerpt("2 * 3 * 4 and snake_case_word", "snake") == "2 * 3 * 4 and [snake]_case_word"
+    // An address that isn't shown doesn't push out the words before the match.
+    assert excerpt("[a link](https://a.b/with/a/long/address) then the needle", "needle") == "a link then the [needle]"
+    // The match still leads to its place in the note.
+    let d = Doc.new("Note.md", "Note\nsome **bold** needle")
+    assert d.hit(words_of("needle")).at is .Some(at) && d.text[at..at + 6] == "needle"
+}
+
+test "a match in the marks shows the line as it is written" {
+    assert excerpt("[Fold it](https://example.com) four times", "example") == "[Fold it](https://[example].com) four times"
+    assert excerpt("so **very** good", "**very") == "so [**very]** good"
+    assert excerpt("- [x] done", "[x]") == "- [[x]] done"
+}
+
+test "in a code block every sign is text" {
+    assert excerpt("```\n# a *b* needle_x_\n```", "needle") == "# a *b* [needle]_x_"
+    assert excerpt("```\ncode\n```\n# a *b* needle", "needle") == "a b [needle]"
+}
+
+test "a note goes on with its next words, not with a line or a fence" {
+    assert excerpt("\n---\n\n- [ ] \n```sh\n# go *now*\n```", "note") == "[]# go *now*"
+    assert excerpt("---\n", "note") == "[]"
+}
+
 test "a match far along a line keeps a few whole words before it" {
     let d = Doc.new("a.md", "a\nthe quick brown fox jumps over the lazy dog and naps")
     let h = d.hit(words_of("dog"))

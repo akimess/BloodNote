@@ -93,8 +93,23 @@ fn box_of(line: str, prefix: u64) -> u64 {
 @derive(Copy, Eq, Show)
 pub struct Block { ch: u8 = 0, n: u64 = 0 }
 
+/// The code block that is open where the line at byte `to` of a text starts.
+pub fn block_at(text: str, to: u64) -> Block {
+    let b = Block {}
+    if !std.text.contains(text[0..to], "```") && !std.text.contains(text[0..to], "~~~") { return b }
+    let from: u64 = 0
+    while from < to {
+        let end = from
+        while end < to && text.byte(end) != '\n' { end += 1 }
+        let (_, _, next) = read_line(text[from..end], b)
+        b = next
+        from = end + 1
+    }
+    b
+}
+
 /// A line's kind and marker when `b` is open before it, and the block that is open after it.
-fn read_line(line: str, b: Block) -> (Kind, u64, Block) {
+pub fn read_line(line: str, b: Block) -> (Kind, u64, Block) {
     let i = past_spaces(line, 0)
     let n: u64 = 0
     let ch: u8 = 0
@@ -183,14 +198,19 @@ pub fn link_at(line: str, from: u64, off: u64) -> Option<str> {
 }
 
 /// The text of a line from byte `from` on, without the marks around it.
-pub fn bare(line: str, from: u64) -> str {
+pub fn bare(line: str, from: u64) -> str { unmarked(line, spans(line, from), from, line.len()) }
+
+/// The part `from..to` of a line without its marks, by the line's `spans`.
+pub fn unmarked(line: str, spans: Vec<Span>, from: u64, to: u64) -> str {
     let out: str = ""
     let at = from
-    for s in spans(line, from) {
-        if s.style & MARK == 0 { out.push(line[s.start..s.end]) }
+    for s in spans {
+        if s.style & MARK == 0 || s.end <= at { continue }
+        if s.start >= to { break }
+        if s.start > at { out.push(line[at..s.start]) }
         at = s.end
     }
-    out.push(line[at..line.len()])
+    if at < to { out.push(line[at..to]) }
     out
 }
 

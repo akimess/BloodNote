@@ -2,7 +2,7 @@
 Package {
     name: "bloodnote"
     // The latest release. Raise it before making the next one: Windows shows it in the program's details.
-    version: "0.1.2"
+    version: "0.1.3"
     entry: "bloodnote.main"
     caps: [.Fs, .Env, .Clock, .Stdio]
     // No C of its own: this lets `Metrics.Window` measure text through the `ui` package, and

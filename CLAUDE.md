@@ -10,7 +10,7 @@ propose another language or toolkit.
 
 Writing works (Markdown styling with to-do boxes and links, selection, clipboard, undo, two themes),
 and so do saving to plain `.md` files in the user's `Notes` folder, the list of notes at the side, quick
-search, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
+search, finding words in the open note (Ctrl+F), deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
 opens the note changed last, and remembers the settings and the list. Tables and pictures aren't drawn.
 
 **Set `BLOODNOTE_DIR` to a scratch folder whenever you run the app**, so tests never touch the user's
@@ -24,6 +24,7 @@ real notes.
 | `src/app/app.blood` | App state, messages, and when to save |
 | `src/app/clipboard.blood` | Cutting, copying and pasting |
 | `src/app/browser.blood` | Opening links |
+| `src/app/lookup.blood` | Finding words in the open note: the bar's state and moving between matches |
 | `src/app/settings.blood` | The remembered settings and list |
 | `src/app/fonts.blood` | The fonts on offer, and their italics |
 | `src/app/panes.blood` | The keys and the settings: what the two panels hold and do |
@@ -34,7 +35,8 @@ real notes.
 | `src/editor/buffer.blood` | Text, selection, undo |
 | `src/editor/markdown.blood` | Reading Markdown: kinds of lines, bold, links, code |
 | `src/editor/layout.blood` | Line wrapping, the type of each line, text measuring |
-| `src/editor/format.blood` | Ctrl+B, Ctrl+I and to-dos |
+| `src/editor/format.blood` | Ctrl+B, Ctrl+I, to-dos, and links from pasted addresses |
+| `src/editor/find.blood` | Where words are in a text |
 | `src/editor/editor.blood` | Keys, mouse, scrolling |
 | `src/views/views.blood` | Everything drawn on screen, except the panels |
 | `src/views/panes.blood` | The two buttons and their panels |

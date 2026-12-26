@@ -188,3 +188,40 @@ test "Ctrl and a click open a link, and a plain click doesn't" {
         assert click(mut e, x, y + 30.0, true) == .Nothing
     }
 }
+
+/// What pasting `raw` over the selection leaves, or "(plain)" if it makes no link.
+priv fn linking(text: str, raw: str) -> str needs { Metrics } {
+    let e = opened(text)
+    let .Some(f) = e.linked(raw) else { return "(plain)" }
+    let before = shown(e)
+    e.put_link(f)
+    let now = shown(e)
+    if e.buf.undo() is .Some(_) { assert shown(e) == before }
+    now
+}
+
+test "an address pasted over text makes a link" {
+    provide { Metrics.Fixed } {
+        assert linking("see {this page} now", "https://a.b/c") == "see [this page](https://a.b/c)| now"
+        assert linking("see }this page{ now", " https://a.b/c\n") == "see [this page](https://a.b/c)| now"
+        assert linking("{www} ", "www.a.b") == "[www](https://www.a.b)| "
+        assert linking("ask {Ana}", "ana@a.b") == "ask [Ana](mailto:ana@a.b)|"
+        // Spaces at the ends stay outside, and marks can come along.
+        assert linking("a{ word }b", "https://a.b") == "a [word](https://a.b)| b"
+        assert linking("- [ ] {**buy** `it`}", "https://a.b") == "- [ ] [**buy** `it`](https://a.b)|"
+        // Brackets in an address, even and uneven.
+        assert linking("{film}", "https://a.b/x_(film)") == "[film](https://a.b/x_(film))|"
+        assert linking("{film}", "https://a.b/x)y") == "[film](<https://a.b/x)y>)|"
+    }
+}
+
+test "anything else is pasted as it is" {
+    provide { Metrics.Fixed } {
+        let web = "https://a.b"
+        for raw in ["word", "two https://a.b", "", "file:///etc/passwd", "javascript:x"] { assert linking("{word}", raw) == "(plain)" }
+        for text in [
+            "wo|rd", "{one\ntwo}", "{https://c.d}", "{me@c.d}", "a `co{d}e` b", "```\n{code}\n```", "{  }"
+            "[li{n}k](https://c.d)", "[link](https://c{.}d)", "{see https://c.d now}", "{a] b}", "{- item}", "!{alt}"
+        ] { assert linking(text, web) == "(plain)" }
+    }
+}

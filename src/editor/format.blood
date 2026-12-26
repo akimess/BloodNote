@@ -1,4 +1,5 @@
-/// The keys that write Markdown for you: bold, italics and to-dos. Each press is one step to undo.
+/// What writes Markdown for you: the keys for bold, italics and to-dos, and pasting an address over
+/// text. Each is one step to undo.
 namespace bloodnote.editor
 
 /// What Ctrl and a key write.
@@ -24,7 +25,7 @@ fn Editor.press_chord(mut e: Editor, c: Chord) needs { Metrics } {
 }
 
 /// `out` bytes at `at` make way for `with`.
-struct Fix { at: u64, out: u64, with: str }
+pub struct Fix { at: u64, out: u64, with: str }
 
 /// Where `off` is after `fixes`. `past` says whether it goes along with what is put in right there.
 fn moved(fixes: Vec<Fix>, off: u64, past: bool) -> u64 {
@@ -245,4 +246,40 @@ fn Editor.flip_box(mut e: Editor, s: Spot) needs { Metrics } {
     let changed = e.buf.replace(at, at + 1, if done { " " } else { "x" })
     if changed is .Some(c) { e.lay.edit(e.buf.text, c) }
     e.buf.select(sel.anchor, sel.caret)
+}
+
+/// How the selected text becomes a link to `raw`. Nothing if `raw` is no address, or if a link makes no
+/// sense there: over several lines, in code, in a link, or over an address that is to be replaced.
+pub fn Editor.linked(e: Editor, raw: str) -> Option<Fix> {
+    let .Some(to) = address(std.text.trim(raw)) else { return .None }
+    let sel = e.buf.sel
+    let s = e.lay.locate(sel.lo())
+    let prefix = e.lay.paras[s.para].prefix
+    let end = s.at + e.lay.paras[s.para].len
+    if sel.is_empty() || sel.hi() > end || e.lay.paras[s.para].kind is .Code | .Fence { return .None }
+    let line: str = e.buf.text[s.at..end].clone()
+    let lo = sel.lo() - s.at
+    let hi = sel.hi() - s.at
+    while lo < hi && line.byte(lo) == ' ' { lo += 1 }
+    while lo < hi && line.byte(hi - 1) == ' ' { hi -= 1 }
+    if lo >= hi || lo < prefix { return .None }
+    let text: str = line[lo..hi].clone()
+    if address(text) is .Some(_) { return .None }
+    for l in read_inline(line, prefix).links { if l.start < hi && l.end > lo { return .None } }
+    // Points keep an address together that brackets would break. If the line still doesn't read as a
+    // link after that, this is a paste like any other.
+    for there in ["(${to})", "(<${to}>)"] {
+        let with: str = "[${text}]${there}"
+        let would: str = "${line[0..lo]}${with}${line[hi..line.len()]}"
+        for l in read_inline(would, prefix).links {
+            if l.start == lo && l.end == lo + with.len() && would[l.to..l.to_end] == to { return .Some(Fix { at: s.at + lo, out: hi - lo, with }) }
+        }
+    }
+    .None
+}
+
+/// Puts that link in, with the cursor after it.
+pub fn Editor.put_link(mut e: Editor, f: Fix) needs { Metrics } {
+    let end = f.at + f.with.len()
+    e.make([Fix { at: f.at, out: f.out, with: f.with.clone() }], end, end)
 }

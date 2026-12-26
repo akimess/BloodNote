@@ -1,0 +1,44 @@
+namespace bloodnote.editor
+
+priv fn found(text: str, query: str) -> str {
+    let out: str = ""
+    for (lo, hi) in matches(text, query) { out.push("${lo}:${text[lo..hi]} ") }
+    std.text.trim_end(out).clone()
+}
+
+test "matches are found in small and capital letters, in order" {
+    assert found("Tea, tea and TEApot", "tea") == "0:Tea 5:tea 13:TEA"
+    assert found("Tea, tea", "TEA") == "0:Tea 5:tea"
+    assert found("aaaa a", "aa") == "0:aa 2:aa"
+    assert found("tea", "") == "" && found("", "tea") == "" && found("tea", "teapot") == ""
+    // Spaces count, so a query can be more than one word.
+    assert found("one two\none  two", "one two") == "0:one two"
+    assert found("Хлеб, ХЛЕБ", "хлеб") == "0:Хлеб 10:ХЛЕБ"
+}
+
+test "letters that change length or belong together don't shift the matches" {
+    // Two of these get shorter in small letters and one gets longer, so the lengths even out.
+    assert found("İ Ⱥ needle \u{212a} Needle", "needle") == "6:needle 17:Needle"
+    // é as an e with an accent after it, and as one sign.
+    assert found("cafe\u{301} cafe café", "cafe") == "7:cafe"
+    assert found("cafe\u{301}", "cafe\u{301}") == "0:cafe\u{301}"
+}
+
+test "a long note is searched quickly" {
+    let text: str = ""
+    for _ in 0..40000u64 { text.push("Хлеб и чай, bread and tea\n") }
+    assert matches(text, "е").len() == 40000 && matches(text, "a").len() == 120000
+}
+
+test "a match is brought into view and selected" {
+    provide { Metrics.Fixed } {
+        let text: str = ""
+        for i in 0..200u64 { text.push("line ${i}\n") }
+        let e = Editor.open(text, 900.0, 600.0)
+        let at = matches(text, "line 150")
+        e.show(at[0].0, at[0].1)
+        let y = e.top() + e.lay.locate(at[0].0).y
+        assert e.buf.selected() == "line 150" && y >= MARGIN && y < 600.0 - MARGIN
+        assert match_from(at, 0) == .Some(0) && match_from(at, at[0].0 + 1) == .None
+    }
+}

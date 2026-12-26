@@ -60,7 +60,9 @@ pub fn State.carry_out(mut s: State, want: bloodnote.editor.Want) needs { Clipbo
             for i in 0..TRIES {
                 if i > 0 { std.time.sleep(std.time.millis(PAUSE_MS)) }
                 if Clipboard.get() is .Some(text) {
-                    if bloodnote.editor.normalize(text).len() > s.room() {
+                    if s.ed.linked(text) is .Some(link) && s.ed.buf.len() - link.out + link.with.len() <= FULL {
+                        s.ed.put_link(link)
+                    } else if bloodnote.editor.normalize(text).len() > s.room() {
                         s.mention("Not pasted: the note would be over 4 MB")
                     } else {
                         s.ed.type_text(text)

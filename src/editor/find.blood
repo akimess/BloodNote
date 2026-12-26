@@ -1,0 +1,62 @@
+/// Finding text in the open note.
+namespace bloodnote.editor
+
+/// Every place in `text` that reads like `query`, in small or capital letters, in order. They never
+/// overlap.
+pub fn matches(text: str, query: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let want = std.text.lower(query)
+    if want == "" { return out }
+    let low = std.text.lower(text)
+    let plain = std.text.is_ascii(text)
+    let from: u64 = 0
+    // Some letters change length in small letters, so the two texts are walked side by side.
+    let at: u64 = 0
+    let seen: u64 = 0
+    while try { std.text.find_from(low, want, from)? } is .Ok(lo) {
+        from = lo + want.len()
+        if plain { out.push((lo, from)); continue }
+        let (start, seen_start) = along(text, at, seen, lo)
+        let (end, seen_end) = along(text, start, seen_start, from)
+        at = end
+        seen = seen_end
+        // An e is not a match for the first half of an é that is written as two signs.
+        if is_whole(text, start) && is_whole(text, end) { out.push((start, end)) }
+    }
+    out
+}
+
+/// From byte `at` of a text, which is byte `seen` of its small-letter copy, on to byte `to` of the copy.
+fn along(text: str, at: u64, seen: u64, to: u64) -> (u64, u64) {
+    let i = at
+    let low = seen
+    while low < to && i < text.len() {
+        if text.byte(i) < 0x80 { i += 1; low += 1; continue }
+        let end = i + 1
+        while end < text.len() && text.byte(end) & 0xc0 == 0x80 { end += 1 }
+        low += std.text.lower(text[i..end]).len()
+        i = end
+    }
+    (i, low)
+}
+
+fn is_whole(text: str, at: u64) -> bool { at >= text.len() || text.byte(at) < 0x80 || snap(text, at) == at }
+
+/// The first match that starts at `off` or later.
+pub fn match_from(at: Vec<(u64, u64)>, off: u64) -> Option<u64> {
+    let lo: u64 = 0
+    let hi = at.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if at[mid].0 < off { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < at.len() { .Some(lo) } else { .None }
+}
+
+/// Selects `lo..hi` and brings it into view.
+pub fn Editor.show(mut e: Editor, lo: u64, hi: u64) {
+    e.buf.select(lo, hi)
+    e.leave_box()
+    e.goal = .None
+    e.reveal()
+}

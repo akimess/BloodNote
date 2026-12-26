@@ -18,6 +18,8 @@ pub struct Theme {
     faint: ui.Color
     accent: ui.Color
     select: ui.Color
+    /// Behind words that were looked for, apart from those that are selected.
+    found: ui.Color
 }
 
 /// Builds a whole theme from three colours, so every shade stays in one family.
@@ -37,6 +39,7 @@ pub fn blend(dark: bool, bg: u32, fg: u32, accent: u32) -> Theme {
         faint: ui.Color.mix_srgb(b, f, 0.32)
         accent: a
         select: ui.Color.mix_srgb(b, a, if dark { 0.30 } else { 0.18 })
+        found: ui.Color.mix_srgb(b, f, 0.18)
     }
 }
 

@@ -7,12 +7,20 @@ const QUERY: str = "query"
 const NOTICE_H: f32 = 48.0
 const NOTICE_LINE: f32 = 22.0
 const LIST_LEFT: f32 = 30.0
+/// The bar for finding words in the note: its size, its distance from the corner, and room for the count.
+const LOOKUP_W: f32 = 340.0
+const LOOKUP_H: f32 = 44.0
+const LOOKUP_GAP: f32 = 14.0
+const TALLY: f32 = 96.0
 
 /// The editor's node, for giving it the keyboard.
 pub fn editor_id() -> ui.Id { ui.key("root").child("page").child(FIELD) }
 
 /// The search field's node.
 pub fn search_id() -> ui.Id { ui.key("root").child("search").child("place").child("panel").child("top").child("in").child(QUERY) }
+
+/// The field with the words to find in the note.
+pub fn lookup_id() -> ui.Id { ui.key("root").child("lookup").child("bar").child("in").child(QUERY) }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
@@ -21,7 +29,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         let ctrl = ui.Mods { cmd: true }
         let alt = ui.Mods { opt: true }
         v.key(.Char { ch: '\\' }, ctrl, .ToggleList)
-        v.key(.Escape, ui.Mods {}, .HideList)
+        v.key(.Escape, ui.Mods {}, if s.looking { .EndLookup } else { .HideList })
         v.key(.Char { ch: 'd' }, ctrl, .Delete)
         // With Shift, some systems send the capital letter.
         let back = ui.Mods { cmd: true, shift: true }
@@ -31,11 +39,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Down, alt, .Step { down: true })
         v.row("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: s.page_left(), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.stack(FIELD, ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                draw_page(s.ed, t, mut v)
+                draw_page(s.ed, s.lookup.at, t, mut v)
             }
             v.on_input { move e => if s.ed.takes(e) { .Send(.Editor(move e)) } else if is_echo(e) { .Take } else { .Pass } }
         }
         if s.listing { draw_list(s, t, mut v) }
+        if s.looking { draw_lookup(s, t, mut v) }
         if s.notice != "" { draw_notice(s, t, mut v) }
         if s.pane is .None { draw_buttons(s, t, mut v) }
         if s.finding { draw_search(s, t, mut v) }
@@ -53,6 +62,7 @@ fn app_keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 't' }, ctrl, .FlipTheme)
     v.key(.Char { ch: 'n' }, ctrl, .New)
     v.key(.Char { ch: 'p' }, ctrl, .Find)
+    v.key(.Char { ch: 'f' }, ctrl, .Lookup)
     v.key(.Char { ch: 'q' }, ctrl, .Quit)
     v.key(.F { n: 1 }, ui.Mods {}, .Show(.Help))
     v.key(.Char { ch: ',' }, ctrl, .Show(.Settings))
@@ -63,6 +73,31 @@ fn app_keys(mut v: ui.View<Msg>) {
     }
     v.key(.Char { ch: '-' }, ctrl, .Turn { what: .Size, on: false })
     v.key(.Char { ch: '0' }, ctrl, .UsualSize)
+}
+
+/// The bar for finding words in the note, in the corner above the page.
+fn draw_lookup(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let w = if s.win_w < LOOKUP_W + LOOKUP_GAP * 2.0 { s.win_w - LOOKUP_GAP * 2.0 } else { LOOKUP_W }
+    let pad = ui.Insets { left: s.win_w - w - LOOKUP_GAP, top: LOOKUP_GAP, right: 0.0, bottom: 0.0 }
+    v.row("lookup", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
+        let look = ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 10.0, clip_children: true }
+        v.stack("bar", ui.Box { w: .Fixed(w), h: .Fixed(LOOKUP_H), style: v.style(look) }) { mut v =>
+            for m in [ui.Mods {}, ui.Mods { shift: true }] { v.key(.Enter, m, .NextMatch { down: !m.shift }) }
+            v.key(.Down, ui.Mods {}, .NextMatch { down: true })
+            v.key(.Up, ui.Mods {}, .NextMatch { down: false })
+            v.key(.Escape, ui.Mods {}, .EndLookup)
+            v.row("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 8.0, top: 7.0, right: TALLY, bottom: 7.0 } }) { mut v =>
+                let font = app_font(15.0)
+                let look = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.lookup.field.value == "" { t.dim } else { t.text }), caret_ink: .Some(t.accent), font }
+                v.text_field(QUERY, "Find in this note", s.lookup.field, ui.FieldSpec { h: .Fixed(LOOKUP_H - 14.0), style: v.style(look) }) { move c => .LookFor(move c) }
+            }
+            let small = app_font(13.0)
+            let say = s.tally()
+            words("tally", say, w - 16.0 - v.measure_text(say, small), LOOKUP_H, small, t.dim, mut v)
+        }
+        // The wheel still scrolls the page, and clicks stay off it.
+        v.on_input { move e => if e.kind is .Wheel { .. } { .Send(.Editor(move e)) } else if is_echo(e) || e.kind is .Down { .. } { .Take } else { .Pass } }
+    }
 }
 
 /// Quick search: a field, and the notes that match it.
@@ -232,8 +267,9 @@ fn wrap(text: str, room: f32, width: |str| -> f32) -> Vec<str> {
     out
 }
 
-/// The lines on screen, placed from the first visible one.
-fn draw_page(e: bloodnote.editor.Editor, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+/// The lines on screen, placed from the first visible one. `found` is where the words are that were
+/// looked for.
+fn draw_page(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let total: u64 = 0
     let first: Option<u64> = .None
     let end: u64 = 0
@@ -257,7 +293,7 @@ fn draw_page(e: bloodnote.editor.Editor, t: bloodnote.theme.Theme, mut v: ui.Vie
         let start: u64 = 0
         for p in e.lay.paras {
             for i in 0..p.lines.len() {
-                if row >= from && row < end { draw_line(e, p, start, i, row, t, mut v) }
+                if row >= from && row < end { draw_line(e, found, p, start, i, row, t, mut v) }
                 row += 1
             }
             start += p.len + 1
@@ -269,9 +305,9 @@ fn draw_page(e: bloodnote.editor.Editor, t: bloodnote.theme.Theme, mut v: ui.Vie
 @derive(Copy)
 struct Bit { from: u64, to: u64, style: u8, x: f32, w: f32 }
 
-/// One line. From back to front: what is behind code, the selection, the Markdown marker, the text
-/// with its lines under and through it, and the caret.
-fn draw_line(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i: u64, row: u64, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+/// One line. From back to front: what is behind code and behind words that were found, the selection,
+/// the Markdown marker, the text with its lines under and through it, and the caret.
+fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, p: bloodnote.editor.Para, start: u64, i: u64, row: u64, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let lk = bloodnote.editor.look(p.kind, e.lay.ty)
     let left = e.left()
     let line = p.lines[i]
@@ -299,6 +335,18 @@ fn draw_line(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i
             while j + 1 < bits.len() && bits[j + 1].style & bloodnote.editor.CODE != 0 { j += 1 }
             let h = std.f32.round(lk.size * 1.4)
             block("code${k}", bits[k].x - 1.0, std.f32.round((lk.height - h) * 0.5), bits[j].x + bits[j].w - bits[k].x + 2.0, h, ui.Style { bg: .Some(t.code), radius: 4.0 }, mut v)
+        }
+        // The last match before this line can reach into it.
+        let k = bloodnote.editor.match_from(found, lo) ?? found.len()
+        if k > 0 { k -= 1 }
+        while k < found.len() && found[k].0 < hi {
+            let (a, b) = found[k]
+            k += 1
+            if b <= lo || (a == sel.lo() && b == sel.hi()) { continue }
+            let x0 = x_at(e, p, start, i, if a > lo { a } else { lo }, lk, mut v)
+            let x1 = x_at(e, p, start, i, if b < hi { b } else { hi }, lk, mut v)
+            let h = std.f32.round(lk.size * 1.4)
+            block("found${k}", x0 - 1.0, std.f32.round((lk.height - h) * 0.5), x1 - x0 + 2.0, h, ui.Style { bg: .Some(t.found), radius: 3.0 }, mut v)
         }
         if !sel.is_empty() && sel.lo() <= hi && sel.hi() > lo && !(sel.lo() == hi && !last) {
             let x0 = x_at(e, p, start, i, if sel.lo() > lo { sel.lo() } else { lo }, lk, mut v)

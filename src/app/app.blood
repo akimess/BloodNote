@@ -36,6 +36,12 @@ pub enum Msg {
     /// Open the picked match.
     OpenPick
     OpenHit(u64)
+    /// Find words in the open note, or put that away.
+    Lookup
+    EndLookup
+    /// The words to find were edited.
+    LookFor(ui.FieldChange)
+    NextMatch { down: bool }
     /// The notice with this number has been up long enough.
     Hush(u64)
     FlipTheme
@@ -82,6 +88,10 @@ pub struct State {
     /// Quick search is open.
     finding: bool = false
     find: Search = Search {}
+    /// The bar for finding words in the open note is up, and the words it had last.
+    looking: bool = false
+    lookup: Lookup = Lookup {}
+    sought: str = ""
     /// How the page is set.
     ty: bloodnote.editor.Typeset = bloodnote.editor.Typeset {}
     /// The font the writer chose, and whether this computer lacks it.
@@ -180,6 +190,7 @@ pub fn State.focus(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.
             s.ed.reload(now.saved)
             s.note = move now
             s.kept = s.ed.buf.rev
+            if s.looking { s.recount() }
         }
     }
     if on && !s.focused { s.restock() }
@@ -238,13 +249,20 @@ fn past_first_line(text: str, caret: u64) -> bool {
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, Clipboard, Browser, Fonts, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
     let told = s.notices
+    // The bar belongs to the note on the page, and makes way for the other panels.
+    if s.looking && (msg is .New | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Show(_)) {
+        s.end_lookup()
+        cmds.focus(editor_id())
+    }
     match msg {
         .Start => cmds.focus(editor_id())
         .Editor(ev) => {
             // A click on the page puts away a list that covers it.
             if ev.kind is .Down { .. } && s.listing && s.covers() { s.show_list(false) }
+            if ev.kind is .Down { .. } && s.looking { cmds.focus(editor_id()) }
             let want = s.ed.input(ev)
             s.carry_out(want)
+            if s.looking { s.look_on() }
         }
         .Window { w, h, focused } => {
             s.fit(w, h)
@@ -294,6 +312,16 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             s.open_hit(i)
             cmds.focus(editor_id())
         }
+        .Lookup => {
+            s.start_lookup()
+            cmds.focus(lookup_id())
+        }
+        .EndLookup => {
+            s.end_lookup()
+            cmds.focus(editor_id())
+        }
+        .LookFor(change) => if s.lookup.field.apply_change(change) is .Changed | .Cut { s.look_again() }
+        .NextMatch { down } => s.next_match(down)
         .Hush(n) => if n == s.notices && !s.alarm { s.notice = "" }
         .FlipTheme => s.flip_theme()
         .Show(p) => {

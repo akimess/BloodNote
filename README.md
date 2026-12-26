@@ -47,6 +47,8 @@
 
 Press <kbd>Ctrl</kbd> <kbd>P</kbd> and type. BloodNote looks in names and text, for all your words in any order, and takes you straight to them.
 
+Inside a long note, <kbd>Ctrl</kbd> <kbd>F</kbd> marks every place with the words you type and counts them.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/search-night.png">
@@ -188,6 +190,7 @@ blood build -o build/bloodnote
 |---|---|
 | <kbd>Ctrl</kbd> <kbd>N</kbd> | New note |
 | <kbd>Ctrl</kbd> <kbd>P</kbd> | Find a note by any words in it |
+| <kbd>Ctrl</kbd> <kbd>F</kbd> | Find words in the open note. <kbd>Enter</kbd> goes to the next place, <kbd>Shift</kbd> <kbd>Enter</kbd> to the one before |
 | <kbd>Ctrl</kbd> <kbd>&#92;</kbd> | Show or hide the list of notes |
 | <kbd>Alt</kbd> <kbd>↓</kbd> &nbsp; <kbd>Alt</kbd> <kbd>↑</kbd> | Open the next note in the list, or the one above |
 | <kbd>Ctrl</kbd> <kbd>D</kbd> | Delete the open note, without asking |
@@ -202,7 +205,7 @@ blood build -o build/bloodnote
 | <kbd>Tab</kbd> &nbsp; <kbd>Shift</kbd> <kbd>Tab</kbd> | Indent or outdent a list item |
 | <kbd>Ctrl</kbd> <kbd>Q</kbd> | Quit |
 
-Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Enter</kbd> carries a list or a to-do on, and ends it from an empty line.
+Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Enter</kbd> carries a list or a to-do on, and ends it from an empty line. Paste a web address over selected words to turn them into a link.
 
 ## Markdown
 

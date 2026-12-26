@@ -80,3 +80,31 @@ test "a paste never makes a note too big to open again" {
         assert s.room() == FULL
     }
 }
+
+test "an address pasted over a word makes a link, if the note has room for it" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
+        let s = with_selected("tea")
+        std.sys.write_text("/clipboard", "https://a.b/c\n")?
+        provide { Clipboard.Busy(0) } { s.carry_out(.Paste) }
+        assert s.ed.buf.text == "[tea](https://a.b/c)" && s.ed.buf.sel == bloodnote.editor.Selection.at(20)
+        let _ = s.ed.buf.undo()
+        assert s.ed.buf.text == "tea" && s.ed.buf.selected() == "tea"
+        // Without a selection the address itself is pasted.
+        let plain = with_selected("tea")
+        plain.ed.buf.move_to(3, false)
+        provide { Clipboard.Busy(0) } { plain.carry_out(.Paste) }
+        assert plain.ed.buf.text == "teahttps://a.b/c\n"
+        // In a full note the link is too long, and so is the address by itself.
+        let full = with_selected("tea")
+        full.ed.buf = bloodnote.editor.Buffer.new("tea\n${"x".repeat(FULL - 4)}")
+        full.ed.buf.select(0, 3)
+        provide { Clipboard.Busy(0) } { full.carry_out(.Paste) }
+        assert full.ed.buf.len() == FULL && full.notice.starts_with("Not pasted")
+        // Spaces that stay outside the link count too: this one would be a single letter too long.
+        let tight = with_selected("tea")
+        tight.ed.buf = bloodnote.editor.Buffer.new("tea  \n${"x".repeat(FULL - 22)}")
+        tight.ed.buf.select(0, 5)
+        provide { Clipboard.Busy(0) } { tight.carry_out(.Paste) }
+        assert tight.ed.buf.len() <= FULL && !tight.ed.buf.text.starts_with("[tea]")
+    }
+}

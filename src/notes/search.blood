@@ -277,6 +277,8 @@ pub fn State.open_hit(mut s: State, i: u64) needs { std.sys.Fs, bloodnote.editor
     if i >= s.find.hits.len() { return }
     let name = s.find.hits[i].name.clone()
     let at = s.find.hits[i].at
+    // Looking on in the note starts with the same words.
+    if s.find.hits[i].found != "" { s.sought = s.find.hits[i].found.clone() }
     s.end_search()
     s.open_note(name)
     if at is .Some(off) && s.note.name == name { s.ed.go_to(off) }

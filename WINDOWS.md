@@ -21,6 +21,8 @@ What is known so far:
   and paste. The app now takes about 105 MB there instead of 52, because of the sharper text.
 - Checks 89 to 95 worked in that VM on 26 December 2026 with the finished 0.1.4 download, and so did the
   tests. Cascadia Mono has no italics in that VM's Windows. Not tried on a real screen yet.
+- Checks 96 to 100 and the tests worked in that VM on 26 December 2026, with the code after 0.1.4. For check
+  98 the address came from Edge. Not tried on a real screen yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -323,6 +325,11 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 93 | Hold Ctrl and click the link. Click it without Ctrl | The browser opens `https://example.com/?a=1&b=2`, in full. Without Ctrl only the cursor moves |
 | 94 | Hold Ctrl and click a link to `file:///C:/Windows/System32/calc.exe` | A message at the bottom, and nothing opens |
 | 95 | In the settings, go through all fonts again | Italic words are slanted in each font that has italics, such as Calibri, Consolas, Georgia and Segoe UI. Cascadia Mono has none |
+| 96 | In a long note, press Ctrl+F and type a word that is there several times. Press Enter, Shift+Enter, then Escape | A bar at the top right with a count such as `1 of 4`. All matches are marked, and the page moves to the next one and back. After Escape the last one is still selected |
+| 97 | Press Ctrl+F again, click into the page and type. Then press Ctrl+P, and Ctrl+N after another Ctrl+F | The typing goes into the page while the bar stays. Quick search and a new note put the bar away |
+| 98 | Copy a web address from the browser, select a word and press Ctrl+V, then Ctrl+Z | `[word](address)`, and undo brings the word back. Without a selection, the address itself is pasted |
+| 99 | Press Ctrl+P and search for a word that stands in bold in a note | The excerpt shows it without the stars |
+| 100 | Press F1 at the usual window size | All keys down to Ctrl+Q are visible |
 
 Then measure, with the app open and untouched:
 

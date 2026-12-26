@@ -16,6 +16,8 @@ priv fn send(mut w: ui.Scene<Msg>, mut s: State, ev: ui.Input) {
                 .ScrollList(by) => s.scroll_list(by)
                 .Open(name) => s.note.name = name.clone()
                 .EndFind => s.end_search()
+                .EndLookup => s.end_lookup()
+                .NextMatch { down } => s.next_match(down)
                 .ScrollHits(by) => s.roll_hits(by)
                 .OpenHit(i) => { s.note.name = s.find.hits[i].name.clone(); s.end_search() }
                 .Show(p) => provide { Fonts.Here } { s.show_pane(p) }
@@ -130,6 +132,32 @@ test "search takes clicks and the wheel, and a click beside it puts it away" {
     send(mut again, mut s, .Down { x: 40.0, y: 500.0 })
     send(mut again, mut s, .Up { x: 40.0, y: 500.0 })
     assert !s.finding && s.ed.buf.sel.caret == 0
+}
+
+test "the bar for finding words leaves the page open, and clicks on it stay off the page" {
+    let s = page(200)
+    s.sought = "line 1"
+    s.start_lookup()
+    assert s.lookup.at.len() == 111 && s.tally() == "111 found"
+    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    // On the field, on the count, and on the bar's edge.
+    for x in [700.0f32, 900.0, 944.0] {
+        send(mut w, mut s, .Down { x, y: 36.0 })
+        send(mut w, mut s, .Up { x, y: 36.0 })
+        assert s.looking && s.ed.buf.sel.caret == 0
+    }
+    // The wheel scrolls the page, also from over the bar.
+    send(mut w, mut s, .Wheel { x: 900.0, y: 36.0, dy: 100.0 })
+    assert s.ed.scroll == 300.0
+    send(mut w, mut s, .Down { x: 480.0, y: 300.0 })
+    send(mut w, mut s, .Up { x: 480.0, y: 300.0 })
+    assert s.looking && s.ed.buf.sel.caret > 0
+    // It fits a narrow window as well.
+    s.win_w = 320.0
+    let small = ui.Scene.open<Msg>(1024, 320.0, 320.0)
+    let _ = small.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
 }
 
 test "a long message wraps inside the window and loses nothing" {

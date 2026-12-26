@@ -1,0 +1,104 @@
+namespace bloodnote
+
+priv fn note_with(text: str) -> State needs { bloodnote.editor.Metrics } {
+    State { theme: bloodnote.theme.night(), ed: bloodnote.editor.Editor.open(text, 960.0, 680.0), note: bloodnote.library.Note { dir: "/notes" } }
+}
+
+priv fn look(mut s: State, text: str) {
+    s.lookup.field.set(text)
+    s.look_again()
+}
+
+test "looking goes from the cursor through all matches, and round at both ends" {
+    provide { bloodnote.editor.Metrics.Fixed } {
+        let s = note_with("tea one\ntea two\nTea three")
+        s.ed.go_to(4)
+        s.start_lookup()
+        assert s.looking && s.tally() == ""
+        look(mut s, "te")
+        assert s.tally() == "2 of 3" && s.ed.buf.sel == bloodnote.editor.Selection { anchor: 8, caret: 10 }
+        // One more letter keeps the same match.
+        look(mut s, "tea")
+        assert s.tally() == "2 of 3" && s.ed.buf.selected() == "tea"
+        s.next_match(true)
+        assert s.tally() == "3 of 3" && s.ed.buf.selected() == "Tea"
+        s.next_match(true)
+        assert s.tally() == "1 of 3"
+        s.next_match(false)
+        assert s.tally() == "3 of 3"
+        s.next_match(false)
+        assert s.tally() == "2 of 3"
+        // The words found stay selected for whatever comes next.
+        s.end_lookup()
+        assert !s.looking && s.ed.buf.selected() == "tea" && s.ed.buf.sel.lo() == 8
+    }
+}
+
+test "without a match the page goes back to where looking began" {
+    provide { bloodnote.editor.Metrics.Fixed } {
+        let text: str = ""
+        for i in 0..200u64 { text.push("line ${i}\n") }
+        let s = note_with(text)
+        s.start_lookup()
+        look(mut s, "line 150")
+        assert s.ed.scroll > 0.0 && s.tally() == "1 of 1"
+        look(mut s, "line 150x")
+        assert s.tally() == "Not found" && s.ed.scroll == 0.0 && s.ed.buf.sel == bloodnote.editor.Selection.at(0)
+        s.next_match(true)
+        assert s.ed.buf.sel == bloodnote.editor.Selection.at(0)
+        look(mut s, "")
+        assert s.tally() == "" && s.lookup.at.len() == 0
+    }
+}
+
+test "the matches keep up with what is written on the page" {
+    provide { bloodnote.editor.Metrics.Fixed } {
+        let s = note_with("tea and tea")
+        s.start_lookup()
+        look(mut s, "tea")
+        s.ed.type_text("coffee")
+        s.look_on()
+        assert s.ed.buf.text == "coffee and tea" && s.tally() == "1 found"
+        s.next_match(true)
+        assert s.tally() == "1 of 1" && s.ed.buf.sel.lo() == 11
+        let _ = s.ed.buf.undo()
+        s.look_on()
+        assert s.lookup.at.len() == 2
+    }
+}
+
+test "looking starts with the selected words, or with the last ones" {
+    provide { bloodnote.editor.Metrics.Fixed } {
+        let s = note_with("Tea, tea\ntwo")
+        s.ed.buf.select(0, 3)
+        s.start_lookup()
+        assert s.lookup.field.value == "Tea" && s.lookup.field.selected() == "Tea" && s.tally() == "1 of 2"
+        s.next_match(true)
+        // Asking again while stepping keeps the words as they were typed.
+        s.start_lookup()
+        assert s.lookup.field.value == "Tea" && s.tally() == "2 of 2"
+        s.end_lookup()
+        s.ed.go_to(8)
+        s.start_lookup()
+        assert s.lookup.field.value == "Tea" && s.tally() == "2 found" && s.ed.buf.sel.caret == 8
+        s.end_lookup()
+        // Several lines are no words to look for.
+        s.ed.buf.select(0, 10)
+        s.start_lookup()
+        assert s.lookup.field.value == "Tea"
+    }
+}
+
+test "the word that quick search found is the first to look for" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        write_note("List", "# List\nBread, milk and bread")?
+        let s = blank()
+        s.start_search()
+        let _ = ask(mut s, "bread")
+        s.open_hit(0)
+        s.start_lookup()
+        assert s.lookup.field.value == "Bread" && s.tally() == "2 found"
+        s.next_match(true)
+        assert s.tally() == "1 of 2"
+    }
+}

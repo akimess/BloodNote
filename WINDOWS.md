@@ -19,7 +19,8 @@ What is known so far:
 - With Blood 0.0.24, these worked in that VM on the same day: the tests, the build, `install` and `remove`,
   the icon, checks 78, 86 and 87, saving, renaming, deleting and bringing back a note, search, the list, copy
   and paste. The app now takes about 105 MB there instead of 52, because of the sharper text.
-- Not tried on Windows at all yet: checks 89 to 95, bold, italics, code, links and to-dos.
+- Checks 89 to 95 worked in that VM on 26 December 2026 with the finished 0.1.4 download, and so did the
+  tests. Cascadia Mono has no italics in that VM's Windows. Not tried on a real screen yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -321,7 +322,7 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 92 | Select a word and press Ctrl+B, Ctrl+I, Ctrl+B, Ctrl+I | Bold, both, italic, plain again. No tab or other character appears |
 | 93 | Hold Ctrl and click the link. Click it without Ctrl | The browser opens `https://example.com/?a=1&b=2`, in full. Without Ctrl only the cursor moves |
 | 94 | Hold Ctrl and click a link to `file:///C:/Windows/System32/calc.exe` | A message at the bottom, and nothing opens |
-| 95 | In the settings, go through all fonts again | Italic words are slanted in each font that has italics, such as Calibri, Consolas, Georgia and Segoe UI |
+| 95 | In the settings, go through all fonts again | Italic words are slanted in each font that has italics, such as Calibri, Consolas, Georgia and Segoe UI. Cascadia Mono has none |
 
 Then measure, with the app open and untouched:
 

@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/bloodnote.png" width="900" alt="BloodNote with a bread recipe open and the list of notes beside it. The recipe has headings, to-dos with boxes to tick, a link, code, and bold, italic and struck out words. The left half shows the dark theme, the right half the light one. Two small buttons, Aa and a question mark, sit in the bottom right corner.">
+  <img src="assets/readme/bloodnote.png" width="900" alt="BloodNote with a bread recipe open and the list of notes beside it. The list has a pinned note on top and two folders below. The recipe has headings, a picture of a loaf, to-dos with boxes to tick, a link, code, and bold, italic and struck out words. The left half shows the dark theme, the right half the light one. Two small buttons, Aa and a question mark, sit in the bottom right corner.">
 </p>
 
 <table>
@@ -52,7 +52,7 @@ Inside a long note, <kbd>Ctrl</kbd> <kbd>F</kbd> marks every place with the word
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/search-night.png">
-    <img src="assets/readme/search-paper.png" width="900" alt="Searching for bread finds five notes, each with the words around the match.">
+    <img src="assets/readme/search-paper.png" width="900" alt="Searching for bread finds five notes, one of them in a folder, most with the words around the match.">
   </picture>
 </p>
 

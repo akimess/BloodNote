@@ -12,6 +12,8 @@ What is known so far:
   haven't been repeated since the clipboard changed.
 - Checks 78 and 79, and 77 for the app in `build`, worked on 26 December 2026 in a Windows 11 VM without a
   graphics card. Not tried on a real screen yet.
+- With Blood 0.0.23, the tests, the build, check 80 and a quick look at search, both themes and moving
+  between notes worked in that VM on 26 December 2026. The other checks were done with Blood 0.0.22.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -46,9 +48,9 @@ winget install LLVM.LLVM --version 21.1.8
 # Microsoft's C++ tools and Windows SDK (several GB)
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 
-# Blood 0.0.22 (no administrator rights needed)
-Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.22/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
-powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.22
+# Blood 0.0.23 (no administrator rights needed)
+Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.23/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.23
 ```
 
 If another version of Clang is already installed, try it first and note the version. Run `doctor`
@@ -250,6 +252,13 @@ press the keys in BloodNote meanwhile:
 
 Text without any letters on the clipboard says "Not pasted: the clipboard didn't give any text. Try again".
 That is as it should be.
+
+And the older keys for the clipboard:
+
+| # | Do this | Expect |
+|---|---|---|
+| 80 | Select a word and press Ctrl+Insert, then Shift+Insert twice. Select a word, press Shift+Delete, then Shift+Insert. Press Shift+Delete with nothing selected | Copy, paste and cut, the same as Ctrl+C, Ctrl+V and Ctrl+X. With nothing selected it only deletes the next letter |
+| 81 | In PowerShell, run `Set-Clipboard ('0123456789abcdef' * 589824)`, then paste | "Not pasted: the note would be over 4 MB", and the note stays as it was |
 
 And the icon again:
 

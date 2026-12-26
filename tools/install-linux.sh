@@ -46,7 +46,7 @@ esac
 if [ $ready = no ]; then
   # The Blood installer puts it here, but not on everyone's PATH.
   export PATH="$PATH:$HOME/.blood/bin"
-  command -v blood > /dev/null || { echo "Blood 0.0.22 is missing. README.md says where to get it." >&2; exit 1; }
+  command -v blood > /dev/null || { echo "Blood 0.0.23 is missing. README.md says where to get it." >&2; exit 1; }
   if ! command -v clang > /dev/null || ! command -v ld.lld > /dev/null || [ ! -f /usr/local/lib/libwgpu_native.so ]; then
     echo "Something to build with is missing. Run tools/setup-linux.sh first." >&2
     exit 1

@@ -46,6 +46,22 @@ test "cut and copy hand over the selection, and paste asks for text" {
     }
 }
 
+test "the older clipboard keys work too" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("one two", 900.0, 600.0)
+        assert e.takes(key(.Insert, CTRL)) && e.takes(key(.Insert, SHIFT)) && !e.takes(key(.Insert, PLAIN))
+        assert e.input(key(.Insert, SHIFT)) == .Paste
+        assert e.input(key(.Insert, CTRL)) == .Nothing
+        // With nothing selected there is nothing to cut, so this only deletes.
+        assert e.input(key(.Delete, SHIFT)) == .Nothing && e.buf.text == "ne two"
+        e.buf.select(0, 2)
+        assert e.input(key(.Insert, CTRL)) == .Copy("ne")
+        assert e.input(key(.Delete, SHIFT)) == .Cut("ne") && e.buf.text == "ne two"
+        let _ = e.input(key(.Delete, PLAIN))
+        assert e.buf.text == " two"
+    }
+}
+
 test "app shortcuts pass through the editor, editing keys do not" {
     provide { Metrics.Fixed } {
         let e = Editor.open("x", 900.0, 600.0)

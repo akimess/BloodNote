@@ -109,8 +109,19 @@ pub fn Editor.takes(e: Editor, ev: ui.InputEvent) -> bool {
     }
 }
 
+/// What a key does to text. Blood knows the usual keys; this adds the older ones for the clipboard,
+/// which some people and programs still use: Ctrl+Insert, Shift+Insert, and Shift+Delete to cut.
+/// On Linux, Blood 0.0.23 doesn't report Insert yet (anomalyco/blood#5361).
+fn meaning(key: ui.KeyIn, m: ui.Mods, selected: bool) -> ui.EditKey {
+    if !m.ctrl && !m.opt && m.cmd != m.shift {
+        if key is .Insert { return if m.cmd { .Copy } else { .Paste } }
+        if key is .Delete && m.shift && selected { return .Cut }
+    }
+    ui.edit_key(key, m)
+}
+
 fn takes_key(key: ui.KeyIn, m: ui.Mods) -> bool {
-    if !(ui.edit_key(key, m) is .Pass) { return true }
+    if !(meaning(key, m, false) is .Pass) { return true }
     if m.cmd || m.ctrl || m.opt { return false }
     key is .Up | .Down | .PageUp | .PageDown | .Enter | .Tab | .Space
 }
@@ -183,7 +194,7 @@ fn Editor.press_key(mut e: Editor, key: ui.KeyIn, m: ui.Mods) -> Want needs { Me
     let n = e.buf.len()
     if m.cmd && key is .Home { e.go(0, m.shift); return .Nothing }
     if m.cmd && key is .End { e.go(n, m.shift); return .Nothing }
-    match ui.edit_key(key, m) {
+    match meaning(key, m, !e.buf.sel.is_empty()) {
         .Move { unit, right, extend } => e.step(unit, right, extend)
         .Delete { unit, right } => {
             let sel = e.buf.sel

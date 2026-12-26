@@ -11,7 +11,7 @@ version=${1:?Usage: tools/release-linux.sh VERSION}
 name=BloodNote-$version-linux-x64
 wgpu=/usr/local/lib/libwgpu_native.so
 export PATH="$PATH:$HOME/.blood/bin"
-blood=$HOME/.blood/toolchains/v0.0.22
+blood=$HOME/.blood/toolchains/v0.0.23
 
 # Only the official wgpu-native 29.0.1.1, which setup-linux.sh installs, goes into a download.
 echo "be0d8270dd9d78e1039eeb413ee21be8a89776a752e56d6b0f57eefbbc2d749c  $wgpu" | sha256sum -c --quiet -

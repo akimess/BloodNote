@@ -1,0 +1,140 @@
+/// The buttons in the corner of the page, and the panels they open.
+namespace bloodnote
+
+/// The buttons sit in the page's margin, where there is never any text.
+const BUTTON: f32 = 32.0
+const CORNER: f32 = 14.0
+const PANE_W: f32 = 400.0
+const PANE_PAD: f32 = 12.0
+const CHOICE_H: f32 = 40.0
+pub const KEY_H: f32 = 26.0
+/// Where the values of the settings and the meanings of the keys start.
+const VALUE_X: f32 = 138.0
+const ARROW: f32 = 32.0
+
+/// The open panel's node, for giving it the keyboard.
+pub fn pane_id() -> ui.Id { ui.key("root").child("pane").child("place").child("panel") }
+
+pub fn app_font(size: f32) -> ui.Font { ui.Font.sized(size, FACE_APP) }
+
+/// The room for the keys in the help panel.
+pub fn State.keys_room(s: State) -> f32 {
+    let all = KEYS.len().to_f32() * KEY_H
+    let room = s.win_h - CORNER * 2.0 - PANE_PAD * 2.0
+    if all < room { all } else { room }
+}
+
+/// Two quiet buttons, one above the other: the settings, and the keys.
+fn draw_buttons(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let left = s.win_w - CORNER - BUTTON
+    let top = s.win_h - CORNER - BUTTON * 2.0
+    v.col("corner", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }) { mut v =>
+        draw_button("looks", "Aa", .Settings, s, t, mut v)
+        draw_button("help", "?", .Help, s, t, mut v)
+    }
+}
+
+fn draw_button(key: str, label: str, opens: Pane, s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let font = app_font(15.0)
+    v.stack(key, ui.Box { w: .Fixed(BUTTON), h: .Fixed(BUTTON) }) { mut v =>
+        v.on_click(.Show(opens))
+        let w = v.measure_text(label, font)
+        let ink = if s.pane == .Some(opens) { t.text } else { t.dim }
+        line_of("t", label, std.f32.round((BUTTON - w) * 0.5), w + 4.0, BUTTON, ui.Style { font, color: .Some(ink), hover_color: .Some(t.text), inherit_hover: true }, mut v)
+    }
+}
+
+/// The open panel, beside the buttons. The page stays as bright as it was, to show what a setting does.
+fn draw_pane(s: State, p: Pane, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let right = CORNER * 2.0 + BUTTON
+    let w = if s.win_w - right - 16.0 < PANE_W { s.win_w - right - 16.0 } else { PANE_W }
+    let h = PANE_PAD * 2.0 + if p is .Help { s.keys_room() } else { CHOICES.len().to_f32() * CHOICE_H }
+    v.stack("pane", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        app_keys(mut v)
+        v.key(.Escape, ui.Mods {}, .HidePane)
+        v.key(.Up, ui.Mods {}, .StepPane { down: false })
+        v.key(.Down, ui.Mods {}, .StepPane { down: true })
+        if p is .Settings {
+            let c = CHOICES[s.row]
+            v.key(.Left, ui.Mods {}, .Turn { what: c, on: false })
+            v.key(.Right, ui.Mods {}, .Turn { what: c, on: true })
+            if c is .Reset { v.key(.Enter, ui.Mods {}, .Turn { what: c, on: true }) }
+        }
+        v.rect("behind", ui.Box { w: .Fill, h: .Fill })
+        v.on_click(.HidePane)
+        draw_buttons(s, t, mut v)
+        let pad = ui.Insets { left: s.win_w - right - w, top: s.win_h - CORNER - h, right: 0.0, bottom: 0.0 }
+        v.row("place", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
+            let look = ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 10.0, clip_children: true }
+            v.stack("panel", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(look) }) { mut v =>
+                if p is .Help { draw_keys(s, w, t, mut v) } else { draw_choices(s, w, t, mut v) }
+            }
+            v.on_input { move e =>
+                if is_echo(e) { .Take }
+                else if e.kind is .Wheel { dy, precise, .. } { .Send(.ScrollKeys(if precise { dy } else { dy * 3.0 })) }
+                else { .Pass }
+            }
+        }
+    }
+}
+
+fn draw_keys(s: State, w: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let font = app_font(14.0)
+    v.row("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: PANE_PAD, right: 0.0, bottom: PANE_PAD } }) { mut v =>
+        let first = (s.keys_top / KEY_H).to_u64()
+        let end = ((s.keys_top + s.keys_room()) / KEY_H + 0.99).to_u64()
+        if end > KEYS.len() { end = KEYS.len() }
+        let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * KEY_H - s.keys_top, count: KEYS.len(), ..ui.ListAt.none() }
+        v.list("keys", ui.Box { w: .Fixed(w), h: .Fixed(s.keys_room()) }, at) { mut v =>
+            for i in first..end {
+                let (key, does) = KEYS[i]
+                v.stack_ix(i, ui.Box { w: .Fill, h: .Fixed(KEY_H) }) { mut v =>
+                    if key != "" {
+                        words("key", key, 20.0, KEY_H, font, t.dim, mut v)
+                        words("does", fit(does, w - VALUE_X - 16.0, font, mut v), VALUE_X, KEY_H, font, t.text, mut v)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw_choices(s: State, w: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    v.col("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: PANE_PAD, right: 0.0, bottom: PANE_PAD } }) { mut v =>
+        for i in 0..CHOICES.len() { draw_choice(s, i, w, t, mut v) }
+    }
+}
+
+/// One setting: its name, and its value between two arrows. An arrow with nowhere to go is faint.
+fn draw_choice(s: State, i: u64, w: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let font = app_font(15.0)
+    let c = CHOICES[i]
+    let picked = i == s.row
+    v.stack_ix(i, ui.Box { w: .Fixed(w), h: .Fixed(CHOICE_H) }) { mut v =>
+        v.on_click(if c is .Reset { .Turn { what: c, on: true } } else { .PickChoice(i) })
+        if picked { block("here", 8.0, 12.0, 2.0, 16.0, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v) }
+        let able = !(c is .Reset) || s.can_turn(c, true)
+        let ink = if !able { t.faint } else if picked { t.text } else { t.dim }
+        let look = ui.Style { font, color: .Some(ink), hover_color: if able { .Some(t.text) } else { .None }, inherit_hover: true }
+        line_of("name", s.name_of(c), 20.0, w - 28.0, CHOICE_H, look, mut v)
+        if c is .Reset { return }
+        let room = w - VALUE_X - ARROW * 2.0 - 8.0
+        let value = fit(s.value_of(c), room, font, mut v)
+        let x = VALUE_X + ARROW + std.f32.round((room - v.measure_text(value, font)) * 0.5)
+        words("value", value, x, CHOICE_H, font, t.text, mut v)
+        draw_arrow("back", "‹", VALUE_X, c, false, s, t, mut v)
+        draw_arrow("on", "›", w - 8.0 - ARROW, c, true, s, t, mut v)
+    }
+}
+
+fn draw_arrow(key: str, sign: str, x: f32, c: Choice, on: bool, s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let font = app_font(17.0)
+    let able = s.can_turn(c, on)
+    v.row(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.stack("b", ui.Box { w: .Fixed(ARROW), h: .Fixed(CHOICE_H) }) { mut v =>
+            v.on_click(.Turn { what: c, on })
+            let look = ui.Style { font, color: .Some(if able { t.dim } else { t.edge }), hover_color: if able { .Some(t.text) } else { .None }, inherit_hover: true }
+            line_of("t", sign, std.f32.round((ARROW - v.measure_text(sign, font)) * 0.5), 20.0, CHOICE_H, look, mut v)
+        }
+    }
+}

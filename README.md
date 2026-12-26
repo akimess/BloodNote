@@ -23,7 +23,7 @@
   <tr>
     <td width="50%" valign="top">
       <p><b>Only the page</b></p>
-      <p>No toolbars, no buttons, no settings to get lost in. The list of notes appears when you ask for it, and steps aside when the window gets small.</p>
+      <p>No toolbars, just two quiet buttons in the corner: one for the few settings there are, one for the keys. The list of notes appears when you ask for it, and steps aside when the window gets small.</p>
     </td>
     <td width="50%" valign="top">
       <p><b>Saves by itself</b></p>
@@ -74,9 +74,12 @@ Notes/
 - **Trash:** <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> brings back what you deleted since starting the
   app. For older notes, move the file out of `.trash` yourself.
 - **Another folder:** set `BLOODNOTE_DIR` to its path.
-- **Settings:** BloodNote remembers your theme and whether the list was open. That is kept outside your
-  notes, in `~/.local/state/bloodnote` on Linux and `%LOCALAPPDATA%\bloodnote` on Windows. With
-  `BLOODNOTE_DIR` set, it is kept in that folder instead, in a file called `.bloodnote`.
+- **Settings:** press <kbd>Ctrl</kbd> <kbd>,</kbd> for the theme, font, text size, line spacing and line
+  width. You see each change on your own note. They are kept outside your notes, in
+  `~/.local/state/bloodnote` on Linux and `%LOCALAPPDATA%\bloodnote` on Windows. With `BLOODNOTE_DIR`
+  set, they are kept in that folder instead, in a file called `.bloodnote`.
+- **Another font:** the settings offer well-known fonts that your computer has. For any other installed
+  font, close BloodNote and put its name in that file, like `font = Comic Neue`.
 
 </details>
 
@@ -192,6 +195,9 @@ BLOOD_CC="$PWD/tools/cc" blood build -o build/bloodnote
 | <kbd>Ctrl</kbd> <kbd>D</kbd> | Delete the open note, without asking |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> | Bring back the note deleted last |
 | <kbd>Ctrl</kbd> <kbd>T</kbd> | Switch between night and paper |
+| <kbd>Ctrl</kbd> <kbd>+</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>−</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>0</kbd> | Larger, smaller or usual text size |
+| <kbd>Ctrl</kbd> <kbd>,</kbd> | Open the settings, like the **Aa** button |
+| <kbd>F1</kbd> | Show these keys, like the **?** button |
 | <kbd>Tab</kbd> &nbsp; <kbd>Shift</kbd> <kbd>Tab</kbd> | Indent or outdent a list item |
 | <kbd>Ctrl</kbd> <kbd>Q</kbd> | Quit |
 

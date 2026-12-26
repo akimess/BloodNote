@@ -1,0 +1,144 @@
+/// The two small panels at the side of the page: the keys, and the settings.
+namespace bloodnote
+
+@derive(Copy, Eq, Show)
+pub enum Pane { Help, Settings }
+
+/// One thing to set.
+@derive(Copy, Eq, Show)
+pub enum Choice { Theme, Font, Size, Spacing, Width, Reset }
+
+pub const CHOICES: [Choice; 6] = [.Theme, .Font, .Size, .Spacing, .Width, .Reset]
+
+/// Every key worth knowing, and what it does. An empty one leaves a gap.
+pub const KEYS: [(str, str); 20] = [
+    ("Ctrl N", "New note"),
+    ("Ctrl P", "Find a note"),
+    ("Ctrl \\", "Show or hide the list"),
+    ("Alt ↓", "Next note in the list"),
+    ("Alt ↑", "The note above"),
+    ("Ctrl D", "Delete this note"),
+    ("Ctrl Shift D", "Bring back a deleted note"),
+    ("", ""),
+    ("Tab", "Indent a list item"),
+    ("Shift Tab", "Outdent it"),
+    ("Ctrl Z", "Undo"),
+    ("Ctrl Y", "Redo"),
+    ("", ""),
+    ("Ctrl T", "Night or paper"),
+    ("Ctrl +", "Larger text"),
+    ("Ctrl −", "Smaller text"),
+    ("Ctrl 0", "Usual text size"),
+    ("Ctrl ,", "Settings"),
+    ("F1", "This help"),
+    ("Ctrl Q", "Quit"),
+]
+
+/// Opens a panel, or puts it away if it is the one that is open.
+pub fn State.show_pane(mut s: State, p: Pane) needs { Fonts } {
+    s.end_search()
+    if s.pane == .Some(p) {
+        s.pane = .None
+        return
+    }
+    if p is .Settings { s.find_fonts() }
+    s.pane = .Some(p)
+    s.row = 0
+    s.keys_top = 0.0
+}
+
+/// Up or down: through the settings, or through keys that don't all fit in the window.
+pub fn State.step_pane(mut s: State, down: bool) {
+    if s.pane == .Some(.Help) { s.scroll_keys(if down { KEY_H } else { 0.0 - KEY_H }) }
+    else if down && s.row + 1 < CHOICES.len() { s.row += 1 }
+    else if !down && s.row > 0 { s.row -= 1 }
+}
+
+pub fn State.scroll_keys(mut s: State, by: f32) {
+    let max = KEYS.len().to_f32() * KEY_H - s.keys_room()
+    s.keys_top += by
+    if s.keys_top > max { s.keys_top = max }
+    if s.keys_top < 0.0 { s.keys_top = 0.0 }
+}
+
+pub fn State.name_of(s: State, c: Choice) -> str {
+    match c {
+        .Theme => "Theme"
+        .Font => "Font"
+        .Size => "Text size"
+        .Spacing => "Line spacing"
+        .Width => "Line width"
+        .Reset => "Back to the usual font and text"
+    }
+}
+
+pub fn State.value_of(s: State, c: Choice) -> str {
+    match c {
+        .Theme => if s.theme.dark { "Night" } else { "Paper" }
+        .Font => s.page_font()
+        .Size => "${s.ty.size}"
+        .Spacing => match s.ty.spacing { .Less => "Tight", .Normal => "Normal", .More => "Loose" }
+        .Width => match s.ty.width { .Less => "Narrow", .Normal => "Normal", .More => "Wide" }
+        .Reset => ""
+    }
+}
+
+/// Where the page's font is among those on offer.
+fn State.font_at(s: State) -> u64 {
+    let now = s.page_font()
+    for i in 0..s.fonts.len() { if s.fonts[i] == now { return i } }
+    0
+}
+
+/// Whether a setting has anything further on, or further back.
+pub fn State.can_turn(s: State, c: Choice, on: bool) -> bool {
+    match c {
+        .Theme => s.theme.dark == on
+        .Font => if on { s.font_at() + 1 < s.fonts.len() } else { s.font_at() > 0 }
+        .Size => if on { s.ty.size < bloodnote.editor.LARGEST } else { s.ty.size > bloodnote.editor.SMALLEST }
+        .Spacing => !(s.ty.spacing == if on { .More } else { .Less })
+        .Width => !(s.ty.width == if on { .More } else { .Less })
+        .Reset => s.font != bloodnote.settings.OWN_FONT || s.ty != bloodnote.editor.Typeset { font: s.ty.font }
+    }
+}
+
+fn stepped(now: bloodnote.editor.Step, on: bool) -> bloodnote.editor.Step {
+    match now {
+        .Less => if on { .Normal } else { .Less }
+        .Normal => if on { .More } else { .Less }
+        .More => if on { .More } else { .Normal }
+    }
+}
+
+/// Moves a setting one step on or back, shows it on the page, and keeps it. A new font shows as soon
+/// as the window has loaded it.
+pub fn State.turn(mut s: State, c: Choice, on: bool) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    for i in 0..CHOICES.len() { if s.pane is .Some(_) && CHOICES[i] == c { s.row = i } }
+    if !s.can_turn(c, on) { return }
+    match c {
+        .Theme => { s.flip_theme(); return }
+        .Font => {
+            let i = s.font_at()
+            s.font = s.fonts[if on { i + 1 } else { i - 1 }].clone()
+            s.no_font = false
+        }
+        .Size => s.ty.size = if on { s.ty.size + 1 } else { s.ty.size - 1 }
+        .Spacing => s.ty.spacing = stepped(s.ty.spacing, on)
+        .Width => s.ty.width = stepped(s.ty.width, on)
+        .Reset => {
+            s.font = bloodnote.settings.OWN_FONT
+            s.no_font = false
+            s.ty = bloodnote.editor.Typeset { font: s.ty.font }
+        }
+    }
+    s.arrange()
+    s.remember()
+}
+
+/// Back to the usual text size.
+pub fn State.usual_size(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if s.ty.size == bloodnote.editor.SIZE { return }
+    s.ty.size = bloodnote.editor.SIZE
+    s.arrange()
+    s.remember()
+}

@@ -1,0 +1,126 @@
+namespace bloodnote
+
+/// A computer with a few fonts.
+pub layer Fonts.Here: Fonts {
+    fn has(name: str) -> bool { name == "Georgia" || name == "Noto Sans" || name == "Comic Neue" }
+}
+
+const KEPT_LOOKS: str = "/state/settings.txt"
+
+priv fn page_of(text: str) -> State needs { bloodnote.editor.Metrics } {
+    State { theme: bloodnote.theme.night(), ed: bloodnote.editor.Editor.open(text, 960.0, 680.0), note: bloodnote.library.Note { dir: "/notes", saved: text.clone() }, settings: KEPT_LOOKS }
+}
+
+test "each setting changes the page and is kept, and stops at both ends" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, Fonts.Here } {
+        let s = page_of("# Tea\n\nBoil the water first")
+        s.show_pane(.Settings)
+        let tall = s.ed.lay.height()
+        let wide = s.ed.lay.width
+        s.turn(.Size, true)
+        assert s.ed.lay.height() > tall && s.ed.lay.width > wide
+        s.turn(.Size, false)
+        s.turn(.Spacing, true)
+        s.turn(.Width, false)
+        assert s.ed.lay.height() > tall && s.ed.lay.width < wide
+        s.turn(.Theme, true)
+        let kept = bloodnote.settings.read(KEPT_LOOKS)
+        assert kept.paper && kept.ty.spacing == .More && kept.ty.width == .Less && kept.ty.size == bloodnote.editor.SIZE
+        for c in CHOICES {
+            if c is .Reset { continue }
+            for on in [true, false] {
+                for _ in 0..40u64 { s.turn(c, on) }
+                assert !s.can_turn(c, on) && s.can_turn(c, !on)
+            }
+        }
+    }
+}
+
+test "only fonts that are here are offered, and the writer's own choice always is" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, Fonts.Here } {
+        let s = page_of("Tea")
+        s.font = "Comic Neue"
+        s.check_font()
+        s.show_pane(.Settings)
+        assert std.text.join(s.fonts, ", ") == "iA Writer Quattro, Noto Sans, Georgia, Comic Neue"
+        assert s.value_of(.Font) == "Comic Neue" && !s.can_turn(.Font, true)
+        s.turn(.Font, false)
+        assert s.page_font() == "Georgia" && bloodnote.settings.read(KEPT_LOOKS).font == "Georgia"
+    }
+}
+
+test "a font that isn't here gives way to the app's own, and is not forgotten" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, Fonts.Here } {
+        let s = page_of("Tea")
+        s.font = "Segoe UI"
+        s.check_font()
+        assert s.page_font() == bloodnote.settings.OWN_FONT
+        s.show_pane(.Settings)
+        assert s.value_of(.Font) == bloodnote.settings.OWN_FONT
+        s.turn(.Size, true)
+        assert bloodnote.settings.read(KEPT_LOOKS).font == "Segoe UI"
+        s.turn(.Font, true)
+        assert s.page_font() == "Noto Sans"
+    }
+}
+
+test "the way back resets the text and the font, but not the theme" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, Fonts.Here } {
+        let s = page_of("Tea")
+        s.show_pane(.Settings)
+        assert !s.can_turn(.Reset, true)
+        for c in CHOICES { if !(c is .Reset) { s.turn(c, true) } }
+        assert s.can_turn(.Reset, true)
+        s.turn(.Reset, true)
+        assert bloodnote.settings.read(KEPT_LOOKS) == bloodnote.settings.Settings { paper: true }
+        assert !s.can_turn(.Reset, true) && s.ed.lay.ty == bloodnote.editor.Typeset {}
+        s.ty.size = 30
+        s.usual_size()
+        assert s.ed.lay.ty.size == bloodnote.editor.SIZE
+    }
+}
+
+test "one panel at a time, and search and a panel make way for each other" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, Fonts.Here } {
+        let s = page_of("Tea")
+        s.show_pane(.Help)
+        s.show_pane(.Settings)
+        assert s.pane == .Some(.Settings)
+        s.start_search()
+        assert s.finding && s.pane is .None
+        s.show_pane(.Help)
+        assert !s.finding && s.pane == .Some(.Help)
+        s.show_pane(.Help)
+        assert s.pane is .None
+    }
+}
+
+test "all the keys can be reached in the smallest window" {
+    provide { bloodnote.editor.Metrics.Fixed } {
+        let s = page_of("Tea")
+        s.pane = .Some(.Help)
+        s.step_pane(true)
+        assert s.keys_top == 0.0
+        s.win_h = 320.0
+        for _ in 0..40u64 { s.step_pane(true) }
+        assert s.keys_top + s.keys_room() == KEYS.len().to_f32() * KEY_H
+        for _ in 0..40u64 { s.step_pane(false) }
+        assert s.keys_top == 0.0
+        // The settings need no scrolling.
+        assert CHOICES.len().to_f32() * CHOICE_H + PANE_PAD * 2.0 + CORNER * 2.0 <= 320.0
+    }
+}
+
+test "a note left open earlier comes back in the type of now" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, Fonts.Here } {
+        std.sys.Fs.make_dir_all("/notes")?
+        std.sys.write_text("/notes/A.md", "A")?
+        std.sys.write_text("/notes/B.md", "B")?
+        let s = page_of("")
+        s.open_note("A.md")
+        s.open_note("B.md")
+        s.turn(.Size, true)
+        s.open_note("A.md")
+        assert s.ed.lay.ty == s.ty && s.ty.size == bloodnote.editor.SIZE + 1
+    }
+}

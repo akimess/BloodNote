@@ -14,6 +14,8 @@ What is known so far:
   graphics card. Not tried on a real screen yet.
 - With Blood 0.0.23, the tests, the build, check 80 and a quick look at search, both themes and moving
   between notes worked in that VM on 26 December 2026. The other checks were done with Blood 0.0.22.
+- The buttons, both panels, all eight known fonts of that VM, the text size and a restart worked there too.
+  Not tried on Windows yet: line spacing and width (part of check 84), and watching for a flash (85).
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -278,6 +280,15 @@ And the title bar, on Windows 11. Windows 10 keeps its own grey:
 |---|---|---|
 | 78 | Start the app in each theme, and press Ctrl+T a few times | The title bar has exactly the page's colour, with a quieter title. It changes together with the page. Note if another colour flashes at the start |
 | 79 | Switch to another window and back, and point at the three buttons | The bar keeps its colour, and the title and buttons are easy to see in both themes |
+
+And the two buttons in the bottom right corner:
+
+| # | Do this | Expect |
+|---|---|---|
+| 82 | Click **?**, then **Aa**, then the page. Press F1 twice, and Ctrl+, twice | The keys, then the settings, then neither. The keys do the same |
+| 83 | In the settings, go through all fonts, with the arrow keys and with clicks | Each one shows on the page at once, with bold headings. Nothing is cut off or overlaps |
+| 84 | Change the size, spacing and width, then press Ctrl and +, − and 0 | The page follows, and the line with the cursor stays in view |
+| 85 | Close the app and open it again | It looks the same, without another font flashing up first |
 
 Then measure, with the app open and untouched:
 

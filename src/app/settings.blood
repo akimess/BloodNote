@@ -1,10 +1,15 @@
-/// What to remember between runs: the theme, and whether the list of notes is open.
+/// What to remember between runs: how things look, and whether the list of notes is open.
 namespace bloodnote.settings
 
-@derive(Copy, Eq, Show)
+/// The name of the font that comes with the app.
+pub const OWN_FONT: str = "iA Writer Quattro"
+
+@derive(Eq, Show)
 pub struct Settings {
     paper: bool = false
     list: bool = false
+    font: str = OWN_FONT
+    ty: bloodnote.editor.Typeset = bloodnote.editor.Typeset {}
 }
 
 /// The settings file, or nothing if this computer names no place for it. A notes folder given by
@@ -23,8 +28,22 @@ pub fn read(path: str) -> Settings needs { std.sys.Fs } {
         let l = std.text.trim(line)
         if l == "theme = paper" { out.paper = true }
         if l == "list = open" { out.list = true }
+        if after(l, "font = ") is .Some(name) { out.font = name }
+        if after(l, "size = ") is .Some(n) {
+            let size = std.num.parse_u64(n) ?? 0
+            if size >= bloodnote.editor.SMALLEST && size <= bloodnote.editor.LARGEST { out.ty.size = size }
+        }
+        if l == "spacing = tight" { out.ty.spacing = .Less }
+        if l == "spacing = loose" { out.ty.spacing = .More }
+        if l == "width = narrow" { out.ty.width = .Less }
+        if l == "width = wide" { out.ty.width = .More }
     }
     out
+}
+
+/// What follows `name` on a line that starts with it, if anything does.
+fn after(line: str, name: str) -> Option<str> {
+    if line.len() > name.len() && line.starts_with(name) { .Some(line[name.len()..line.len()].clone()) } else { .None }
 }
 
 /// Keeps the settings. A file marked read-only stays as it is, like a note would.
@@ -33,5 +52,8 @@ pub fn write(path: str, now: Settings) needs { std.sys.Fs } fails { std.sys.IoEr
     if try { std.path.parent(path)? } is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
     let theme = if now.paper { "paper" } else { "night" }
     let list = if now.list { "open" } else { "hidden" }
-    std.sys.write_text(path, "theme = ${theme}\nlist = ${list}\n")?
+    let spacing = match now.ty.spacing { .Less => "tight", .Normal => "normal", .More => "loose" }
+    let width = match now.ty.width { .Less => "narrow", .Normal => "normal", .More => "wide" }
+    let looks = "font = ${now.font}\nsize = ${now.ty.size}\nspacing = ${spacing}\nwidth = ${width}\n"
+    std.sys.write_text(path, "theme = ${theme}\nlist = ${list}\n${looks}")?
 }

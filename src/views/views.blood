@@ -37,21 +37,32 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         }
         if s.listing { draw_list(s, t, mut v) }
         if s.notice != "" { draw_notice(s, t, mut v) }
+        if s.pane is .None { draw_buttons(s, t, mut v) }
         if s.finding { draw_search(s, t, mut v) }
+        if s.pane is .Some(p) { draw_pane(s, p, t, mut v) }
     }
 }
 
 /// Whether this is a shortcut repeating because its key is held down. One press does one thing, so
 /// these stop here, before the shortcuts see them.
-pub fn is_echo(e: ui.InputEvent) -> bool { e.kind is .Key { repeat, .. } && repeat && e.mods.cmd }
+pub fn is_echo(e: ui.InputEvent) -> bool { e.kind is .Key { key, repeat } && repeat && (e.mods.cmd || key is .F { .. }) }
 
-/// Keys that work everywhere, also while search covers the rest.
+/// Keys that work everywhere, also while search or a panel is open.
 fn app_keys(mut v: ui.View<Msg>) {
     let ctrl = ui.Mods { cmd: true }
     v.key(.Char { ch: 't' }, ctrl, .FlipTheme)
     v.key(.Char { ch: 'n' }, ctrl, .New)
     v.key(.Char { ch: 'p' }, ctrl, .Find)
     v.key(.Char { ch: 'q' }, ctrl, .Quit)
+    v.key(.F { n: 1 }, ui.Mods {}, .Show(.Help))
+    v.key(.Char { ch: ',' }, ctrl, .Show(.Settings))
+    // Plus shares its key with the equals sign on many keyboards, with or without Shift.
+    for m in [ctrl, ui.Mods { cmd: true, shift: true }] {
+        v.key(.Char { ch: '+' }, m, .Turn { what: .Size, on: true })
+        v.key(.Char { ch: '=' }, m, .Turn { what: .Size, on: true })
+    }
+    v.key(.Char { ch: '-' }, ctrl, .Turn { what: .Size, on: false })
+    v.key(.Char { ch: '0' }, ctrl, .UsualSize)
 }
 
 /// Quick search: a field, and the notes that match it.
@@ -80,7 +91,7 @@ fn draw_search(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                 v.rect("gap", ui.Box { w: .Fill, h: .Fixed(5.0) })
                 if n == 0 {
                     let say = if s.find.docs.len() == 0 { "No notes yet" } else if words_of(s.find.field.value).len() == 0 { "No other notes yet" } else { "Nothing found" }
-                    words("none", say, 20.0, HIT_H, ui.Font.sized(15.0, bloodnote.editor.FACE_TEXT), t.dim, mut v)
+                    words("none", say, 20.0, HIT_H, app_font(15.0), t.dim, mut v)
                 }
                 for i in first..end { draw_hit(s.find.hits[i], i, i == s.find.pick, w, t, mut v) }
             }
@@ -92,7 +103,7 @@ fn draw_search(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
 }
 
 fn draw_field(s: State, t: bloodnote.theme.Theme, w: f32, mut v: ui.View<Msg>) {
-    let font = ui.Font.sized(17.0, bloodnote.editor.FACE_TEXT)
+    let font = app_font(17.0)
     v.stack("top", ui.Box { w: .Fixed(w), h: .Fixed(FIELD_H) }) { mut v =>
         v.row("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 12.0, top: 10.0, right: 12.0, bottom: 10.0 } }) { mut v =>
             let look = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.find.field.value == "" { t.dim } else { t.text }), caret_ink: .Some(t.accent), font }
@@ -106,8 +117,8 @@ fn draw_hit(h: Hit, row: u64, picked: bool, w: f32, t: bloodnote.theme.Theme, mu
     v.stack_ix(row, ui.Box { w: .Fixed(w), h: .Fixed(HIT_H) }) { mut v =>
         v.on_click(.OpenHit(row))
         if picked { block("here", 6.0, 11.0, 2.0, 16.0, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v) }
-        let font = ui.Font.sized(15.0, bloodnote.editor.FACE_TEXT)
-        let small = ui.Font.sized(13.0, bloodnote.editor.FACE_TEXT)
+        let font = app_font(15.0)
+        let small = app_font(13.0)
         let title = fit(h.title, w * 0.45, font, mut v)
         let ink = if picked { t.text } else { t.dim }
         line_of("title", title, 20.0, w * 0.45 + 24.0, HIT_H, ui.Style { font, color: .Some(ink), hover_color: .Some(t.text), inherit_hover: true }, mut v)
@@ -148,7 +159,7 @@ fn draw_entry(e: Entry, row: u64, t: bloodnote.theme.Theme, mut v: ui.View<Msg>)
     v.stack_ix(row, ui.Box { w: .Fill, h: .Fixed(ROW_H) }) { mut v =>
         if e.name != "" { v.on_click(.Open(e.name.clone())) }
         if e.here { block("here", 16.0, 10.0, 2.0, 16.0, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v) }
-        let font = ui.Font.sized(15.0, bloodnote.editor.FACE_TEXT)
+        let font = app_font(15.0)
         let room = PANEL - LIST_LEFT - 16.0
         let label = fit(e.label, room, font, mut v)
         let ink = if e.here { t.text } else { t.dim }
@@ -175,11 +186,12 @@ fn fit(text: str, room: f32, font: ui.Font, mut v: ui.View<Msg>) -> str {
 /// A quiet message along the bottom, for when something went wrong with a file. It wraps, because a
 /// warning that runs out of the window is no warning.
 fn draw_notice(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
-    let font = ui.Font.sized(14.0, bloodnote.editor.FACE_TEXT)
+    let font = app_font(14.0)
     // Where the list covers the page, the message goes over both.
     let edge = s.page_left()
     let x = if s.listing && s.covers() { 24.0 } else { edge + s.ed.left() }
-    let room = s.win_w - x - 24.0
+    // The buttons in the corner stay clear.
+    let room = s.win_w - x - CORNER * 2.0 - BUTTON
     if room > s.ed.lay.width { room = s.ed.lay.width }
     let lines = wrap(s.notice, room, { part => v.measure_text(part, font) })
     let h = NOTICE_H + (lines.len().to_f32() - 1.0) * NOTICE_LINE
@@ -228,7 +240,7 @@ fn draw_page(e: bloodnote.editor.Editor, t: bloodnote.theme.Theme, mut v: ui.Vie
     let top: f32 = 0.0
     let y = e.top()
     for p in e.lay.paras {
-        let h = bloodnote.editor.look(p.kind).height
+        let h = bloodnote.editor.look(p.kind, e.lay.ty).height
         for _ in 0..p.lines.len() {
             if y + h > 0.0 && y < e.view_h {
                 if first is .None { first = .Some(total); top = y }
@@ -255,7 +267,7 @@ fn draw_page(e: bloodnote.editor.Editor, t: bloodnote.theme.Theme, mut v: ui.Vie
 
 /// One line: the selection behind it, its Markdown marker, its text, then the caret.
 fn draw_line(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i: u64, row: u64, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
-    let lk = bloodnote.editor.look(p.kind)
+    let lk = bloodnote.editor.look(p.kind, e.lay.ty)
     let font = ui.Font.sized(lk.size, lk.face)
     let left = e.left()
     let line = p.lines[i]
@@ -283,6 +295,7 @@ fn draw_line(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i
         if sel.caret >= lo && (sel.caret < hi || (last && sel.caret == hi)) {
             let x = x_at(e, sel.caret, body, lo, mark_x, text_x, font, mut v)
             let h = std.f32.round(lk.size * 1.4)
+            if h > lk.height { h = lk.height }
             block("caret", x - 1.0, std.f32.round((lk.height - h) * 0.5), 2.0, h, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v)
         }
     }

@@ -131,3 +131,27 @@ test "tab indents and outdents a list item" {
         assert e.buf.text == "- a"
     }
 }
+
+test "changing the type keeps the writer's place" {
+    provide { Metrics.Fixed } {
+        let text: str = ""
+        for i in 0..300u64 { text.push("line ${i}\n") }
+        let e = Editor.open(text, 960.0, 680.0)
+        e.go_to(1500)
+        e.scroll_to(e.scroll + 200.0)
+        let at = e.top() + e.lay.locate(1500).y
+        e.restyle(Typeset { size: 24 })
+        assert e.top() + e.lay.locate(1500).y == at
+        // With the caret out of view, the line at the top stays.
+        e.scroll_to(4000.0)
+        let first = e.lay.hit(e.buf.text, 0.0, 0.0 - e.top())
+        let was = e.top() + e.lay.locate(first).y
+        e.restyle(Typeset { size: 12, spacing: .Less })
+        assert e.top() + e.lay.locate(first).y == was
+        // At the top of a note, it stays at the top.
+        let n = Editor.open("# Tea\n\nmilk", 960.0, 680.0)
+        n.go_to(8)
+        n.restyle(Typeset { size: 32 })
+        assert n.scroll == 0.0
+    }
+}

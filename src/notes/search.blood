@@ -189,6 +189,7 @@ pub fn State.seek(mut s: State) {
 }
 
 pub fn State.start_search(mut s: State) needs { std.sys.Fs } {
+    s.pane = .None
     // The page is written first, so it can be found by what it says now. If that fails it stays
     // on the page with its warning, and is searched as it is there.
     let _ = s.keep(true)

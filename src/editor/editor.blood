@@ -1,7 +1,7 @@
 /// The writing surface: turns keys, clicks and scrolling into edits, and keeps the caret in view.
 namespace bloodnote.editor
 
-/// The widest a line of text gets, about 75 characters.
+/// The widest a line of text gets in the usual setting, about 75 characters.
 const COLUMN: f32 = 640.0
 /// Room kept either side of the text, where heading markers hang.
 const GUTTER: f32 = 72.0
@@ -35,14 +35,17 @@ pub struct Editor {
     priv grab: Grab = .Off
 }
 
-fn column(view_w: f32) -> f32 {
+/// The width of the text. It grows with the letters, so a line keeps its number of characters.
+fn column(view_w: f32, ty: Typeset) -> f32 {
+    let part: f32 = match ty.width { .Less => 0.8, .Normal => 1.0, .More => 1.25 }
+    let most = std.f32.round(COLUMN * ty.zoom() * part)
     let room = view_w - GUTTER * 2.0
-    if room > COLUMN { COLUMN } else if room < 120.0 { 120.0 } else { room }
+    if room > most { most } else if room < 120.0 { 120.0 } else { room }
 }
 
-pub fn Editor.open(text: str, view_w: f32, view_h: f32) -> Editor needs { Metrics } {
+pub fn Editor.open(text: str, view_w: f32, view_h: f32, ty: Typeset = Typeset {}) -> Editor needs { Metrics } {
     let buf = Buffer.new(normalize(text))
-    let lay = Layout.new(buf.text, column(view_w))
+    let lay = Layout.new(buf.text, column(view_w, ty), ty)
     Editor { buf: move buf, lay: move lay, view_w, view_h }
 }
 
@@ -55,7 +58,7 @@ pub fn Editor.left(e: Editor) -> f32 {
 pub fn Editor.reload(mut e: Editor, text: str) needs { Metrics } {
     let caret = e.buf.sel.caret
     let scroll = e.scroll
-    e = Editor.open(text, e.view_w, e.view_h)
+    e = Editor.open(text, e.view_w, e.view_h, e.lay.ty)
     e.buf.move_to(caret, false)
     e.scroll_to(scroll)
 }
@@ -69,9 +72,25 @@ pub fn Editor.resize(mut e: Editor, w: f32, h: f32) needs { Metrics } {
     if w == e.view_w && h == e.view_h { return }
     e.view_w = w
     e.view_h = h
-    let col = column(w)
-    if col != e.lay.width { e.lay = Layout.new(e.buf.text, col) }
+    let col = column(w, e.lay.ty)
+    if col != e.lay.width { e.lay = Layout.new(e.buf.text, col, e.lay.ty) }
     e.scroll_to(e.scroll)
+}
+
+/// Sets the page in another type. The caret's line stays where it is on screen, or else the first
+/// line in view does, so nobody loses their place.
+pub fn Editor.restyle(mut e: Editor, ty: Typeset) needs { Metrics } {
+    if ty == e.lay.ty { return }
+    let caret = e.buf.sel.caret
+    let y = e.top() + e.lay.locate(caret).y
+    let seen = y >= 0.0 && y < e.view_h
+    let mark = if seen { caret } else { e.lay.hit(e.buf.text, 0.0, 0.0 - e.top()) }
+    let was = e.top() + e.lay.locate(mark).y
+    let at_top = e.scroll == 0.0
+    e.lay = Layout.new(e.buf.text, column(e.view_w, ty), ty)
+    e.goal = .None
+    e.scroll_to(if at_top { 0.0 } else { ABOVE + e.lay.locate(mark).y - was })
+    if seen { e.reveal() }
 }
 
 fn Editor.scroll_to(mut e: Editor, y: f32) {
@@ -89,7 +108,7 @@ pub fn Editor.go_to(mut e: Editor, off: u64) {
 
 fn Editor.reveal(mut e: Editor) {
     let s = e.lay.locate(e.buf.sel.caret)
-    let h = look(e.lay.paras[s.para].kind).height
+    let h = e.lay.look(s.para).height
     let y = ABOVE + s.y
     // The first line brings back all the space above it, so the page returns to its very top.
     let above: f32 = if s.y <= 0.0 { 0.0 } else { y - MARGIN }

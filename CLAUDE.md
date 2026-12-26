@@ -9,8 +9,9 @@ propose another language or toolkit.
 ## State
 
 Writing works (Markdown styling, selection, clipboard, undo, two themes), and so do saving to plain
-`.md` files in the user's `Notes` folder, the list of notes at the side, quick search, and deleting to
-a `.trash` folder. The app opens the note changed last, and remembers the theme and the list.
+`.md` files in the user's `Notes` folder, the list of notes at the side, quick search, deleting to
+a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app opens the note changed
+last, and remembers the settings and the list.
 
 **Set `BLOODNOTE_DIR` to a scratch folder whenever you run the app**, so tests never touch the user's
 real notes.
@@ -22,7 +23,9 @@ real notes.
 | `src/main.blood` | Window, fonts, event loop |
 | `src/app/app.blood` | App state, messages, and when to save |
 | `src/app/clipboard.blood` | Cutting, copying and pasting |
-| `src/app/settings.blood` | The remembered theme and list |
+| `src/app/settings.blood` | The remembered settings and list |
+| `src/app/fonts.blood` | The fonts on offer |
+| `src/app/panes.blood` | The keys and the settings: what the two panels hold and do |
 | `src/notes/library.blood` | Notes on disk: reading, saving, naming |
 | `src/notes/notes.blood` | The list of notes, and moving between them |
 | `src/notes/search.blood` | Quick search: matching, ranking and opening |
@@ -30,7 +33,8 @@ real notes.
 | `src/editor/buffer.blood` | Text, selection, undo |
 | `src/editor/layout.blood` | Line wrapping, Markdown line styles, text measuring |
 | `src/editor/editor.blood` | Keys, mouse, scrolling |
-| `src/views/views.blood` | Everything drawn on screen |
+| `src/views/views.blood` | Everything drawn on screen, except the panels |
+| `src/views/panes.blood` | The two buttons and their panels |
 | `src/views/theme.blood` | Colours |
 | `src/views/icon.blood` | The window's icon on Windows |
 | `src/views/titlebar.blood` | The title bar's colours on Windows 11 |
@@ -56,6 +60,8 @@ menu, so run them only if the user agrees. `tools/release-linux.sh VERSION` make
 
 `blood lint` also reports on Blood's own packages. Only lines about `bloodnote` or files in this
 repository matter.
+
+A new or changed key also belongs in `KEYS` in `src/app/panes.blood` and in the README's table.
 
 ## Rules
 

@@ -1,0 +1,48 @@
+/// The fonts a writer can choose from.
+namespace bloodnote
+
+/// Well-known fonts that suit writing: plain ones, ones with serifs, and typewriter ones. Only those
+/// this computer has are offered. Any other installed font works by naming it in the settings file.
+const KNOWN_FONTS: [str; 29] = [
+    "Segoe UI", "Calibri", "Verdana", "Inter", "Adwaita Sans", "Cantarell", "Ubuntu", "Noto Sans",
+    "Liberation Sans", "DejaVu Sans", "Atkinson Hyperlegible", "OpenDyslexic",
+    "Georgia", "Cambria", "Palatino Linotype", "Literata", "Source Serif 4", "Noto Serif",
+    "Liberation Serif", "DejaVu Serif",
+    "Cascadia Mono", "Consolas", "JetBrains Mono", "JetBrainsMono Nerd Font", "Adwaita Mono",
+    "Fira Code", "Noto Sans Mono", "Liberation Mono", "DejaVu Sans Mono",
+]
+
+/// The face of everything around the page. It is always the app's own font, so the list, search and
+/// the panels fit whatever the page is set in.
+pub const FACE_APP: u8 = 18
+/// A face that is never shown, for asking whether a font is there.
+const FACE_PROBE: u8 = 19
+
+/// The fonts on this computer.
+pub service Fonts { fn has(name: str) -> bool; }
+
+pub layer Fonts.Window(host: u64): Fonts needs { ui.WindowHost } {
+    fn has(name: str) -> bool {
+        ui.WindowHost.font(host, FACE_PROBE.to_u64(), std.bytes.of_str(name), 0) != 0
+    }
+}
+
+/// The font the page is in: the writer's, or the app's own where this computer doesn't have that.
+pub fn State.page_font(s: State) -> str {
+    if s.no_font { bloodnote.settings.OWN_FONT } else { s.font.clone() }
+}
+
+/// Finds out whether the writer's font is here. If not, the choice stands for computers that have it.
+pub fn State.check_font(mut s: State) needs { Fonts } {
+    s.no_font = s.font != bloodnote.settings.OWN_FONT && !Fonts.has(s.font)
+}
+
+/// Looks for the fonts to offer. That takes a moment, so it waits until someone wants to choose.
+pub fn State.find_fonts(mut s: State) needs { Fonts } {
+    if s.fonts.len() > 0 { return }
+    s.fonts.push(bloodnote.settings.OWN_FONT.clone())
+    for name in KNOWN_FONTS { if Fonts.has(name) { s.fonts.push(name.clone()) } }
+    let mine = s.page_font()
+    for name in s.fonts { if name == mine { return } }
+    s.fonts.push(mine)
+}

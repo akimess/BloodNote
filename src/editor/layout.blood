@@ -26,17 +26,44 @@ pub const FACE_BOLD: u8 = 17
 @derive(Copy, Eq, Show)
 pub enum Kind { Body, Heading { level: u8 }, Item, Quote }
 
+/// The size of plain text, and the smallest and largest it can be set to.
+pub const SIZE: u64 = 17
+pub const SMALLEST: u64 = 12
+pub const LARGEST: u64 = 32
+
+@derive(Copy, Eq, Show)
+pub enum Step { Less, Normal, More }
+
+/// How the writer wants the page set.
+@derive(Copy, Eq, Show)
+pub struct Typeset {
+    size: u64 = SIZE
+    /// The space between lines.
+    spacing: Step = .Normal
+    /// How wide a line of text gets.
+    width: Step = .Normal
+    /// Counts the fonts the page has had, because each one measures differently.
+    font: u64 = 0
+}
+
+/// How many times larger than usual the text is.
+pub fn Typeset.zoom(ty: Typeset) -> f32 { ty.size.to_f32() / SIZE.to_f32() }
+
 /// The type a paragraph is set in; `height` is the distance between its lines.
 @derive(Copy, Eq)
 pub struct Look { size: f32, face: u8, height: f32 }
 
-pub fn look(k: Kind) -> Look {
-    match k {
-        .Heading(1) => Look { size: 27.0, face: FACE_BOLD, height: 42.0 }
-        .Heading(2) => Look { size: 21.0, face: FACE_BOLD, height: 36.0 }
-        .Heading(_) => Look { size: 17.0, face: FACE_BOLD, height: 30.0 }
-        _ => Look { size: 17.0, face: FACE_TEXT, height: 30.0 }
+pub fn look(k: Kind, ty: Typeset) -> Look {
+    let (size, face, height): (f32, u8, f32) = match k {
+        .Heading(1) => (27.0, FACE_BOLD, 42.0)
+        .Heading(2) => (21.0, FACE_BOLD, 36.0)
+        .Heading(_) => (17.0, FACE_BOLD, 30.0)
+        _ => (17.0, FACE_TEXT, 30.0)
     }
+    let apart: f32 = match ty.spacing { .Less => 0.87, .Normal => 1.0, .More => 1.2 }
+    let zoom = ty.zoom()
+    // Text is drawn in quarter points, and lines start on whole ones.
+    Look { size: std.f32.round(size * zoom * 4.0) / 4.0, face, height: std.f32.round(height * zoom * apart) }
 }
 
 /// A line of Markdown's kind, and how many bytes of marker (`## `, `- `, `> `) open it.
@@ -80,7 +107,7 @@ pub fn Para.indent(p: Para) -> f32 {
 /// Where the marker starts.
 pub fn Para.marker_x(p: Para) -> f32 { if p.kind is .Heading(_) { 0.0 - p.prefix_w } else { 0.0 } }
 
-pub fn Para.height(p: Para) -> f32 { p.lines.len().to_f32() * look(p.kind).height }
+pub fn Para.height(p: Para, ty: Typeset) -> f32 { p.lines.len().to_f32() * look(p.kind, ty).height }
 
 /// One line of one paragraph: `at` is the paragraph's first byte and `y` the line's top.
 @derive(Copy, Eq, Show)
@@ -91,16 +118,20 @@ pub struct Caret { x: f32, y: f32, h: f32 }
 
 pub struct Layout {
     width: f32
+    ty: Typeset
     paras: Vec<Para>
 }
 
-pub fn Layout.new(text: str, width: f32) -> Layout needs { Metrics } {
-    Layout { width, paras: wrap_all(text, width) }
+pub fn Layout.new(text: str, width: f32, ty: Typeset = Typeset {}) -> Layout needs { Metrics } {
+    Layout { width, ty, paras: wrap_all(text, width, ty) }
 }
+
+/// The type of paragraph `i`.
+pub fn Layout.look(l: Layout, i: u64) -> Look { look(l.paras[i].kind, l.ty) }
 
 pub fn Layout.height(l: Layout) -> f32 {
     let h: f32 = 0.0
-    for p in l.paras { h += p.height() }
+    for p in l.paras { h += p.height(l.ty) }
     h
 }
 
@@ -118,7 +149,7 @@ pub fn Layout.edit(mut l: Layout, text: str, s: Splice) needs { Metrics } {
         last += 1
         end += l.paras[last].len + 1
     }
-    let fresh = wrap_all(text[at..end + s.inserted - s.removed], l.width)
+    let fresh = wrap_all(text[at..end + s.inserted - s.removed], l.width, l.ty)
     if fresh.len() == 1 && first == last {
         for p in move fresh { l.paras[first] = move p }
         return
@@ -135,23 +166,23 @@ pub fn Layout.edit(mut l: Layout, text: str, s: Splice) needs { Metrics } {
     l.paras = move next
 }
 
-fn wrap_all(text: str, width: f32) -> Vec<Para> needs { Metrics } {
+fn wrap_all(text: str, width: f32, ty: Typeset) -> Vec<Para> needs { Metrics } {
     let out: Vec<Para> = []
     let from: u64 = 0
     let n = text.len()
     for i in 0..n {
         if text.byte(i) == '\n' {
-            out.push(wrap(text[from..i], width))
+            out.push(wrap(text[from..i], width, ty))
             from = i + 1
         }
     }
-    out.push(wrap(text[from..n], width))
+    out.push(wrap(text[from..n], width, ty))
     out
 }
 
-fn wrap(line: str, width: f32) -> Para needs { Metrics } {
+fn wrap(line: str, width: f32, ty: Typeset) -> Para needs { Metrics } {
     let (kind, prefix) = classify(line)
-    let lk = look(kind)
+    let lk = look(kind, ty)
     let n = line.len()
     let prefix_w: f32 = if prefix > 0 { run_w(line, 0, prefix, lk) } else { 0.0 }
     let p = Para { len: n, kind, prefix, prefix_w, lines: [] }
@@ -223,17 +254,17 @@ pub fn Layout.locate(l: Layout, off: u64) -> Spot {
     let y: f32 = 0.0
     let i: u64 = 0
     while i + 1 < l.paras.len() && off > at + l.paras[i].len {
-        y += l.paras[i].height()
+        y += l.paras[i].height(l.ty)
         at += l.paras[i].len + 1
         i += 1
     }
     let line: u64 = 0
     while line + 1 < l.paras[i].lines.len() && off - at >= l.paras[i].lines[line].end { line += 1 }
-    Spot { para: i, line, at, y: y + line.to_f32() * look(l.paras[i].kind).height }
+    Spot { para: i, line, at, y: y + line.to_f32() * l.look(i).height }
 }
 
 fn Layout.x_of(l: Layout, text: str, s: Spot, off: u64) -> f32 needs { Metrics } {
-    let lk = look(l.paras[s.para].kind)
+    let lk = l.look(s.para)
     let prefix = l.paras[s.para].prefix
     if off - s.at < prefix { return l.paras[s.para].marker_x() + run_w(text, s.at, off, lk) }
     let start = l.paras[s.para].lines[s.line].start
@@ -243,7 +274,7 @@ fn Layout.x_of(l: Layout, text: str, s: Spot, off: u64) -> f32 needs { Metrics }
 
 pub fn Layout.caret(l: Layout, text: str, off: u64) -> Caret needs { Metrics } {
     let s = l.locate(off)
-    Caret { x: l.x_of(text, s, off), y: s.y, h: look(l.paras[s.para].kind).height }
+    Caret { x: l.x_of(text, s, off), y: s.y, h: l.look(s.para).height }
 }
 
 /// The first and last caret offsets on the line that holds `off`.
@@ -267,13 +298,13 @@ pub fn Layout.hit(l: Layout, text: str, x: f32, y: f32) -> u64 needs { Metrics }
     let at: u64 = 0
     let top: f32 = 0.0
     let i: u64 = 0
-    while i < l.paras.len() && y >= top + l.paras[i].height() {
-        top += l.paras[i].height()
+    while i < l.paras.len() && y >= top + l.paras[i].height(l.ty) {
+        top += l.paras[i].height(l.ty)
         at += l.paras[i].len + 1
         i += 1
     }
     if i == l.paras.len() { return text.len() }
-    let h = look(l.paras[i].kind).height
+    let h = l.look(i).height
     let line = ((y - top) / h).to_u64()
     if line >= l.paras[i].lines.len() { line = l.paras[i].lines.len() - 1 }
     let s = Spot { para: i, line, at, y: top + line.to_f32() * h }
@@ -292,6 +323,6 @@ pub fn Layout.hit(l: Layout, text: str, x: f32, y: f32) -> u64 needs { Metrics }
 /// The offset one line up or down from `off`, as close to `x` as that line allows.
 pub fn Layout.above_or_below(l: Layout, text: str, off: u64, down: bool, x: f32) -> u64 needs { Metrics } {
     let s = l.locate(off)
-    let y = if down { s.y + look(l.paras[s.para].kind).height + 1.0 } else { s.y - 1.0 }
+    let y = if down { s.y + l.look(s.para).height + 1.0 } else { s.y - 1.0 }
     l.hit(text, x, y)
 }

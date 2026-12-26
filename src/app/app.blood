@@ -21,7 +21,6 @@ pub enum Msg {
     Step { down: bool }
     /// Move the open note to the trash.
     Delete
-    /// The delete key has been quiet since this press.
     /// Bring back the note deleted last.
     Undelete
     ToggleList
@@ -40,6 +39,15 @@ pub enum Msg {
     /// The notice with this number has been up long enough.
     Hush(u64)
     FlipTheme
+    /// Open the keys or the settings, or put them away.
+    Show(Pane)
+    HidePane
+    StepPane { down: bool }
+    ScrollKeys(f32)
+    PickChoice(u64)
+    /// Move a setting one step on, or back.
+    Turn { what: Choice, on: bool }
+    UsualSize
     Quit
 }
 
@@ -76,6 +84,17 @@ pub struct State {
     /// Quick search is open.
     finding: bool = false
     find: Search = Search {}
+    /// How the page is set.
+    ty: bloodnote.editor.Typeset = bloodnote.editor.Typeset {}
+    /// The font the writer chose, and whether this computer lacks it.
+    font: str = bloodnote.settings.OWN_FONT
+    no_font: bool = false
+    /// The fonts to choose from, once someone has looked.
+    fonts: Vec<str> = []
+    /// The open panel, the picked row in the settings, and how far the keys are scrolled.
+    pane: Option<Pane> = .None
+    row: u64 = 0
+    keys_top: f32 = 0.0
     /// A line shown at the bottom of the window, and its number.
     notice: str = ""
     notices: u64 = 0
@@ -174,11 +193,11 @@ pub fn State.flip_theme(mut s: State) needs { std.sys.Fs } {
     s.remember()
 }
 
-/// Keeps the theme and the list for next time. If that fails it is worth one remark, but never
+/// Keeps the settings for next time. If that fails it is worth one remark, but never
 /// at the cost of a warning about a note.
 fn State.remember(mut s: State) needs { std.sys.Fs } {
     if s.settings == "" { return }
-    let now = bloodnote.settings.Settings { paper: !s.theme.dark, list: s.wants_list }
+    let now = bloodnote.settings.Settings { paper: !s.theme.dark, list: s.wants_list, font: s.font.clone(), ty: s.ty }
     if try { bloodnote.settings.write(s.settings, now)? } is .Err(e) && !s.forgetful && !s.alarm {
         s.forgetful = true
         s.tell("Can't remember this for next time: ${e.kind.message()}", false)
@@ -219,7 +238,7 @@ fn past_first_line(text: str, caret: u64) -> bool {
     false
 }
 
-pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, Clipboard, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, Clipboard, Fonts, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
     let told = s.notices
     match msg {
         .Start => cmds.focus(editor_id())
@@ -237,6 +256,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         .Tick => s.tick()
         .New => {
             s.end_search()
+            s.pane = .None
             s.fresh()
             cmds.focus(editor_id())
         }
@@ -279,6 +299,19 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         }
         .Hush(n) => if n == s.notices && !s.alarm { s.notice = "" }
         .FlipTheme => s.flip_theme()
+        .Show(p) => {
+            s.show_pane(p)
+            cmds.focus(if s.pane is .None { editor_id() } else { pane_id() })
+        }
+        .HidePane => {
+            s.pane = .None
+            cmds.focus(editor_id())
+        }
+        .StepPane { down } => s.step_pane(down)
+        .ScrollKeys(by) => s.scroll_keys(by)
+        .PickChoice(i) => s.row = i
+        .Turn { what, on } => s.turn(what, on)
+        .UsualSize => s.usual_size()
         .Quit => if s.may_quit(std.sys.Clock.now() / 1000000) { cmds.quit() }
     }
     // A failed save stays on screen until it works. Anything else goes away by itself.

@@ -18,6 +18,12 @@ priv fn send(mut w: ui.Scene<Msg>, mut s: State, ev: ui.Input) {
                 .EndFind => s.end_search()
                 .ScrollHits(by) => s.roll_hits(by)
                 .OpenHit(i) => { s.note.name = s.find.hits[i].name.clone(); s.end_search() }
+                .Show(p) => provide { Fonts.Here } { s.show_pane(p) }
+                .HidePane => s.pane = .None
+                .StepPane { down } => s.step_pane(down)
+                .ScrollKeys(by) => s.scroll_keys(by)
+                .PickChoice(i) => s.row = i
+                .Turn { what, on } => provide { std.sys.MemFs } { s.turn(what, on) }
                 _ => ()
             }
         }
@@ -80,6 +86,18 @@ test "clicks and the wheel reach the list or the page, whichever is under the po
 
 test "text sits in the middle of its row in the page, the list and the notice" {
     let rows: Vec<(f32, f32)> = [(17.0, 30.0), (21.0, 36.0), (27.0, 42.0), (15.0, ROW_H), (14.0, NOTICE_LINE)]
+    // The page in every size and spacing it can have.
+    for size in bloodnote.editor.SMALLEST..bloodnote.editor.LARGEST + 1 {
+        for spacing in [bloodnote.editor.Step.Less, .Normal, .More] {
+            for kind in [bloodnote.editor.Kind.Body, .Heading(1), .Heading(2), .Heading(3)] {
+                let lk = bloodnote.editor.look(kind, bloodnote.editor.Typeset { size, spacing })
+                rows.push((lk.size, lk.height))
+            }
+        }
+    }
+    for h in [CHOICE_H, BUTTON] { rows.push((15.0, h)) }
+    rows.push((14.0, KEY_H))
+    rows.push((17.0, CHOICE_H))
     for (size, h) in rows {
         let tall = h - slack(size, h) * 2.0
         assert tall >= size * 1.3 && tall <= size * ui.engine.RUN_WRAP_HEIGHT_RATIO
@@ -156,4 +174,46 @@ test "a held shortcut counts once, and other held keys go on" {
     // Undo is the editor's own, and goes on while the key is down.
     let s = page(3)
     assert s.ed.takes(key(.Char { ch: 'z' }, true, ctrl))
+}
+
+priv fn click(mut w: ui.Scene<Msg>, mut s: State, x: f32, y: f32) {
+    send(mut w, mut s, .Down { x, y })
+    send(mut w, mut s, .Up { x, y })
+}
+
+test "the buttons open their panels, and a click beside a panel closes it without touching the note" {
+    let s = page(200)
+    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    let x = 960.0 - CORNER - BUTTON * 0.5
+    let help = 680.0 - CORNER - BUTTON * 0.5
+    click(mut w, mut s, x, help)
+    assert s.pane == .Some(.Help)
+    // The other button works while a panel is open.
+    click(mut w, mut s, x, help - BUTTON)
+    assert s.pane == .Some(.Settings)
+    // The arrows of the text size, the third row.
+    let left = 960.0 - CORNER * 2.0 - BUTTON - PANE_W
+    let top = 680.0 - CORNER - PANE_PAD - CHOICES.len().to_f32() * CHOICE_H
+    let y = top + CHOICE_H * 2.5
+    click(mut w, mut s, left + PANE_W - 8.0 - ARROW * 0.5, y)
+    assert s.ty.size == 18 && s.row == 2
+    click(mut w, mut s, left + VALUE_X + ARROW * 0.5, y)
+    click(mut w, mut s, left + VALUE_X + ARROW * 0.5, y)
+    assert s.ty.size == 16
+    // A click on a name only picks the row.
+    click(mut w, mut s, left + 40.0, top + CHOICE_H * 0.5)
+    assert s.row == 0 && s.theme.dark && s.pane == .Some(.Settings)
+    // The panel's own edge is not the page.
+    click(mut w, mut s, left + 40.0, top - PANE_PAD * 0.5)
+    assert s.pane == .Some(.Settings)
+    click(mut w, mut s, 300.0, 300.0)
+    assert s.pane is .None && s.ed.buf.sel.caret == 0
+}
+
+test "holding F1 opens the help once" {
+    assert is_echo(key(.F { n: 1 }, true, ui.Mods {}))
+    assert !is_echo(key(.F { n: 1 }, false, ui.Mods {}))
+    assert !is_echo(key(.Right, true, ui.Mods {}))
 }

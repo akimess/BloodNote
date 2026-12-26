@@ -24,6 +24,23 @@ test "settings come back as they were kept" {
     }
 }
 
+test "the font and the text come back as they were kept" {
+    provide { std.sys.MemFs } {
+        for step in [bloodnote.editor.Step.Less, .Normal, .More] {
+            for size in [bloodnote.editor.SMALLEST, bloodnote.editor.SIZE, bloodnote.editor.LARGEST] {
+                let now = Settings { font: "Noto Sans", ty: bloodnote.editor.Typeset { size, spacing: step, width: step } }
+                write("/state/settings.txt", now)?
+                assert read("/state/settings.txt") == now
+            }
+        }
+        // Sizes that make no sense, and a font without a name, count as not set.
+        for odd in ["size = 0", "size = 11", "size = 33", "size = -4", "size = big", "size = 99999999999999999999", "font = ", "font =", "spacing = huge"] {
+            std.sys.write_text("/odd.txt", odd)?
+            assert read("/odd.txt") == Settings {}
+        }
+    }
+}
+
 test "a missing or spoiled settings file is a first start" {
     provide { std.sys.MemFs } {
         assert read("/nothing.txt") == Settings {}

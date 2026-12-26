@@ -30,9 +30,10 @@ pub fn State.covers(s: State) -> bool { s.win_w < PANEL + PAGE_MIN }
 
 pub fn State.page_left(s: State) -> f32 { if s.listing && !s.covers() { PANEL } else { 0.0 } }
 
-/// Fits the page and the list to the window.
+/// Fits the page and the list to the window, and sets the page in the writer's type.
 pub fn State.arrange(mut s: State) needs { bloodnote.editor.Metrics } {
     s.ed.resize(s.win_w - s.page_left(), s.win_h)
+    s.ed.restyle(s.ty)
     s.scroll_list(0.0)
 }
 
@@ -44,6 +45,7 @@ pub fn State.fit(mut s: State, w: f32, h: f32) needs { std.sys.Fs, bloodnote.edi
     s.win_h = h
     if s.covers() == covered { s.arrange() } else { s.show_list(covered && s.wants_list) }
     s.show_pick()
+    s.scroll_keys(0.0)
 }
 
 /// Shows or hides the list because the writer asked for it. Over the page it is only a quick look,
@@ -159,13 +161,13 @@ fn State.load(mut s: State, name: str) -> bool needs { std.sys.Fs, bloodnote.edi
         return true
     }
     let .Some(n) = bloodnote.library.open(s.note.dir, name) else { return false }
-    let ed = bloodnote.editor.Editor.open(n.saved, s.ed.view_w, s.ed.view_h)
+    let ed = bloodnote.editor.Editor.open(n.saved, s.ed.view_w, s.ed.view_h, s.ty)
     s.turn_to(move n, move ed)
     true
 }
 
 fn State.turn_to_blank(mut s: State) needs { bloodnote.editor.Metrics } {
-    let ed = bloodnote.editor.Editor.open("", s.ed.view_w, s.ed.view_h)
+    let ed = bloodnote.editor.Editor.open("", s.ed.view_w, s.ed.view_h, s.ty)
     let note = bloodnote.library.Note { dir: s.note.dir.clone() }
     s.turn_to(move note, move ed)
 }

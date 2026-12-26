@@ -23,6 +23,8 @@ What is known so far:
   tests. Cascadia Mono has no italics in that VM's Windows. Not tried on a real screen yet.
 - Checks 96 to 100 and the tests worked in that VM on 26 December 2026, with the code after 0.1.4. For check
   98 the address came from Edge. Not tried on a real screen yet.
+- Checks 101 to 104 and the tests worked in that VM on the same day, with pinned notes and the word count in.
+  Not tried on a real screen yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -330,6 +332,10 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 98 | Copy a web address from the browser, select a word and press Ctrl+V, then Ctrl+Z | `[word](address)`, and undo brings the word back. Without a selection, the address itself is pasted |
 | 99 | Press Ctrl+P and search for a word that stands in bold in a note | The excerpt shows it without the stars |
 | 100 | Press F1 at the usual window size | All keys down to Ctrl+Q are visible |
+| 101 | Open the list, open a note further down and press Ctrl+Shift+P. Pin a second one, then write in a third | Both stay on top above a thin line, each with a small pin, in the order you pinned them. The third goes just below the line |
+| 102 | Change the first line of a pinned note, open another note, then close the app and start it again | The pin is on the note under its new name, also after the restart |
+| 103 | Delete a pinned note with Ctrl+D and bring it back with Ctrl+Shift+D | It is pinned again, in its old place |
+| 104 | Press Ctrl+Shift+W, then select a few words and press it again | The number of words and characters at the bottom, then those of the selection. They go away by themselves |
 
 Then measure, with the app open and untouched:
 

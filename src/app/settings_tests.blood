@@ -41,6 +41,19 @@ test "the font and the text come back as they were kept" {
     }
 }
 
+test "pinned notes come back in their order, whatever they are called" {
+    provide { std.sys.MemFs } {
+        let pins: Vec<str> = ["Б, чай = 日本.md", "Shopping.md", " odd  name.md", "theme = paper.md"]
+        write("/state/settings.txt", Settings { pins: pins.clone() })?
+        assert read("/state/settings.txt") == Settings { pins }
+        // A line break in a name must not turn into a setting.
+        write("/state/settings.txt", Settings { pins: ["a\ntheme = paper", "B.md"] })?
+        assert read("/state/settings.txt") == Settings { pins: ["B.md"] }
+        std.sys.write_text("/odd.txt", "pinned = \npinned =\npinned = A.md\npinned = A.md")?
+        assert read("/odd.txt") == Settings { pins: ["A.md"] }
+    }
+}
+
 test "a missing or spoiled settings file is a first start" {
     provide { std.sys.MemFs } {
         assert read("/nothing.txt") == Settings {}

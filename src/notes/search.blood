@@ -208,9 +208,11 @@ pub fn State.start_search(mut s: State) needs { std.sys.Fs } {
     // The page is written first, so it can be found by what it says now. If that fails it stays
     // on the page with its warning, and is searched as it is there.
     let _ = s.keep(true)
-    s.restock()
+    // Here the pinned notes have no special place, so the first match is the note you just left.
+    let order = if try { bloodnote.library.recent(s.note.dir)? } is .Ok(names) { names.clone() } else { s.names.clone() }
+    s.names = pinned_first(order, s.pins)
     let docs: Vec<Doc> = []
-    for name in s.names {
+    for name in order {
         if name == s.note.name { docs.push(Doc.new(name, s.ed.buf.text)) }
         else if bloodnote.library.open(s.note.dir, name) is .Some(n) { docs.push(Doc.new(name, n.saved)) }
         // Even a file that cannot be read has a name to go by.

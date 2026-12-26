@@ -42,6 +42,10 @@ pub enum Msg {
     /// The words to find were edited.
     LookFor(ui.FieldChange)
     NextMatch { down: bool }
+    /// Pin the open note to the top of the list, or let it go.
+    Pin
+    /// Say how many words the note or the selection has.
+    CountWords
     /// The notice with this number has been up long enough.
     Hush(u64)
     FlipTheme
@@ -80,8 +84,10 @@ pub struct State {
     /// The writer has been told that settings can't be kept.
     forgetful: bool = false
     list_scroll: f32 = 0.0
-    /// The files in the notes folder, last changed first.
+    /// The files in the notes folder: the pinned ones, then the others, last changed first.
     names: Vec<str> = []
+    /// The files of the pinned notes, also of those that are away.
+    pins: Vec<str> = []
     parked: Vec<Parked> = []
     /// Notes deleted since the app started, oldest first.
     trashed: Vec<Trashed> = []
@@ -148,8 +154,11 @@ pub fn State.keep(mut s: State, leaving: bool) -> bool needs { std.sys.Fs } {
         .Ok(how) => {
             s.kept = s.ed.buf.rev
             s.refused = .None
-            // Writing a note moves it to the top of the list.
-            let first = s.names.len() > 0 && s.names[0] == s.note.name
+            // When another program changed the file, the new name is that of a new one.
+            if s.note.name != before && !(how is .Apart(_)) { s.repin(before, s.note.name) }
+            // Writing a note moves it to the top of the list, below the pinned ones, which stay in place.
+            let top = s.held()
+            let first = s.pins.contains(s.note.name) || (top < s.names.len() && s.names[top] == s.note.name)
             if s.note.name != before || (written && s.note.name != "" && !first) {
                 // The list goes along, unless the reader has scrolled off to look at other notes.
                 let seen = s.sees_place()
@@ -197,6 +206,12 @@ pub fn State.focus(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.
     s.focused = on
 }
 
+/// Says how long the note is, or the selected part of it.
+pub fn State.count_words(mut s: State) {
+    let sel = s.ed.buf.sel
+    if sel.is_empty() { s.mention(s.ed.count(0, s.ed.buf.len()).say()) } else { s.mention("Selected: ${s.ed.count(sel.lo(), sel.hi()).say()}") }
+}
+
 pub fn State.flip_theme(mut s: State) needs { std.sys.Fs } {
     s.theme = if s.theme.dark { bloodnote.theme.paper() } else { bloodnote.theme.night() }
     s.remember()
@@ -206,7 +221,7 @@ pub fn State.flip_theme(mut s: State) needs { std.sys.Fs } {
 /// at the cost of a warning about a note.
 fn State.remember(mut s: State) needs { std.sys.Fs } {
     if s.settings == "" { return }
-    let now = bloodnote.settings.Settings { paper: !s.theme.dark, list: s.wants_list, font: s.font.clone(), ty: s.ty }
+    let now = bloodnote.settings.Settings { paper: !s.theme.dark, list: s.wants_list, font: s.font.clone(), ty: s.ty, pins: s.pins.clone() }
     if try { bloodnote.settings.write(s.settings, now)? } is .Err(e) && !s.forgetful && !s.alarm {
         s.forgetful = true
         s.tell("Can't remember this for next time: ${e.kind.message()}", false)
@@ -322,6 +337,8 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         }
         .LookFor(change) => if s.lookup.field.apply_change(change) is .Changed | .Cut { s.look_again() }
         .NextMatch { down } => s.next_match(down)
+        .Pin => s.flip_pin()
+        .CountWords => s.count_words()
         .Hush(n) => if n == s.notices && !s.alarm { s.notice = "" }
         .FlipTheme => s.flip_theme()
         .Show(p) => {

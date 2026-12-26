@@ -35,6 +35,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         let back = ui.Mods { cmd: true, shift: true }
         v.key(.Char { ch: 'd' }, back, .Undelete)
         v.key(.Char { ch: 'D' }, back, .Undelete)
+        v.key(.Char { ch: 'p' }, back, .Pin)
+        v.key(.Char { ch: 'P' }, back, .Pin)
+        v.key(.Char { ch: 'w' }, back, .CountWords)
+        v.key(.Char { ch: 'W' }, back, .CountWords)
         v.key(.Up, alt, .Step { down: false })
         v.key(.Down, alt, .Step { down: true })
         v.row("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: s.page_left(), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
@@ -171,7 +175,7 @@ fn draw_hit(h: Hit, row: u64, picked: bool, w: f32, t: bloodnote.theme.Theme, mu
     }
 }
 
-/// The titles of all notes, last changed first.
+/// The titles of all notes: the pinned ones above a thin line, and the others, last changed first.
 fn draw_list(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let rows = s.rows()
     let above = LIST_ABOVE - s.list_scroll
@@ -182,7 +186,8 @@ fn draw_list(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     v.stack("notes", ui.Box { w: .Fixed(PANEL), h: .Fill, style: v.style(ui.Style { bg: .Some(t.panel) }) }) { mut v =>
         let at = ui.ListAt { first, end, anchor: first, top: above + first.to_f32() * ROW_H, count: rows, ..ui.ListAt.none() }
         v.list("rows", ui.Box { w: .Fill, h: .Fill }, at) { mut v =>
-            for i in first..end { draw_entry(s.entry(i), i, t, mut v) }
+            let top = s.held()
+            for i in first..end { draw_entry(s.entry(i), i, i + 1 == top && top < rows, t, mut v) }
         }
     }
     v.on_input { move e =>
@@ -190,16 +195,25 @@ fn draw_list(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_entry(e: Entry, row: u64, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+/// One title. `last` says it is the last of the pinned ones, with others below.
+fn draw_entry(e: Entry, row: u64, last: bool, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     v.stack_ix(row, ui.Box { w: .Fill, h: .Fixed(ROW_H) }) { mut v =>
         if e.name != "" { v.on_click(.Open(e.name.clone())) }
         if e.here { block("here", 16.0, 10.0, 2.0, 16.0, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v) }
         let font = app_font(15.0)
-        let room = PANEL - LIST_LEFT - 16.0
+        let room = PANEL - LIST_LEFT - if e.pinned { 36.0 } else { 16.0 }
+        if e.pinned { draw_pin(PANEL - 26.0, if e.here { t.dim } else { t.faint }, mut v) }
+        if last { block("under", LIST_LEFT, ROW_H - 1.0, PANEL - LIST_LEFT - 16.0, 1.0, ui.Style { bg: .Some(t.edge) }, mut v) }
         let label = fit(e.label, room, font, mut v)
         let ink = if e.here { t.text } else { t.dim }
         line_of("title", label, LIST_LEFT, room + 8.0, ROW_H, ui.Style { font, color: .Some(ink), hover_color: .Some(t.text), inherit_hover: true }, mut v)
     }
+}
+
+/// A small pin: a round head on a needle.
+fn draw_pin(x: f32, ink: ui.Color, mut v: ui.View<Msg>) {
+    block("needle", x + 2.5, 17.0, 1.0, 8.0, ui.Style { bg: .Some(ink) }, mut v)
+    block("head", x, 12.0, 6.0, 6.0, ui.Style { bg: .Some(ink), radius: 3.0 }, mut v)
 }
 
 /// `text`, cut short with an ellipsis if it is wider than `room`.

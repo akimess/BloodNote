@@ -1,0 +1,46 @@
+namespace bloodnote.editor
+
+priv fn counted(text: str) -> str needs { Metrics } {
+    let e = Editor.open(text, 900.0, 600.0)
+    let c = e.count(0, e.buf.len())
+    "${c.words}/${c.letters}"
+}
+
+test "words are what stands between spaces and holds a letter or a digit" {
+    assert words_in("") == 0 && words_in("  \t ") == 0 && words_in("one") == 1
+    assert words_in(" don't  stop, well-known 3.14 ") == 4
+    assert words_in("this - or — that & … !") == 3
+    assert words_in("Хлеб и чай") == 3 && words_in("cafe\u{301} noir") == 2
+    assert words_in("日本語 text、かな") == 6 && words_in("한국어 노트") == 2
+}
+
+test "Markdown itself is not counted" {
+    provide { Metrics.Fixed } {
+        assert counted("") == "0/0" && counted("\n\n") == "0/0"
+        assert counted("# My title") == "2/8"
+        assert counted("- [ ] buy milk\n- [x] eggs\n1. third\n> said") == "5/21"
+        assert counted("a **bo**ld *move*") == "3/11"
+        assert counted("see [the page](https://a.b/some-page) now") == "4/16"
+        // An address by itself is there to be read.
+        assert counted("https://a.b") == "1/11"
+        // A line across the page has no words. In a code block, all but the lines around it count.
+        assert counted("one\n\n---\n\n```sh\n# two *three*\n```") == "3/16"
+    }
+}
+
+test "only the selected part is counted" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("- one **two**\nthree four", 900.0, 600.0)
+        // From the list's dash to the middle of the last word.
+        assert e.count(0, 22) == Count { words: 4, letters: 15 }
+        assert e.count(2, 5) == Count { words: 1, letters: 3 }
+        // Just marks, and nothing.
+        assert e.count(6, 8) == Count {} && e.count(5, 5) == Count {}
+    }
+}
+
+test "counts are easy to read" {
+    assert grouped(0) == "0" && grouped(999) == "999" && grouped(1000) == "1,000" && grouped(1234567) == "1,234,567"
+    assert Count { words: 1, letters: 1 }.say() == "1 word, 1 character"
+    assert Count { words: 0, letters: 2048 }.say() == "0 words, 2,048 characters"
+}

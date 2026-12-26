@@ -1,0 +1,62 @@
+/// Pinned notes, which stay at the top of the list. The settings remember them by their file names.
+namespace bloodnote
+
+/// `names` with the pinned ones first, in the order they were pinned. A pin whose note is away, for
+/// example because its folder is still syncing, only waits.
+fn pinned_first(names: Vec<str>, pins: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in pins { if names.contains(p) && !out.contains(p) { out.push(p.clone()) } }
+    for n in names { if !pins.contains(n) { out.push(n.clone()) } }
+    out
+}
+
+/// How many pinned notes head the list.
+pub fn State.held(s: State) -> u64 {
+    let n: u64 = 0
+    while n < s.names.len() && s.pins.contains(s.names[n]) { n += 1 }
+    n
+}
+
+/// Pins the open note, or lets it go.
+pub fn State.flip_pin(mut s: State) needs { std.sys.Fs } {
+    if s.note.name == "" {
+        if std.text.trim(s.ed.buf.text) == "" {
+            s.mention("Nothing to pin yet")
+            return
+        }
+        // Only a file can be pinned.
+        if !s.keep(false) { return }
+    }
+    let on = s.unpin(s.note.name) is .None
+    if on { s.pins.push(s.note.name.clone()) }
+    s.restock()
+    s.show_place()
+    // With the list open, anyone can see it.
+    if !s.listing { s.mention(if on { "${s.title()} is pinned to the top of the list" } else { "${s.title()} is no longer pinned" }) }
+    s.remember()
+}
+
+/// Takes the pin off the note in file `name`, and answers which one it was.
+fn State.unpin(mut s: State, name: str) -> Option<u64> {
+    for i in 0..s.pins.len() {
+        if s.pins[i] == name {
+            let _ = s.pins.try_remove(i)
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Pins the note in file `name` as number `i`, or as the last one if there are fewer.
+fn State.pin_at(mut s: State, i: u64, name: str) {
+    let _ = s.unpin(name)
+    let _ = try { s.pins.insert(if i < s.pins.len() { i } else { s.pins.len() }, name.clone())? }
+}
+
+/// The file `was` has the name `now`, so its pin goes along.
+fn State.repin(mut s: State, was: str, now: str) needs { std.sys.Fs } {
+    if s.unpin(was) is .Some(i) {
+        s.pin_at(i, now)
+        s.remember()
+    }
+}

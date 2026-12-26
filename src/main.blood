@@ -91,7 +91,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
         let worn = was.font.clone()
         let ed = provide { bloodnote.editor.Metrics.Window(0) } { bloodnote.editor.Editor.open(note.saved, W, H, was.ty) }
         let theme = if was.paper { bloodnote.theme.paper() } else { bloodnote.theme.night() }
-        let s = State { theme, ed: move ed, note: move note, settings: place.clone(), wants_list: was.list, font: was.font.clone(), ty: was.ty }
+        let s = State { theme, ed: move ed, note: move note, settings: place.clone(), wants_list: was.list, font: was.font.clone(), ty: was.ty, pins: was.pins.clone() }
         s.restock()
         if was.list { provide { bloodnote.editor.Metrics.Window(0) } { s.show_list(true) } }
         if trouble != "" { s.tell(trouble, true) }

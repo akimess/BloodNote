@@ -1,0 +1,108 @@
+namespace bloodnote
+
+test "pinned notes stay on top in the order they were pinned" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["E", "D", "C", "B", "A"])?
+        s.settings = "/state/settings.txt"
+        s.open_note("D.md")
+        s.flip_pin()
+        assert s.notice == "D is pinned to the top of the list"
+        s.open_note("B.md")
+        s.flip_pin()
+        assert listed(s) == "D, [B], A, C, E" && s.held() == 2
+        assert bloodnote.settings.read(s.settings).pins == s.pins
+        // Writing in other notes, or in a pinned one, leaves them where they are.
+        s.open_note("E.md")
+        s.ed.type_text("x")
+        assert s.keep(false)
+        assert s.names[0] == "D.md" && s.names[1] == "B.md" && s.names.len() == 5
+        s.open_note("B.md")
+        s.flip_pin()
+        assert s.held() == 1 && s.names[0] == "D.md" && s.notice == "B is no longer pinned"
+        assert bloodnote.settings.read(s.settings).pins.len() == 1
+    }
+}
+
+test "a new page sits below the pinned notes, where it will be once it is saved" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["C", "B", "A"])?
+        s.open_note("C.md")
+        s.flip_pin()
+        s.fresh()
+        assert listed(s) == "C, [New note], A, B"
+        s.step(false)
+        assert s.title() == "C"
+        s.fresh()
+        s.step(true)
+        assert s.title() == "A"
+        s.fresh()
+        s.flip_pin()
+        assert s.notice == "Nothing to pin yet" && s.held() == 1
+        // Pinning saves a note that has no file yet.
+        s.ed.type_text("Fresh")
+        s.flip_pin()
+        assert listed(s) == "C, [Fresh], A, B" && s.held() == 2 && read("Fresh.md") == "Fresh"
+        // Deleting an untouched page turns to the last note, not to a pinned one.
+        s.fresh()
+        s.delete()
+        assert s.title() == "A"
+    }
+}
+
+test "a pin follows its note to a new name" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["Shopping", "B", "A"])?
+        s.settings = "/state/settings.txt"
+        s.open_note("Shopping.md")
+        s.flip_pin()
+        s.ed.type_text("Our ")
+        assert s.keep(true)
+        assert s.title() == "Our Shopping" && s.held() == 1 && s.names[0] == "Our Shopping.md"
+        assert bloodnote.settings.read(s.settings).pins == ["Our Shopping.md"]
+        // When both sides changed, the pin stays with the file it was on.
+        std.sys.write_text("/notes/Our Shopping.md", "Our Shopping\ntheirs")?
+        s.ed.buf.move_to(s.ed.buf.len(), false)
+        s.ed.type_text(" mine")
+        assert s.keep(true)
+        assert s.title() == "Our Shopping 2" && s.held() == 1 && s.names[0] == "Our Shopping.md"
+    }
+}
+
+test "a pinned note comes back from the trash with its pin" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["C", "B", "A"])?
+        for n in ["A.md", "B.md", "C.md"] { s.open_note(n); s.flip_pin() }
+        s.open_note("B.md")
+        s.delete()
+        assert s.pins.len() == 2 && s.title() == "C"
+        // A new note of the same name is not pinned.
+        s.fresh()
+        s.ed.type_text("B\nnew")
+        assert s.keep(true) && s.held() == 2
+        s.undelete()
+        assert s.title() == "B 2" && listed(s) == "A, [B 2], C, B"
+    }
+}
+
+test "a pin waits for a note that is away, and doubled pins do no harm" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["B", "A"])?
+        s.pins = ["Gone.md", "B.md", "B.md"]
+        s.restock()
+        assert s.names == ["B.md", "A.md"] && s.held() == 1
+        std.sys.write_text("/notes/Gone.md", "Gone")?
+        s.restock()
+        assert s.names == ["Gone.md", "B.md", "A.md"] && s.held() == 2
+    }
+}
+
+test "search without words still starts with the note changed last" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = shelf(["C", "B", "A"])?
+        s.open_note("C.md")
+        s.flip_pin()
+        s.open_note("B.md")
+        s.start_search()
+        assert s.names[0] == "C.md" && s.find.hits[0].name == "A.md" && s.find.hits[1].name == "C.md"
+    }
+}

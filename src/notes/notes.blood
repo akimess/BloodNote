@@ -23,6 +23,7 @@ pub struct Entry {
     /// The file to open, or nothing for a note that has no file yet.
     name: str
     here: bool
+    pinned: bool = false
 }
 
 /// Whether the list covers the page instead of sitting beside it.
@@ -59,7 +60,7 @@ pub fn State.choose_list(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.e
 
 /// Reads the folder again. If that fails, the list stays as it was.
 pub fn State.restock(mut s: State) needs { std.sys.Fs } {
-    if try { bloodnote.library.recent(s.note.dir)? } is .Ok(names) { s.names = names.clone() }
+    if try { bloodnote.library.recent(s.note.dir)? } is .Ok(names) { s.names = pinned_first(names, s.pins) }
 }
 
 /// Where the open note is in `names`. A note without a file is not there.
@@ -68,18 +69,22 @@ fn State.place(s: State) -> Option<u64> {
     .None
 }
 
-/// Rows in the list. An open note without a file gets a row of its own, above the rest.
+/// The open note's row in the list. Without a file it has one of its own, below the pinned notes.
+fn State.row_here(s: State) -> u64 { s.place() ?? s.held() }
+
+/// Rows in the list.
 pub fn State.rows(s: State) -> u64 { s.names.len() + if s.place() is .None { 1 } else { 0 } }
 
 pub fn State.entry(s: State, row: u64) -> Entry {
-    let extra: u64 = if s.place() is .None { 1 } else { 0 }
-    if row < extra {
+    let own = s.place() is .None
+    let top = s.held()
+    if own && row == top {
         let text = s.ed.buf.text
         let label: str = if std.text.trim(text) == "" { "New note" } else { bloodnote.library.stem(text) }
         return Entry { label, name: "", here: true }
     }
-    let name = s.names[row - extra]
-    Entry { label: name[0..name.len() - 3].clone(), name: name.clone(), here: name == s.note.name }
+    let name = s.names[if own && row > top { row - 1 } else { row }]
+    Entry { label: name[0..name.len() - 3].clone(), name: name.clone(), here: name == s.note.name, pinned: row < top }
 }
 
 pub fn State.scroll_list(mut s: State, by: f32) {
@@ -91,13 +96,13 @@ pub fn State.scroll_list(mut s: State, by: f32) {
 
 /// Whether the open note's title is on screen when the list is.
 fn State.sees_place(s: State) -> bool {
-    let y = LIST_ABOVE + (s.place() ?? 0).to_f32() * ROW_H - s.list_scroll
+    let y = LIST_ABOVE + s.row_here().to_f32() * ROW_H - s.list_scroll
     y + ROW_H > 0.0 && y < s.win_h
 }
 
 /// Scrolls the list just enough to show the open note.
 fn State.show_place(mut s: State) {
-    let row = s.place() ?? 0
+    let row = s.row_here()
     // The first title brings back the space above it.
     if row == 0 {
         s.list_scroll = 0.0
@@ -176,7 +181,10 @@ fn State.turn_to_blank(mut s: State) needs { bloodnote.editor.Metrics } {
 pub fn State.step(mut s: State, down: bool) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     let n = s.names.len()
     let to: Option<u64> = match s.place() {
-        .None => if down && n > 0 { .Some(0) } else { .None }
+        .None => {
+            let top = s.held()
+            if down { if top < n { .Some(top) } else { .None } } else if top > 0 { .Some(top - 1) } else { .None }
+        }
         .Some(i) => if down { if i + 1 < n { .Some(i + 1) } else { .None } } else if i > 0 { .Some(i - 1) } else { .None }
     }
     if to is .Some(i) {

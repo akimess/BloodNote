@@ -1,0 +1,68 @@
+/// Counting words.
+namespace bloodnote.editor
+
+@derive(Copy, Eq, Show)
+pub struct Count {
+    words: u64 = 0
+    /// Letters, signs and spaces as someone reads them. Line ends are left out.
+    letters: u64 = 0
+}
+
+/// Counts what there is to read from byte `lo` to `hi`: no Markdown marks, link addresses, lines across
+/// the page, or the lines around a code block.
+pub fn Editor.count(e: Editor, lo: u64, hi: u64) -> Count {
+    let out = Count {}
+    let at: u64 = 0
+    for i in 0..e.lay.paras.len() {
+        if at >= hi { break }
+        let start = at
+        let end = start + e.lay.paras[i].len
+        at = end + 1
+        if e.lay.paras[i].kind is .Rule | .Fence { continue }
+        let from = start + e.lay.paras[i].prefix
+        if from < lo { from = lo }
+        let to = if end < hi { end } else { hi }
+        if from >= to { continue }
+        let line: str = e.buf.text[start..end].clone()
+        let read = unmarked(line, e.lay.paras[i].spans, from - start, to - start)
+        out.words += words_in(read)
+        out.letters += std.text.grapheme_count(read)
+    }
+    out
+}
+
+/// Words stand between spaces and hold a letter or a digit, so a dash by itself is none. Chinese and
+/// Japanese have no spaces, so there each sign counts, as in other programs.
+pub fn words_in(text: str) -> u64 {
+    let n: u64 = 0
+    let inside = false
+    for c in text.chars() {
+        let ch = std.text.Char(c)
+        if std.text.is_whitespace(ch) { inside = false }
+        else if stands_alone(c) { n += 1; inside = false }
+        else if !inside && std.text.is_alphanumeric(ch) { n += 1; inside = true }
+    }
+    n
+}
+
+fn stands_alone(c: u32) -> bool {
+    (c >= 0x3041 && c <= 0x30ff && c != 0x30fb) || c == 0x3005 || (c >= 0x3400 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0x9fff) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0x20000 && c <= 0x3ffff)
+}
+
+/// A number with a comma between its thousands.
+pub fn grouped(n: u64) -> str {
+    let digits: str = "${n}"
+    let out: str = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+/// The count in words, such as "1 word, 4 characters".
+pub fn Count.say(c: Count) -> str {
+    let words = if c.words == 1 { "word" } else { "words" }
+    let letters = if c.letters == 1 { "character" } else { "characters" }
+    "${grouped(c.words)} ${words}, ${grouped(c.letters)} ${letters}"
+}

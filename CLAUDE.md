@@ -10,8 +10,8 @@ propose another language or toolkit.
 
 Writing works (Markdown styling with to-do boxes and links, selection, clipboard, undo, two themes),
 and so do saving to plain `.md` files in the user's `Notes` folder, the list of notes at the side, quick
-search, finding words in the open note (Ctrl+F), deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
-opens the note changed last, and remembers the settings and the list. Tables and pictures aren't drawn.
+search, finding words in the open note (Ctrl+F), pinned notes, a word count, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
+opens the note changed last, and remembers the settings, the list and the pins. Tables and pictures aren't drawn.
 
 **Set `BLOODNOTE_DIR` to a scratch folder whenever you run the app**, so tests never touch the user's
 real notes.
@@ -25,18 +25,20 @@ real notes.
 | `src/app/clipboard.blood` | Cutting, copying and pasting |
 | `src/app/browser.blood` | Opening links |
 | `src/app/lookup.blood` | Finding words in the open note: the bar's state and moving between matches |
-| `src/app/settings.blood` | The remembered settings and list |
+| `src/app/settings.blood` | The remembered settings, list and pins |
 | `src/app/fonts.blood` | The fonts on offer, and their italics |
 | `src/app/panes.blood` | The keys and the settings: what the two panels hold and do |
 | `src/notes/library.blood` | Notes on disk: reading, saving, naming |
 | `src/notes/notes.blood` | The list of notes, and moving between them |
 | `src/notes/search.blood` | Quick search: matching, ranking and opening |
+| `src/notes/pins.blood` | Pinned notes: their order, and keeping up with new names |
 | `src/notes/trash.blood` | Deleting notes and bringing them back |
 | `src/editor/buffer.blood` | Text, selection, undo |
 | `src/editor/markdown.blood` | Reading Markdown: kinds of lines, bold, links, code |
 | `src/editor/layout.blood` | Line wrapping, the type of each line, text measuring |
 | `src/editor/format.blood` | Ctrl+B, Ctrl+I, to-dos, and links from pasted addresses |
 | `src/editor/find.blood` | Where words are in a text |
+| `src/editor/count.blood` | Counting words, without the Markdown |
 | `src/editor/editor.blood` | Keys, mouse, scrolling |
 | `src/views/views.blood` | Everything drawn on screen, except the panels |
 | `src/views/panes.blood` | The two buttons and their panels |

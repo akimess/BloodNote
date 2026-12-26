@@ -193,8 +193,10 @@ blood build -o build/bloodnote
 | <kbd>Ctrl</kbd> <kbd>F</kbd> | Find words in the open note. <kbd>Enter</kbd> goes to the next place, <kbd>Shift</kbd> <kbd>Enter</kbd> to the one before |
 | <kbd>Ctrl</kbd> <kbd>&#92;</kbd> | Show or hide the list of notes |
 | <kbd>Alt</kbd> <kbd>↓</kbd> &nbsp; <kbd>Alt</kbd> <kbd>↑</kbd> | Open the next note in the list, or the one above |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> | Pin the open note to the top of the list, or unpin it |
 | <kbd>Ctrl</kbd> <kbd>D</kbd> | Delete the open note, without asking |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> | Bring back the note deleted last |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd> | Count the words in the note, or in the selection. Markdown marks don't count |
 | <kbd>Ctrl</kbd> <kbd>T</kbd> | Switch between night and paper |
 | <kbd>Ctrl</kbd> <kbd>+</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>−</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>0</kbd> | Larger, smaller or usual text size |
 | <kbd>Ctrl</kbd> <kbd>,</kbd> | Open the settings, like the **Aa** button |

@@ -7,6 +7,9 @@ const QUERY: str = "query"
 const NOTICE_H: f32 = 48.0
 const NOTICE_LINE: f32 = 22.0
 const LIST_LEFT: f32 = 30.0
+/// How much further in the notes of a folder stand, down to a depth where titles would get too short.
+const NEST: f32 = 14.0
+const NEST_MOST: u64 = 5
 /// The bar for finding words in the note: its size, its distance from the corner, and room for the count.
 const LOOKUP_W: f32 = 340.0
 const LOOKUP_H: f32 = 44.0
@@ -43,7 +46,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Down, alt, .Step { down: true })
         v.row("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: s.page_left(), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.stack(FIELD, ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                draw_page(s.ed, s.lookup.at, t, mut v)
+                draw_page(s.ed, s.lookup.at, s.pictures, t, mut v)
             }
             v.on_input { move e => if s.ed.takes(e) { .Send(.Editor(move e)) } else if is_echo(e) { .Take } else { .Pass } }
         }
@@ -65,6 +68,9 @@ fn app_keys(mut v: ui.View<Msg>) {
     let ctrl = ui.Mods { cmd: true }
     v.key(.Char { ch: 't' }, ctrl, .FlipTheme)
     v.key(.Char { ch: 'n' }, ctrl, .New)
+    // With Shift, some systems send the capital letter.
+    v.key(.Char { ch: 'n' }, ui.Mods { cmd: true, shift: true }, .NewBeside)
+    v.key(.Char { ch: 'N' }, ui.Mods { cmd: true, shift: true }, .NewBeside)
     v.key(.Char { ch: 'p' }, ctrl, .Find)
     v.key(.Char { ch: 'f' }, ctrl, .Lookup)
     v.key(.Char { ch: 'q' }, ctrl, .Quit)
@@ -162,6 +168,13 @@ fn draw_hit(h: Hit, row: u64, picked: bool, w: f32, t: bloodnote.theme.Theme, mu
         let ink = if picked { t.text } else { t.dim }
         line_of("title", title, 20.0, w * 0.45 + 24.0, HIT_H, ui.Style { font, color: .Some(ink), hover_color: .Some(t.text), inherit_hover: true }, mut v)
         let x = 20.0 + v.measure_text(title, font) + 16.0
+        if h.folder != "" {
+            // Of a long path, the end says the most.
+            let folder: str = h.folder.clone()
+            if v.measure_text(folder, small) > w * 0.2 { folder = fit("…/${bloodnote.library.leaf_of(folder)}", w * 0.2, small, mut v) }
+            words("folder", folder, x - 6.0, HIT_H, small, t.faint, mut v)
+            x += v.measure_text(folder, small) + 10.0
+        }
         let room = w - 20.0 - x
         let before = fit(h.before, room, small, mut v)
         words("before", before, x, HIT_H, small, t.dim, mut v)
@@ -175,7 +188,8 @@ fn draw_hit(h: Hit, row: u64, picked: bool, w: f32, t: bloodnote.theme.Theme, mu
     }
 }
 
-/// The titles of all notes: the pinned ones above a thin line, and the others, last changed first.
+/// The titles of all notes: the pinned ones above a thin line, the others, last changed first, and the
+/// folders with their notes.
 fn draw_list(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let rows = s.rows()
     let above = LIST_ABOVE - s.list_scroll
@@ -198,15 +212,33 @@ fn draw_list(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
 /// One title. `last` says it is the last of the pinned ones, with others below.
 fn draw_entry(e: Entry, row: u64, last: bool, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     v.stack_ix(row, ui.Box { w: .Fill, h: .Fixed(ROW_H) }) { mut v =>
-        if e.name != "" { v.on_click(.Open(e.name.clone())) }
+        if e.folder { v.on_click(.Fold(e.name.clone())) } else if e.name != "" { v.on_click(.Open(e.name.clone())) }
         if e.here { block("here", 16.0, 10.0, 2.0, 16.0, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v) }
         let font = app_font(15.0)
-        let room = PANEL - LIST_LEFT - if e.pinned { 36.0 } else { 16.0 }
+        let left = LIST_LEFT + (if e.depth < NEST_MOST { e.depth } else { NEST_MOST }).to_f32() * NEST
+        let room = PANEL - left - if e.pinned || e.folder { 36.0 } else { 16.0 }
+        if e.folder { draw_fold(e.open, if e.here { t.dim } else { t.faint }, mut v) }
         if e.pinned { draw_pin(PANEL - 26.0, if e.here { t.dim } else { t.faint }, mut v) }
         if last { block("under", LIST_LEFT, ROW_H - 1.0, PANEL - LIST_LEFT - 16.0, 1.0, ui.Style { bg: .Some(t.edge) }, mut v) }
         let label = fit(e.label, room, font, mut v)
         let ink = if e.here { t.text } else { t.dim }
-        line_of("title", label, LIST_LEFT, room + 8.0, ROW_H, ui.Style { font, color: .Some(ink), hover_color: .Some(t.text), inherit_hover: true }, mut v)
+        line_of("title", label, left, room + 8.0, ROW_H, ui.Style { font, color: .Some(ink), hover_color: .Some(t.text), inherit_hover: true }, mut v)
+        // The folder of a pinned note stands beside its title, if there is room for a few letters.
+        let small = app_font(13.0)
+        let used = v.measure_text(label, font) + 10.0
+        if e.from != "" && room - used > 30.0 { words("from", fit(e.from, room - used, small, mut v), left + used, ROW_H, small, t.faint, mut v) }
+    }
+}
+
+/// The arrow at the end of a folder's row: down when it is open, and to the right when it is closed.
+fn draw_fold(open: bool, ink: ui.Color, mut v: ui.View<Msg>) {
+    v.row("fold", ui.Box { w: .Fill, h: .Fixed(ROW_H), pad: ui.Insets { left: PANEL - 28.0, top: 13.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.canvas("c", ui.Size { w: 10.0, h: 10.0 }) { mut c, _ =>
+            let st = ui.canvas.StrokeStyle { width: 1.5, ink }
+            let tip = if open { ui.canvas.Pt { x: 5.0, y: 7.0 } } else { ui.canvas.Pt { x: 7.0, y: 5.0 } }
+            c.line(if open { ui.canvas.Pt { x: 1.5, y: 3.5 } } else { ui.canvas.Pt { x: 3.5, y: 1.5 } }, tip, st)
+            c.line(tip, if open { ui.canvas.Pt { x: 8.5, y: 3.5 } } else { ui.canvas.Pt { x: 3.5, y: 8.5 } }, st)
+        }
     }
 }
 
@@ -283,7 +315,7 @@ fn wrap(text: str, room: f32, width: |str| -> f32) -> Vec<str> {
 
 /// The lines on screen, placed from the first visible one. `found` is where the words are that were
 /// looked for.
-fn draw_page(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+fn draw_page(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: Vec<Picture>, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let total: u64 = 0
     let first: Option<u64> = .None
     let end: u64 = 0
@@ -291,7 +323,9 @@ fn draw_page(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, t: bloodnote.th
     let y = e.top()
     for p in e.lay.paras {
         let h = bloodnote.editor.look(p.kind, e.lay.ty).height
-        for _ in 0..p.lines.len() {
+        for i in 0..p.lines.len() {
+            // Pictures belong to the last line.
+            if i + 1 == p.lines.len() { h += p.below }
             if y + h > 0.0 && y < e.view_h {
                 if first is .None { first = .Some(total); top = y }
                 end = total + 1
@@ -307,7 +341,7 @@ fn draw_page(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, t: bloodnote.th
         let start: u64 = 0
         for p in e.lay.paras {
             for i in 0..p.lines.len() {
-                if row >= from && row < end { draw_line(e, found, p, start, i, row, t, mut v) }
+                if row >= from && row < end { draw_line(e, found, pictures, p, start, i, row, t, mut v) }
                 row += 1
             }
             start += p.len + 1
@@ -320,8 +354,9 @@ fn draw_page(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, t: bloodnote.th
 struct Bit { from: u64, to: u64, style: u8, x: f32, w: f32 }
 
 /// One line. From back to front: what is behind code and behind words that were found, the selection,
-/// the Markdown marker, the text with its lines under and through it, and the caret.
-fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, p: bloodnote.editor.Para, start: u64, i: u64, row: u64, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+/// the Markdown marker, the text with its lines under and through it, the caret, and the pictures
+/// below.
+fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: Vec<Picture>, p: bloodnote.editor.Para, start: u64, i: u64, row: u64, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let lk = bloodnote.editor.look(p.kind, e.lay.ty)
     let left = e.left()
     let line = p.lines[i]
@@ -340,7 +375,7 @@ fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, p: bloodnote.ed
         x += w
         at = to
     }
-    v.stack_ix(row, ui.Box { w: .Fill, h: .Fixed(lk.height) }) { mut v =>
+    v.stack_ix(row, ui.Box { w: .Fill, h: .Fixed(lk.height + if last { p.below } else { 0.0 }) }) { mut v =>
         if p.kind is .Code | .Fence { draw_code_row(e, p, start, i, lk.height, t, mut v) }
         for k in 0..bits.len() {
             // Code and the backticks around it share one background.
@@ -387,6 +422,29 @@ fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, p: bloodnote.ed
             let h = std.f32.round(lk.size * 1.4)
             if h > lk.height { h = lk.height }
             block("caret", x - 1.0, std.f32.round((lk.height - h) * 0.5), 2.0, h, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v)
+        }
+        if !last { return }
+        for pic in p.pics {
+            if pic.frame is .Some(k) && k < pictures.len() { draw_picture(pictures[k], pic, left + p.indent(), lk.height + pic.y, t, mut v) }
+        }
+    }
+}
+
+/// A picture below its line, an empty space of its size while it is on its way, or why it isn't there.
+fn draw_picture(p: Picture, pic: bloodnote.editor.Pic, x: f32, y: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    v.row("pic${pic.from}", ui.Box { w: .Fill, h: .Fixed(y + pic.h), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        if p.trouble != "" {
+            v.stack("none", ui.Box { w: .Fixed(pic.w), h: .Fixed(pic.h) }) { mut v =>
+                let font = app_font(13.0)
+                words("why", fit(p.trouble, pic.w, font, mut v), 0.0, if pic.h < 30.0 { pic.h } else { 30.0 }, font, t.dim, mut v)
+            }
+        } else if p.image == 0 {
+            v.rect("soon", ui.Box { w: .Fixed(pic.w), h: .Fixed(pic.h), style: v.style(ui.Style { bg: .Some(t.code), radius: 6.0 }) })
+        } else {
+            v.stack("is", ui.Box { w: .Fixed(pic.w), h: .Fixed(pic.h), style: v.style(ui.Style { radius: 6.0, clip_children: true }) }) { mut v =>
+                v.image("pixels", ui.Size { w: pic.w, h: pic.h }, ui.ImageId { raw: p.image.to_u32() })
+                v.describe_image(p.address)
+            }
         }
     }
 }

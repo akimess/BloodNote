@@ -13,6 +13,7 @@ pub const CHOICES: [Choice; 6] = [.Theme, .Font, .Size, .Spacing, .Width, .Reset
 /// Every key worth knowing, and what it does. An empty one leaves a gap.
 pub const KEYS: [(str, str); 25] = [
     ("Ctrl N", "New note"),
+    ("Ctrl Shift N", "New note in the same folder"),
     ("Ctrl P", "Find a note"),
     ("Ctrl F", "Find in this note"),
     ("Ctrl \\", "Show or hide the list"),
@@ -28,8 +29,7 @@ pub const KEYS: [(str, str); 25] = [
     ("Ctrl click", "Open a link"),
     ("Tab", "Indent a list item"),
     ("Shift Tab", "Outdent it"),
-    ("Ctrl Z", "Undo"),
-    ("Ctrl Y", "Redo"),
+    ("Ctrl Z Y", "Undo, or redo"),
     ("", ""),
     ("Ctrl T", "Night or paper"),
     ("Ctrl + −", "Larger or smaller text"),

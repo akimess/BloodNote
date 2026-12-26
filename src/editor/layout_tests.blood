@@ -151,3 +151,56 @@ test "opening and closing a code block changes the lines below it" {
         }
     }
 }
+
+priv fn framed() -> Vec<Frame> { [Frame { address: "a.png", w: 100.0, h: 50.0 }, Frame { address: "big.jpg", w: 4000.0, h: 3000.0 }, Frame { address: "gone.png" }] }
+
+test "a picture is shown as it is, or smaller to fit the page" {
+    assert shown_size(100.0, 50.0, 640.0, Typeset {}) == (100.0, 50.0)
+    assert shown_size(4000.0, 1000.0, 640.0, Typeset {}) == (640.0, 160.0)
+    assert shown_size(300.0, 5200.0, 640.0, Typeset {}) == (30.0, PIC_TALLEST)
+    assert shown_size(9000.0, 1.0, 640.0, Typeset {}) == (640.0, 1.0)
+    assert shown_size(0.0, 0.0, 640.0, Typeset {}) == (640.0, NO_PIC)
+}
+
+test "pictures take room below their line, and the caret goes past them" {
+    provide { Metrics.Fixed } {
+        let text = "top\n![x](a.png) and ![y](gone.png)\nend"
+        let l = Layout.new(text, 640.0)
+        let plain = l.height()
+        assert l.paras[1].pics.len() == 2 && l.paras[1].below == 0.0
+        l.hang(text, framed())
+        assert l.paras[1].below == PIC_ABOVE * 2.0 + 50.0 + NO_PIC + PIC_BELOW * 2.0
+        assert l.height() == plain + l.paras[1].below && l.paras[1].pics[1].y > l.paras[1].pics[0].y + 50.0
+        // Down and up go from line to line, whatever is in between.
+        let end = text.len() - 3
+        assert l.above_or_below(text, 4, true, 0.0) == end && l.above_or_below(text, end, false, 0.0) == 4
+        // A click on a picture goes to its line, and never opens it as a link.
+        let y = l.locate(4).y
+        assert l.hit(text, 0.0, y + 60.0) == 4 && l.link_at(text, 20.0, y + 5.0) is .Some(_) && l.link_at(text, 20.0, y + 60.0) is .None
+        assert l.addresses(text) == ["a.png", "gone.png"]
+    }
+}
+
+test "room for pictures survives edits, new widths and other type" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("one\n![x](big.jpg)\ntwo", 900.0, 600.0)
+        e.hang(framed())
+        let tall = e.lay.paras[1].below
+        assert tall > 400.0
+        e.type_text("more ")
+        assert e.lay.paras[1].below == tall
+        e.buf.move_to(e.buf.text.len(), false)
+        e.resize(500.0, 600.0)
+        assert e.lay.paras[1].below < tall && e.lay.paras[1].below > 200.0
+        e.restyle(Typeset { size: 20 })
+        assert e.lay.paras[1].below > 200.0
+        e.reload("![x](big.jpg)")
+        assert e.lay.paras[0].below > 200.0
+        // Cutting into the address takes the picture away, and mending it brings it back.
+        e.buf.move_to(6, false)
+        e.type_text("z")
+        assert e.lay.paras[0].below == 0.0
+        e.buf.undo()
+        assert Layout.new(e.buf.text, e.lay.width, e.lay.ty, framed()).paras[0].below > 200.0
+    }
+}

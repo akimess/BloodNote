@@ -17,13 +17,28 @@ pub struct Parked {
     ed: bloodnote.editor.Editor
 }
 
-/// One title in the list.
+/// One row of the list: a note, a folder, or the open page while it has no file.
+pub struct Row {
+    /// The note's file or the folder's path, or nothing for a page without a file.
+    name: str
+    folder: bool = false
+    /// How many folders it is in.
+    depth: u64 = 0
+}
+
+/// What a row of the list says.
 pub struct Entry {
     label: str
-    /// The file to open, or nothing for a note that has no file yet.
+    /// The file or folder to open, or nothing for a note that has no file yet.
     name: str
+    /// This is the open note, or a closed folder that has it.
     here: bool
     pinned: bool = false
+    /// A pinned note's folder, because its row is not in there.
+    from: str = ""
+    folder: bool = false
+    open: bool = false
+    depth: u64 = 0
 }
 
 /// Whether the list covers the page instead of sitting beside it.
@@ -58,33 +73,107 @@ pub fn State.choose_list(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.e
     s.remember()
 }
 
-/// Reads the folder again. If that fails, the list stays as it was.
+/// Reads the notes folder again. If that fails, the list stays as it was.
 pub fn State.restock(mut s: State) needs { std.sys.Fs } {
     if try { bloodnote.library.recent(s.note.dir)? } is .Ok(names) { s.names = pinned_first(names, s.pins) }
+    s.relist()
 }
 
-/// Where the open note is in `names`. A note without a file is not there.
-fn State.place(s: State) -> Option<u64> {
-    for i in 0..s.names.len() { if s.names[i] == s.note.name { return .Some(i) } }
-    .None
+/// Whether `folder` is `outer`, or somewhere in it.
+fn is_in(folder: str, outer: str) -> bool { folder == outer || folder.starts_with("${outer}/") }
+
+/// Sorts folders by name, each one right before those inside it. Capitals only matter between
+/// folders that are the same without them.
+fn folder_key(folder: str) -> str {
+    let out: str = ""
+    if folder == "" { return out }
+    for part in folder.split("/") {
+        out.push(std.text.lower(part))
+        out.push("\u{2}")
+        out.push(part)
+        out.push("\u{1}")
+    }
+    out
 }
 
-/// The open note's row in the list. Without a file it has one of its own, below the pinned notes.
-fn State.row_here(s: State) -> u64 { s.place() ?? s.held() }
+/// Works out the rows of the list: the pinned notes, the notes in no folder, and then every folder
+/// with its notes and the folders in it, as far as they are open.
+pub fn State.relist(mut s: State) {
+    let rows: Vec<Row> = []
+    let top = s.held()
+    for i in 0..top { rows.push(Row { name: s.names[i].clone() }) }
+    let rest: Vec<(str, str, str)> = []
+    // A page without a file has a row where its file will be: at the top of its folder.
+    if !s.names.contains(s.note.name) { rest.push((folder_key(s.note.folder), s.note.folder.clone(), "")) }
+    for i in top..s.names.len() {
+        let folder = bloodnote.library.folder_of(s.names[i])
+        rest.push((folder_key(folder), folder.clone(), s.names[i].clone()))
+    }
+    // Notes in the same folder stay in order, last changed first.
+    rest.sort_by { a, b => a.0.cmp(b.0) }
+    let at: str = ""
+    let shown = true
+    let depth: u64 = 0
+    for (_, folder, name) in rest {
+        if folder != at {
+            shown = true
+            depth = 0
+            let path: str = ""
+            for part in folder.split("/") {
+                if path != "" { path.push("/") }
+                path.push(part)
+                if shown && !is_in(at, path) { rows.push(Row { name: path.clone(), folder: true, depth }) }
+                shown = shown && s.unfolded.contains(path)
+                depth += 1
+            }
+            at = folder.clone()
+        }
+        if shown { rows.push(Row { name: name.clone(), depth }) }
+    }
+    s.lines = move rows
+}
+
+/// Opens or closes a folder in the list.
+pub fn State.fold(mut s: State, folder: str) needs { std.sys.Fs } {
+    let was = s.unfolded.len()
+    s.unfolded.retain { f => f != folder }
+    if s.unfolded.len() == was { s.unfolded.push(folder.clone()) }
+    s.relist()
+    s.scroll_list(0.0)
+    s.remember()
+}
+
+/// The row of the open note, or of the closed folder it is in.
+fn State.row_here(s: State) -> u64 {
+    let at: u64 = 0
+    for i in 0..s.lines.len() {
+        let name = s.lines[i].name
+        if s.lines[i].folder { if is_in(s.note.folder, name) { at = i } }
+        else if name == "" || name == s.note.name { return i }
+    }
+    at
+}
 
 /// Rows in the list.
-pub fn State.rows(s: State) -> u64 { s.names.len() + if s.place() is .None { 1 } else { 0 } }
+pub fn State.rows(s: State) -> u64 { s.lines.len() }
 
 pub fn State.entry(s: State, row: u64) -> Entry {
-    let own = s.place() is .None
-    let top = s.held()
-    if own && row == top {
+    let name = s.lines[row].name.clone()
+    let depth = s.lines[row].depth
+    if s.lines[row].folder {
+        let open = s.unfolded.contains(name)
+        // A pinned note has its own row at the top.
+        let here = !open && is_in(s.note.folder, name) && !s.pins.contains(s.note.name)
+        return Entry { label: bloodnote.library.leaf_of(name), name: name.clone(), here, folder: true, open, depth }
+    }
+    if name == "" {
         let text = s.ed.buf.text
         let label: str = if std.text.trim(text) == "" { "New note" } else { bloodnote.library.stem(text) }
-        return Entry { label, name: "", here: true }
+        return Entry { label, name, here: true, depth }
     }
-    let name = s.names[if own && row > top { row - 1 } else { row }]
-    Entry { label: name[0..name.len() - 3].clone(), name: name.clone(), here: name == s.note.name, pinned: row < top }
+    let pinned = row < s.held()
+    let from: str = if pinned { bloodnote.library.folder_of(name) } else { "" }
+    Entry { label: bloodnote.library.label_of(name), name: name.clone(), here: name == s.note.name, pinned, from, depth }
 }
 
 pub fn State.scroll_list(mut s: State, by: f32) {
@@ -121,7 +210,7 @@ pub fn State.show_list(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.edi
 }
 
 /// Puts `note` on the page and keeps the one before it for coming back. The caller has saved it.
-fn State.turn_to(mut s: State, move note: bloodnote.library.Note, move ed: bloodnote.editor.Editor) needs { bloodnote.editor.Metrics } {
+fn State.turn_to(mut s: State, move note: bloodnote.library.Note, move ed: bloodnote.editor.Editor) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     let was = Parked { note: std.mem.replace(mut s.note, move note), ed: std.mem.replace(mut s.ed, move ed) }
     if was.note.name != "" {
         if s.parked.len() >= PARKED { let _ = try { s.parked.remove(0)? } }
@@ -129,7 +218,10 @@ fn State.turn_to(mut s: State, move note: bloodnote.library.Note, move ed: blood
     }
     s.kept = s.ed.buf.rev
     s.looked = s.kept
+    s.relist()
     s.arrange()
+    // Room for the pictures comes first, so whoever goes on to a place in the note finds it.
+    s.see_pictures(true)
 }
 
 /// Takes a note out of the parked ones, unless its file has changed since.
@@ -171,32 +263,31 @@ fn State.load(mut s: State, name: str) -> bool needs { std.sys.Fs, bloodnote.edi
     true
 }
 
-fn State.turn_to_blank(mut s: State) needs { bloodnote.editor.Metrics } {
+/// Puts a blank page on, for a note in `folder`.
+fn State.turn_to_blank(mut s: State, folder: str) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     let ed = bloodnote.editor.Editor.open("", s.ed.view_w, s.ed.view_h, s.ty)
-    let note = bloodnote.library.Note { dir: s.note.dir.clone() }
+    let note = bloodnote.library.Note { dir: s.note.dir.clone(), folder: folder.clone() }
     s.turn_to(move note, move ed)
 }
 
-/// Opens the next note down the list, or the one above.
+/// Opens the next note down the list, or the one above. Notes in closed folders are passed over.
 pub fn State.step(mut s: State, down: bool) needs { std.sys.Fs, bloodnote.editor.Metrics } {
-    let n = s.names.len()
-    let to: Option<u64> = match s.place() {
-        .None => {
-            let top = s.held()
-            if down { if top < n { .Some(top) } else { .None } } else if top > 0 { .Some(top - 1) } else { .None }
-        }
-        .Some(i) => if down { if i + 1 < n { .Some(i + 1) } else { .None } } else if i > 0 { .Some(i - 1) } else { .None }
-    }
-    if to is .Some(i) {
-        let name = s.names[i].clone()
+    let i = s.row_here()
+    while if down { i + 1 < s.lines.len() } else { i > 0 } {
+        i = if down { i + 1 } else { i - 1 }
+        if s.lines[i].folder { continue }
+        let name = s.lines[i].name.clone()
         s.open_note(name)
+        return
     }
 }
 
-/// A blank page. The note before it stays where it is.
-pub fn State.fresh(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+/// A blank page, for a loose note or for one in the same folder as the open one. The note before it
+/// stays where it is.
+pub fn State.fresh(mut s: State, beside: bool = false) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     if !s.keep(true) { return }
-    s.turn_to_blank()
+    let folder: str = if beside { s.note.folder.clone() } else { "" }
+    s.turn_to_blank(folder)
     if s.listing && s.covers() { s.show_list(false) }
     s.show_place()
 }

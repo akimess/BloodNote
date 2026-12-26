@@ -65,6 +65,7 @@ test "a click after scrolling lands on the line under the pointer" {
 test "clicks and the wheel reach the list or the page, whichever is under the pointer" {
     let s = page(200)
     for i in 100..200u64 { s.names.push("n${i}.md") }
+    s.relist()
     s.listing = true
     provide { bloodnote.editor.Metrics.Fixed } { s.arrange() }
     let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
@@ -174,6 +175,7 @@ test "a long message wraps inside the window and loses nothing" {
 test "a message leaves the page and the list open to clicks" {
     let s = page(200)
     for i in 100..140u64 { s.names.push("n${i}.md") }
+    s.relist()
     s.notice = "Not saved: this file is read-only"
     s.alarm = true
     s.listing = true

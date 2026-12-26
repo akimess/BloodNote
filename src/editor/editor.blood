@@ -60,7 +60,9 @@ pub fn Editor.left(e: Editor) -> f32 {
 pub fn Editor.reload(mut e: Editor, text: str) needs { Metrics } {
     let caret = e.buf.sel.caret
     let scroll = e.scroll
+    let frames = std.mem.replace(mut e.lay.frames, [])
     e = Editor.open(text, e.view_w, e.view_h, e.lay.ty)
+    e.lay.hang(e.buf.text, move frames)
     e.buf.move_to(caret, false)
     e.leave_box()
     e.scroll_to(scroll)
@@ -76,7 +78,10 @@ pub fn Editor.resize(mut e: Editor, w: f32, h: f32) needs { Metrics } {
     e.view_w = w
     e.view_h = h
     let col = column(w, e.lay.ty)
-    if col != e.lay.width { e.lay = Layout.new(e.buf.text, col, e.lay.ty) }
+    if col != e.lay.width {
+        let frames = std.mem.replace(mut e.lay.frames, [])
+        e.lay = Layout.new(e.buf.text, col, e.lay.ty, move frames)
+    }
     e.scroll_to(e.scroll)
 }
 
@@ -90,10 +95,17 @@ pub fn Editor.restyle(mut e: Editor, ty: Typeset) needs { Metrics } {
     let mark = if seen { caret } else { e.lay.hit(e.buf.text, 0.0, 0.0 - e.top()) }
     let was = e.top() + e.lay.locate(mark).y
     let at_top = e.scroll == 0.0
-    e.lay = Layout.new(e.buf.text, column(e.view_w, ty), ty)
+    let frames = std.mem.replace(mut e.lay.frames, [])
+    e.lay = Layout.new(e.buf.text, column(e.view_w, ty), ty, move frames)
     e.goal = .None
     e.scroll_to(if at_top { 0.0 } else { ABOVE + e.lay.locate(mark).y - was })
     if seen { e.reveal() }
+}
+
+/// Makes room for these pictures, in place of the ones before.
+pub fn Editor.hang(mut e: Editor, move frames: Vec<Frame>) {
+    e.lay.hang(e.buf.text, move frames)
+    e.scroll_to(e.scroll)
 }
 
 fn Editor.scroll_to(mut e: Editor, y: f32) {
@@ -254,10 +266,10 @@ fn Editor.press_key(mut e: Editor, key: ui.KeyIn, m: ui.Mods) -> Want needs { Me
         .Undo => { let s = e.buf.undo(); e.after(s) }
         .Redo => { let s = e.buf.redo(); e.after(s) }
         .Pass => match key {
-            .Up => e.vertical(false, 1, m.shift)
-            .Down => e.vertical(true, 1, m.shift)
-            .PageUp => e.vertical(false, e.page(), m.shift)
-            .PageDown => e.vertical(true, e.page(), m.shift)
+            .Up => e.vertical(false, 0.0, m.shift)
+            .Down => e.vertical(true, 0.0, m.shift)
+            .PageUp => e.vertical(false, e.view_h - MARGIN * 2.0, m.shift)
+            .PageDown => e.vertical(true, e.view_h - MARGIN * 2.0, m.shift)
             .Enter => e.new_line()
             .Tab => e.tab(m.shift)
             .Space => e.type_text(" ")
@@ -265,11 +277,6 @@ fn Editor.press_key(mut e: Editor, key: ui.KeyIn, m: ui.Mods) -> Want needs { Me
         }
     }
     .Nothing
-}
-
-fn Editor.page(e: Editor) -> u64 {
-    let rows = ((e.view_h - MARGIN * 2.0) / 30.0).to_u64()
-    if rows < 1 { 1 } else { rows }
 }
 
 /// Where a step from the caret lands. `.Line` means the line on screen.
@@ -292,10 +299,18 @@ priv fn Editor.step(mut e: Editor, unit: ui.CaretUnit, right: bool, extend: bool
     e.go(e.target(unit, right), extend)
 }
 
-priv fn Editor.vertical(mut e: Editor, down: bool, rows: u64, extend: bool) needs { Metrics } {
+/// Moves the caret one line, or as many as fit into `far` points. Lines with pictures are tall, so a
+/// page can't be counted in lines.
+priv fn Editor.vertical(mut e: Editor, down: bool, far: f32, extend: bool) needs { Metrics } {
     let at = e.buf.sel.caret
     let x = e.goal ?? e.lay.caret(e.buf.text, at).x
-    for _ in 0..rows { at = e.lay.above_or_below(e.buf.text, at, down, x) }
+    let from = e.lay.locate(at).y
+    at = e.lay.above_or_below(e.buf.text, at, down, x)
+    while far > 0.0 {
+        let next = e.lay.above_or_below(e.buf.text, at, down, x)
+        if next == at || std.f32.abs(e.lay.locate(next).y - from) > far { break }
+        at = next
+    }
     e.go(at, extend)
     e.goal = .Some(x)
 }

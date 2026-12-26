@@ -128,6 +128,7 @@ test "a long list scrolls to the open note and no further than its ends" {
         let s = blank()
         for i in 100..200u64 { s.names.push("n${i}.md") }
         s.note.name = "n199.md"
+        s.relist()
         s.show_place()
         let y = LIST_ABOVE + 99.0 * ROW_H - s.list_scroll
         assert y > 0.0 && y + ROW_H <= s.win_h
@@ -172,18 +173,18 @@ test "the list follows a note that moves to the top, unless the reader scrolled 
             }
             s.show_list(true)
             s.open_note("n12.md")
-            assert s.list_scroll > 0.0 && s.place() is .Some(47)
+            assert s.list_scroll > 0.0 && s.row_here() == 47
             s.ed.buf.move_to(s.ed.buf.len(), false)
             s.ed.type_text("more")
             assert s.keep(false)
-            assert s.place() is .Some(0) && s.list_scroll == 0.0
+            assert s.row_here() == 0 && s.list_scroll == 0.0
             s.open_note("n13.md")
             s.scroll_list(-99999.0)
             s.scroll_list(200.0)
             s.ed.buf.move_to(s.ed.buf.len(), false)
             s.ed.type_text("more")
             assert s.keep(false)
-            assert s.place() is .Some(0) && s.list_scroll == 200.0
+            assert s.row_here() == 0 && s.list_scroll == 200.0
         }?
     }
 }

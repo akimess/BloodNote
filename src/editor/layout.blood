@@ -83,6 +83,34 @@ fn box_room(lk: Look) -> f32 { std.f32.round(lk.size * 1.6) }
 @derive(Copy, Eq, Show)
 pub struct Line { start: u64, end: u64 }
 
+/// A picture the note shows: its address as written in the note, and its size in pixels. One that
+/// can't be shown has no size, and gets a line that says so.
+pub struct Frame { address: str, w: f32 = 0.0, h: f32 = 0.0 }
+
+/// The space above and below a picture, the tallest one gets, and the room for saying why there is none.
+const PIC_ABOVE: f32 = 8.0
+const PIC_BELOW: f32 = 10.0
+const PIC_TALLEST: f32 = 520.0
+const NO_PIC: f32 = 24.0
+
+/// The size on the page of a picture `w` by `h` pixels: as it is, or smaller to fit into `room`.
+pub fn shown_size(w: f32, h: f32, room: f32, ty: Typeset) -> (f32, f32) {
+    if w <= 0.0 || h <= 0.0 { return (room, NO_PIC) }
+    let tallest = PIC_TALLEST * ty.zoom()
+    let by: f32 = 1.0
+    if w > room { by = room / w }
+    if h * by > tallest { by = tallest / h }
+    (whole(w * by), whole(h * by))
+}
+
+/// Whole points, and at least one, so even a thin line of a picture stays visible.
+fn whole(x: f32) -> f32 { if x < 1.0 { 1.0 } else { std.f32.round(x) } }
+
+/// A picture on a line: its address in the paragraph, which of the frames it is, and where it stands
+/// below the text.
+@derive(Copy)
+pub struct Pic { from: u64, to: u64, frame: Option<u64> = .None, y: f32 = 0.0, w: f32 = 0.0, h: f32 = 0.0 }
+
 /// One line of the file, wrapped. `len` leaves out the newline.
 pub struct Para {
     len: u64
@@ -97,6 +125,9 @@ pub struct Para {
     /// The styles in the text after the marker, or none if it is plain.
     spans: Vec<Span>
     lines: Vec<Line>
+    /// The pictures in it, and the room they take below its lines.
+    pics: Vec<Pic> = []
+    below: f32 = 0.0
 }
 
 /// Where a paragraph's text starts: lists and quotes hang their wrapped lines under the text,
@@ -149,7 +180,29 @@ fn Para.beside(p: Para, off: u64, right: bool) -> u64 {
     if off <= p.tick || off >= p.prefix { off } else if right { p.prefix } else { p.tick }
 }
 
-pub fn Para.height(p: Para, ty: Typeset) -> f32 { p.lines.len().to_f32() * look(p.kind, ty).height }
+pub fn Para.height(p: Para, ty: Typeset) -> f32 { p.lines.len().to_f32() * look(p.kind, ty).height + p.below }
+
+/// Places the paragraph's pictures below each other. `line` is all of the paragraph.
+fn Para.place(mut p: Para, line: str, width: f32, ty: Typeset, frames: Vec<Frame>) {
+    p.below = 0.0
+    for i in 0..p.pics.len() {
+        let pic = Pic { from: p.pics[i].from, to: p.pics[i].to }
+        for k in 0..frames.len() {
+            if line[pic.from..pic.to] != frames[k].address { continue }
+            let (w, h) = shown_size(frames[k].w, frames[k].h, p.room(width), ty)
+            pic = Pic { from: pic.from, to: pic.to, frame: .Some(k), y: p.below + PIC_ABOVE, w, h }
+            p.below += PIC_ABOVE + h + PIC_BELOW
+            break
+        }
+        p.pics[i] = pic
+    }
+}
+
+/// The width left for the paragraph's text on a page `width` wide.
+fn Para.room(p: Para, width: f32) -> f32 {
+    let room = width - p.indent()
+    if room < 40.0 { 40.0 } else { room }
+}
 
 /// One line of one paragraph: `at` is the paragraph's first byte and `y` the line's top.
 @derive(Copy, Eq, Show)
@@ -162,10 +215,38 @@ pub struct Layout {
     width: f32
     ty: Typeset
     paras: Vec<Para>
+    /// The pictures known so far.
+    frames: Vec<Frame> = []
 }
 
-pub fn Layout.new(text: str, width: f32, ty: Typeset = Typeset {}) -> Layout needs { Metrics } {
-    Layout { width, ty, paras: wrap_all(text, width, ty, Block {}) }
+pub fn Layout.new(text: str, width: f32, ty: Typeset = Typeset {}, move frames: Vec<Frame> = []) -> Layout needs { Metrics } {
+    let paras = wrap_all(text, width, ty, Block {}, frames)
+    Layout { width, ty, paras: move paras, frames: move frames }
+}
+
+/// Makes room for these pictures, in place of the ones before.
+pub fn Layout.hang(mut l: Layout, text: str, move frames: Vec<Frame>) {
+    let at: u64 = 0
+    for i in 0..l.paras.len() {
+        let len = l.paras[i].len
+        if l.paras[i].pics.len() > 0 { l.paras[i].place(text[at..at + len], l.width, l.ty, frames) }
+        at += len + 1
+    }
+    l.frames = move frames
+}
+
+/// The addresses of all pictures in the note, each one once.
+pub fn Layout.addresses(l: Layout, text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    for p in l.paras {
+        for pic in p.pics {
+            let a: str = text[at + pic.from..at + pic.to].clone()
+            if !out.contains(a) { out.push(a) }
+        }
+        at += p.len + 1
+    }
+    out
 }
 
 /// The type of paragraph `i`.
@@ -193,7 +274,7 @@ pub fn Layout.edit(mut l: Layout, text: str, s: Splice) needs { Metrics } {
     }
     let before = if first > 0 { l.paras[first - 1].after } else { Block {} }
     let was = l.paras[last].after
-    let fresh = wrap_all(text[at..end + s.inserted - s.removed], l.width, l.ty, before)
+    let fresh = wrap_all(text[at..end + s.inserted - s.removed], l.width, l.ty, before, l.frames)
     let below = first + fresh.len()
     if fresh.len() == 1 && first == last {
         for p in move fresh { l.paras[first] = move p }
@@ -222,20 +303,20 @@ fn Layout.reread(mut l: Layout, text: str, below: u64, start: u64, was: Block) n
     while i < l.paras.len() && l.paras[i - 1].after != old {
         old = l.paras[i].after
         let end = at + l.paras[i].len
-        l.paras[i] = wrap(text[at..end], l.width, l.ty, l.paras[i - 1].after)
+        l.paras[i] = wrap(text[at..end], l.width, l.ty, l.paras[i - 1].after, l.frames)
         at = end + 1
         i += 1
     }
 }
 
-fn wrap_all(text: str, width: f32, ty: Typeset, before: Block) -> Vec<Para> needs { Metrics } {
+fn wrap_all(text: str, width: f32, ty: Typeset, before: Block, frames: Vec<Frame>) -> Vec<Para> needs { Metrics } {
     let out: Vec<Para> = []
     let from: u64 = 0
     let n = text.len()
     let b = before
     for i in 0..n + 1 {
         if i == n || text.byte(i) == '\n' {
-            let p = wrap(text[from..i], width, ty, b)
+            let p = wrap(text[from..i], width, ty, b, frames)
             b = p.after
             out.push(move p)
             from = i + 1
@@ -244,7 +325,7 @@ fn wrap_all(text: str, width: f32, ty: Typeset, before: Block) -> Vec<Para> need
     out
 }
 
-fn wrap(line: str, width: f32, ty: Typeset, before: Block) -> Para needs { Metrics } {
+fn wrap(line: str, width: f32, ty: Typeset, before: Block, frames: Vec<Frame>) -> Para needs { Metrics } {
     let (kind, prefix, after) = read_line(line, before)
     let lk = look(kind, ty)
     let n = line.len()
@@ -253,8 +334,9 @@ fn wrap(line: str, width: f32, ty: Typeset, before: Block) -> Para needs { Metri
     let prefix_w = run_w(line, 0, tick, lk) + if boxed { box_room(lk) } else { 0.0 }
     let plain = kind is .Code | .Fence | .Rule
     let p = Para { len: n, kind, prefix, tick, prefix_w, after, spans: if plain { [] } else { spans(line, prefix) }, lines: [] }
-    let room = width - p.indent()
-    if room < 40.0 { room = 40.0 }
+    if !plain { for (from, to) in pictures(line, prefix) { p.pics.push(Pic { from, to }) } }
+    if p.pics.len() > 0 { p.place(line, width, ty, frames) }
+    let room = p.room(width)
     let from: u64 = 0
     let at = prefix
     let x: f32 = 0.0
@@ -402,6 +484,7 @@ pub fn Layout.hit(l: Layout, text: str, x: f32, y: f32) -> u64 needs { Metrics }
 /// The to-do whose box is at the point `(x, y)`.
 pub fn Layout.box_at(l: Layout, text: str, x: f32, y: f32) -> Option<Spot> needs { Metrics } {
     let .Some(s) = l.line_at(y) else { return .None }
+    if y >= s.y + l.look(s.para).height { return .None }
     if s.line > 0 || !(l.paras[s.para].kind is .Todo(_)) { return .None }
     let left = l.x_of(text, s, s.at + l.paras[s.para].tick)
     // A little beside the box counts too, up to where the text starts.
@@ -411,7 +494,8 @@ pub fn Layout.box_at(l: Layout, text: str, x: f32, y: f32) -> Option<Spot> needs
 /// Where the link at the point `(x, y)` goes, as it is written in the note.
 pub fn Layout.link_at(l: Layout, text: str, x: f32, y: f32) -> Option<str> needs { Metrics } {
     let .Some(s) = l.line_at(y) else { return .None }
-    if l.paras[s.para].spans.len() == 0 { return .None }
+    // A picture below the text is not part of the link.
+    if l.paras[s.para].spans.len() == 0 || y >= s.y + l.look(s.para).height { return .None }
     let line = l.paras[s.para].lines[s.line]
     if x > l.x_of(text, s, s.at + line.end) { return .None }
     let off = l.hit(text, x, y) - s.at
@@ -421,6 +505,8 @@ pub fn Layout.link_at(l: Layout, text: str, x: f32, y: f32) -> Option<str> needs
 /// The offset one line up or down from `off`, as close to `x` as that line allows.
 pub fn Layout.above_or_below(l: Layout, text: str, off: u64, down: bool, x: f32) -> u64 needs { Metrics } {
     let s = l.locate(off)
-    let y = if down { s.y + l.look(s.para).height + 1.0 } else { s.y - 1.0 }
+    // Below the last line there may be pictures to pass.
+    let past = if s.line + 1 == l.paras[s.para].lines.len() { l.paras[s.para].below } else { 0.0 }
+    let y = if down { s.y + l.look(s.para).height + past + 1.0 } else { s.y - 1.0 }
     l.hit(text, x, y)
 }

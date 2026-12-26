@@ -1,0 +1,167 @@
+namespace bloodnote
+
+/// An easel that writes down what it is given, and has no room for pictures 13 pixels wide.
+layer Easel.Note: Easel needs { std.sys.Fs } {
+    fn put(rgba: [u8], w: u64, h: u64) -> u64 {
+        let all = std.sys.Fs.read_text("/easel") ?? ""
+        if w == 13 || rgba.len != w * h * 4 { return 0 }
+        all.push("+${w}x${h} ")
+        let _ = try { std.sys.write_text("/easel", all)? }
+        all.split("+").len() - 1
+    }
+    fn drop(id: u64) {
+        let all = std.sys.Fs.read_text("/easel") ?? ""
+        let _ = try { std.sys.write_text("/easel", "${all}-${id} ")? }
+    }
+}
+
+/// Draws a picture file with every pixel in its own colour.
+priv fn paint_file(path: str, w: u32, h: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let pixels: Vec<u8> = []
+    for i in 0..w.to_u64() * h.to_u64() { for b in [(i % 251).to_u8(), (i / 251 % 251).to_u8(), 9u8, 255u8] { pixels.push(b) } }
+    let made = try { image.png_encode(image.Image { w, h, pixels: move pixels })? }
+    if made is .Ok(bytes) {
+        std.sys.Fs.write(path, bytes)?
+        std.sys.Fs.set_times(path, .Now, .Now)?
+    }
+}
+
+/// A note with this text in `/notes/Trip`, and one picture of 40 by 20 beside it.
+priv fn album(text: str) -> State needs { std.sys.Fs, bloodnote.editor.Metrics } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/notes/Trip/img")?
+    std.sys.write_text("/notes/Trip/Sea.md", text)?
+    paint_file("/notes/Trip/img/a.png", 40, 20)?
+    let s = blank()
+    s.restock()
+    s.open_note("Trip/Sea.md")
+    s
+}
+
+test "addresses of pictures on this computer are found, and no others" {
+    assert picture_file("img/a.PNG") == .Some("img/a.PNG")
+    assert picture_file("my%20cat%20%28old%29.jpg") == .Some("my cat (old).jpg")
+    assert picture_file("a\\(1\\).webp") == .Some("a(1).webp")
+    assert picture_file("100%.gif") == .Some("100%.gif")
+    for no in ["https://a.b/c.png", "HTTP://a.b/c.png", "data:image/png", "//server/share/a.png", "\\\\server\\a.png", "/\\server/a.png", "%5C%5Cserver/a.png", "file:///a.png", "notes.md", "a.svg", ""] {
+        assert picture_file(no) is .None
+    }
+    assert is_plain_windows("C:\\Pictures\\a.png") && is_plain_windows("img/console.png")
+    assert !is_plain_windows("\\??\\UNC\\server\\a.png") && !is_plain_windows("img/con.png") && !is_plain_windows("aux\\a.png")
+}
+
+test "a note's pictures get their room when it opens, and are drawn after that" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } { provide { Easel.Note } {
+        let s = album("Sea\n![one](img/a.png)\n![gone](img/b.png)\n![web](https://a.b/c.png)")?
+        assert s.pictures.len() == 2 && s.pictures[0].w == 40 && s.pictures[0].h == 20 && s.pictures[0].trouble == ""
+        assert s.pictures[1].trouble == "No picture here: img/b.png"
+        assert s.ed.lay.paras[1].below > 20.0 && s.ed.lay.paras[2].below > 0.0 && s.ed.lay.paras[3].below == 0.0
+        s.show_picture()
+        assert s.pictures[0].image == 1 && read("../easel") == "+40x20 "
+        // Then there is nothing left to do, whatever else gets written.
+        s.ed.type_text("The ")
+        s.see_pictures(false)
+        let near: Vec<u64> = []
+        assert s.next_picture(mut near) is .None && s.pictures[0].image == 1
+        s.open_note("Trip/Sea.md")
+        assert s.pictures[0].image == 1
+        s.fresh()
+        assert s.pictures.len() == 0 && s.spent == [1]
+        s.show_picture()
+        assert read("../easel") == "+40x20 -1 "
+    } }
+}
+
+test "a picture that changes or turns up later is noticed when the window comes back" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } { provide { Easel.Note } {
+        let s = album("Sea\n![one](img/a.png)\n![late](img/b.png)")?
+        s.focused = true
+        s.show_picture()
+        s.focus(false)
+        s.focus(true)
+        assert s.pictures[0].image == 1 && s.spent.len() == 0
+        s.focus(false)
+        paint_file("/notes/Trip/img/a.png", 30, 30)?
+        paint_file("/notes/Trip/img/b.png", 10, 10)?
+        s.focus(true)
+        assert s.pictures[0].h == 30 && s.pictures[0].image == 0 && s.pictures[1].trouble == "" && s.spent == [1]
+        s.show_picture()
+        s.show_picture()
+        assert read("../easel") == "+40x20 -1 +30x30 +10x10 "
+    } }
+}
+
+test "damaged pictures say so, once, and don't keep their room" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } { provide { Easel.Note } {
+        let s = album("Sea\n![x](cut.png)\n![x](text.png)\n![x](img/odd.png)")?
+        paint_file("/notes/Trip/whole.png", 200, 200)?
+        let bytes = std.sys.Fs.read("/notes/Trip/whole.png")?
+        bytes.truncate(bytes.len() / 2)
+        std.sys.Fs.write("/notes/Trip/cut.png", bytes)?
+        std.sys.write_text("/notes/Trip/text.png", "not a picture")?
+        paint_file("/notes/Trip/img/odd.png", 13, 13)?
+        for name in ["cut.png", "text.png"] { std.sys.Fs.set_times("/notes/Trip/${name}", .Now, .Now)? }
+        s.see_pictures(true)
+        for _ in 0..4u64 { s.show_picture() }
+        for p in s.pictures { assert p.trouble.starts_with("Can't show ") && p.image == 0 }
+        for i in 1..4u64 { assert s.ed.lay.paras[i].below < 50.0 }
+        let near: Vec<u64> = []
+        s.see_pictures(true)
+        assert s.next_picture(mut near) is .None && s.ed.lay.paras[1].below < 50.0
+    } }
+}
+
+test "a picture is found beside the note, or seen from the notes folder" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = album("Sea\n![x](pool/c.png) ![x](../up.png) ![x](/abs/d.png)")?
+        for dir in ["/notes/pool", "/abs"] { std.sys.Fs.make_dir_all(dir)? }
+        paint_file("/notes/pool/c.png", 5, 5)?
+        paint_file("/notes/up.png", 6, 6)?
+        paint_file("/abs/d.png", 7, 7)?
+        s.see_pictures(true)
+        assert s.pictures[0].w == 5 && s.pictures[1].w == 6 && s.pictures[2].w == 7
+    }
+}
+
+test "large pictures are made to fit the page and the screen, nearest first" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } { provide { Easel.Note } {
+        let text: str = "Sea\n"
+        for i in 1..5u64 { text.push("![x](${i}.png)\n") }
+        let s = album(text)?
+        for i in 1..5u64 { paint_file("/notes/Trip/${i}.png", 2000, 1000)? }
+        s.scale = 1.5
+        s.see_pictures(true)
+        let near: Vec<u64> = []
+        assert s.next_picture(mut near) == .Some((0, 960, 480)) && near == [0, 1, 2, 3]
+        s.show_picture()
+        assert s.pictures[0].image == 1 && s.pictures[0].wide == 960 && s.pictures[0].high == 480
+        assert s.next_picture(mut near) is .Some((1, _, _))
+        // On a screen with far more pixels it is made again.
+        s.scale = 3.0
+        assert s.next_picture(mut near) == .Some((0, 1920, 960))
+        s.show_picture()
+        assert read("../easel") == "+960x480 +1920x960 -1 "
+    } }
+}
+
+/// A picture `w` by `h` with its pixels numbered from the top left, turned upright.
+priv fn nums(w: u32, h: u32, turn: u8) -> str {
+    let pixels: Vec<u8> = []
+    for i in 1..7u8 { for _ in 0..4u64 { pixels.push(i) } }
+    let img = upright(image.Image { w, h, pixels: move pixels }, turn)
+    let out: str = "${img.w}x${img.h}:"
+    for i in 0..6u64 { out.push("${img.pixels[i * 4]}") }
+    out
+}
+
+test "cameras' notes on which way up a picture goes are followed" {
+    assert nums(3, 2, 1) == "3x2:123456" && nums(3, 2, 2) == "3x2:321654"
+    assert nums(3, 2, 3) == "3x2:654321" && nums(3, 2, 4) == "3x2:456123"
+    assert nums(3, 2, 5) == "2x3:142536" && nums(3, 2, 6) == "2x3:415263"
+    assert nums(3, 2, 7) == "2x3:635241" && nums(3, 2, 8) == "2x3:362514"
+    let head: [u8] = b"\xff\xd8\xff\xe0\x00\x04ab\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00"
+    assert orientation(head) == 6
+    let small: [u8] = b"\xff\xd8\xff\xe1\x00\x22Exif\x00\x00II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00"
+    assert orientation(small) == 8
+    // However it is cut off, it reads nothing it shouldn't.
+    for n in 0..small.len { let _ = orientation(small[0..n]) }
+}

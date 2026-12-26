@@ -19,7 +19,7 @@ pub fn State.delete(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics }
         s.tell("Not deleted: ${title} is read-only", false)
         return
     }
-    let at = s.row_here()
+    let near = s.neighbours()
     let name = s.note.name.clone()
     if name != "" {
         match try { s.note.discard()? } {
@@ -35,22 +35,38 @@ pub fn State.delete(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics }
         }
     }
     s.restock()
-    s.turn_to_nearest(at)
+    s.turn_to_first(near)
     s.show_place()
     if name != "" { s.tell("${title} is in the trash. Ctrl+Shift+D brings it back", false) }
 }
 
-/// Opens the note at `at` in the list, or else the closest that opens, or else a blank page.
-fn State.turn_to_nearest(mut s: State, at: u64) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+/// The notes to turn to when the open one goes, the best first: those below it in its folder, those
+/// above it there, then the same for the rest of the list, and last the ones in closed folders.
+fn State.neighbours(s: State) -> Vec<str> {
+    let at = s.row_here()
     let order: Vec<str> = []
-    for i in at..s.names.len() { order.push(s.names[i].clone()) }
-    let i = if at < s.names.len() { at } else { s.names.len() }
-    while i > 0 {
-        i -= 1
-        order.push(s.names[i].clone())
+    for same in [true, false] {
+        for i in at..s.lines.len() { if s.is_near(i, same) { order.push(s.lines[i].name.clone()) } }
+        let i = at
+        while i > 0 {
+            i -= 1
+            if s.is_near(i, same) { order.push(s.lines[i].name.clone()) }
+        }
     }
+    for name in s.names { if name != s.note.name { order.push(name.clone()) } }
+    order
+}
+
+/// Whether row `i` is another note, in the open one's folder or, without `same`, in a different one.
+fn State.is_near(s: State, i: u64, same: bool) -> bool {
+    let name = s.lines[i].name
+    !s.lines[i].folder && name != "" && name != s.note.name && (bloodnote.library.folder_of(name) == s.note.folder) == same
+}
+
+/// Opens the first of these notes that opens, or else a blank page.
+fn State.turn_to_first(mut s: State, order: Vec<str>) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     for name in order { if s.load(name) { return } }
-    s.turn_to_blank()
+    s.turn_to_blank("")
 }
 
 /// Brings back the note deleted last, and opens it.
@@ -76,7 +92,7 @@ pub fn State.undelete(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics
         .Err(e) => {
             // Someone emptied the trash, so go on to the one before it next time.
             if e.kind is .NotFound { s.trashed.truncate(last) }
-            s.tell("Can't bring back ${bloodnote.library.stem_of(name)}: ${e.kind.message()}", false)
+            s.tell("Can't bring back ${bloodnote.library.label_of(name)}: ${e.kind.message()}", false)
         }
     }
 }

@@ -143,7 +143,7 @@ pub struct Span { start: u64, end: u64, style: u8 }
 
 /// A link in a line, with everything that belongs to it, and the part of it that says where it goes.
 @derive(Copy, Eq, Show)
-struct Link { start: u64, end: u64, to: u64, to_end: u64 }
+struct Link { start: u64, end: u64, to: u64, to_end: u64, picture: bool = false }
 
 /// Stars, underscores or tildes in a row, which may open or close a style.
 @derive(Copy)
@@ -185,6 +185,14 @@ fn may_have_style(line: str, from: u64) -> bool {
         if (c == ':' || c == '.') && i >= from + 3 { return true }
     }
     false
+}
+
+/// Where the address of each picture in the line starts and ends. `from` is the marker's end.
+pub fn pictures(line: str, from: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    if !std.text.contains(line, "![") { return out }
+    for l in read_inline(line, from).links { if l.picture && l.to_end > l.to { out.push((l.to, l.to_end)) } }
+    out
 }
 
 /// Where the link around byte `off` goes, as it is written in the line.
@@ -259,7 +267,7 @@ fn read_inline(line: str, from: u64) -> Inline {
                 paint(mut style, at, text, MARK)
                 paint(mut style, text, i, LINK)
                 paint(mut style, i, past, MARK)
-                links.push(Link { start: at, end: past, to, to_end })
+                links.push(Link { start: at, end: past, to, to_end, picture })
                 // A link holds no other links, but a picture can be in one.
                 if !picture { open.clear() }
                 end = past

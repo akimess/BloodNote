@@ -91,7 +91,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
         let worn = was.font.clone()
         let ed = provide { bloodnote.editor.Metrics.Window(0) } { bloodnote.editor.Editor.open(note.saved, W, H, was.ty) }
         let theme = if was.paper { bloodnote.theme.paper() } else { bloodnote.theme.night() }
-        let s = State { theme, ed: move ed, note: move note, settings: place.clone(), wants_list: was.list, font: was.font.clone(), ty: was.ty, pins: was.pins.clone() }
+        let s = State { theme, ed: move ed, note: move note, settings: place.clone(), wants_list: was.list, font: was.font.clone(), ty: was.ty, pins: was.pins.clone(), unfolded: was.unfolded.clone() }
         s.restock()
         if was.list { provide { bloodnote.editor.Metrics.Window(0) } { s.show_list(true) } }
         if trouble != "" { s.tell(trouble, true) }
@@ -103,14 +103,14 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
                     kind: .Standard { initial_size: ui.app.Size.new(W, H), min: .Some(ui.app.Size.new(420.0, 320.0)) }
                     theme: if s.theme.dark { .Dark } else { .Light }
                 })
-                sh.on_change { w => .Window { w: w.w, h: w.h, focused: w.focused } }
+                sh.on_change { w => .Window { w: w.w, h: w.h, scale: w.scale, focused: w.focused } }
                 sh.on_close(.Quit)
                 if s.unsaved() { sh.every("save", std.time.millis(TICK_MS), .Tick) }
             },
             { _w, s, mut v => draw(s, mut v) },
             { mut s, move m, mut c =>
                 let host = s.host
-                provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Browser.System, Fonts.Window(host) } { update(mut s, move m, mut c) }
+                provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Browser.System, Fonts.Window(host), Easel.Window(host) } { update(mut s, move m, mut c) }
             },
         ) {
             if s.host == 0 {
@@ -119,8 +119,9 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
                 provide { Fonts.Window(host) } { dress_italics(mut r, worn) }
                 // The first layout had no window to measure with, so open the note again.
                 provide { bloodnote.editor.Metrics.Window(host) } { s.ed = bloodnote.editor.Editor.open(s.note.saved, s.ed.view_w, s.ed.view_h, s.ty) }
+                s.see_pictures(true)
                 provide { Fonts.Window(host) } { s.check_font() }
-                let _ = r.send(mut s, ui.app.MAIN, .Start, { mut s, move m, mut c => provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Browser.System, Fonts.Window(host) } { update(mut s, move m, mut c) } })
+                let _ = r.send(mut s, ui.app.MAIN, .Start, { mut s, move m, mut c => provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Browser.System, Fonts.Window(host), Easel.Window(host) } { update(mut s, move m, mut c) } })
                 r.invalidate_all()
             }
             let font = s.page_font()

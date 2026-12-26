@@ -1,5 +1,7 @@
-/// Notes on disk: one plain Markdown file each, all in one folder. Nothing here overwrites a file
-/// whose contents BloodNote has not seen.
+/// Notes on disk: one plain Markdown file each, in the notes folder or in folders inside it. Nothing
+/// here overwrites a file whose contents BloodNote has not seen.
+///
+/// A note's name is its path inside the notes folder, with `/` on every system: `Travel/Rome.md`.
 namespace bloodnote.library
 
 /// The longest file name, in bytes, before `.md`.
@@ -8,11 +10,15 @@ const LONGEST: u64 = 80
 const TRASH: str = ".trash"
 /// Files bigger than this are left alone: they are not notes.
 pub const BIGGEST: u64 = 8388608
+/// How many folders deep to look for notes.
+const DEEPEST: u64 = 16
 
 /// One open note and the file it lives in. A new note has no name until it is first saved.
 pub struct Note {
     dir: str
     name: str = ""
+    /// The folder it is in, or gets its file in, or nothing for the notes folder itself.
+    folder: str = ""
     /// The text as last read or written.
     saved: str = ""
     /// The file uses Windows line endings, which saving keeps.
@@ -46,13 +52,62 @@ pub fn folder() -> str needs { std.sys.Env } {
     std.path.join(home ?? ".", "Notes")
 }
 
-/// The names of the notes in `dir`, last changed first.
+/// The folder part of a note's name, or nothing for a note that is in no folder.
+pub fn folder_of(name: str) -> str {
+    let i = name.len()
+    while i > 0 { i -= 1; if name.byte(i) == '/' { return name[0..i].clone() } }
+    ""
+}
+
+/// The last part of a note's name or a folder's path.
+pub fn leaf_of(name: str) -> str {
+    let folder = folder_of(name)
+    if folder == "" { name.clone() } else { name[folder.len() + 1..name.len()].clone() }
+}
+
+/// What a note is called: its file's name without the folder and `.md`.
+pub fn label_of(name: str) -> str { stem_of(leaf_of(name)) }
+
+/// The name of file `leaf` in `folder`.
+fn within(folder: str, leaf: str) -> str { if folder == "" { leaf.clone() } else { "${folder}/${leaf}" } }
+
+/// The path of note or folder `name` inside `dir`, with the slashes this system uses.
+pub fn path_of(dir: str, name: str) -> str {
+    let out: str = dir.clone()
+    if name != "" { for part in name.split("/") { out = std.path.join(out, part) } }
+    out
+}
+
+/// The names of the notes in `dir` and the folders in it, last changed first. Hidden folders are
+/// left out, and so are links to folders, which could lead round in circles. Only `dir` itself has
+/// to be readable: one closed folder must not hide everything else.
 pub fn recent(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let found: Vec<(i64, str)> = []
-    for e in std.sys.Fs.list(dir)? {
-        if e.kind is .Dir || e.name.starts_with(".") || !std.text.lower(e.name).ends_with(".md") { continue }
-        // A file that goes away while we look is not a note any more.
-        if try { std.sys.Fs.stat(std.path.join(dir, e.name))? } is .Ok(st) { found.push((st.modified.ns, e.name.clone())) }
+    let level: Vec<str> = [""]
+    let depth: u64 = 0
+    while level.len() > 0 && depth <= DEEPEST {
+        let below: Vec<str> = []
+        for folder in level {
+            let here = path_of(dir, folder)
+            let all = match try { std.sys.Fs.list(here)? } {
+                .Ok(all) => move all
+                .Err(e) => { if folder == "" { fail e }; continue }
+            }
+            for e in all {
+                if e.name.starts_with(".") { continue }
+                let path = std.path.join(here, e.name)
+                // Folders that a cloud service keeps in step don't say here what they are.
+                if e.kind is .Dir || (e.kind is .Other && try { std.sys.Fs.stat(path)? } is .Ok(st) && st.kind is .Dir) {
+                    if !e.hidden { below.push(within(folder, e.name)) }
+                    continue
+                }
+                if !std.text.lower(e.name).ends_with(".md") { continue }
+                // A file that goes away while we look is not a note any more.
+                if try { std.sys.Fs.stat(path)? } is .Ok(st) { found.push((st.modified.ns, within(folder, e.name))) }
+            }
+        }
+        level = move below
+        depth += 1
     }
     found.sort_by { a, b => b.0.cmp(a.0) }
     let names: Vec<str> = []
@@ -72,11 +127,11 @@ pub fn latest(dir: str) -> Option<Note> needs { std.sys.Fs } fails { std.sys.IoE
 
 /// Reads one note. Answers nothing for a file that is missing, too big or not UTF-8 text.
 pub fn open(dir: str, name: str) -> Option<Note> needs { std.sys.Fs } {
-    let bytes = try { std.sys.Fs.read(std.path.join(dir, name))? } catch { std.sys.IoError { .. } => return .None }
+    let bytes = try { std.sys.Fs.read(path_of(dir, name))? } catch { std.sys.IoError { .. } => return .None }
     if bytes.len() > BIGGEST { return .None }
     let .Some(d) = decode(bytes) else { return .None }
-    let follows = named_after(stem_of(name), stem(d.text))
-    .Some(Note { dir: dir.clone(), name: name.clone(), saved: d.text.clone(), crlf: d.crlf, bom: d.bom, follows })
+    let follows = named_after(label_of(name), stem(d.text))
+    .Some(Note { dir: dir.clone(), name: name.clone(), folder: folder_of(name), saved: d.text.clone(), crlf: d.crlf, bom: d.bom, follows })
 }
 
 fn decode(bytes: Vec<u8>) -> Option<Decoded> {
@@ -100,7 +155,10 @@ fn Note.encode(n: Note, text: str) -> str {
     out
 }
 
-fn Note.path(n: Note) -> str { std.path.join(n.dir, n.name) }
+fn Note.path(n: Note) -> str { path_of(n.dir, n.name) }
+
+/// The folder on disk that the note's file is in.
+fn Note.home(n: Note) -> str { path_of(n.dir, n.folder) }
 
 fn Note.disk(n: Note) -> Disk needs { std.sys.Fs } fails { std.sys.IoError } {
     let bytes = try { std.sys.Fs.read(n.path())? } catch { e => if e.kind is .NotFound { return .Gone } else { fail e } }
@@ -130,7 +188,7 @@ pub fn Note.save(mut n: Note, text: str, settled: bool) -> Saved needs { std.sys
             how = .Apart(n.name.clone())
         } else {
             // Writing swaps in a new file, so go through a link to the file it points at.
-            std.sys.Fs.make_dir_all(n.dir)?
+            std.sys.Fs.make_dir_all(n.home())?
             let path = std.sys.Fs.resolve(n.path())?
             // Swapping would quietly get past a read-only mark, so look for one first.
             if is_protected(path) { return .Protected }
@@ -149,10 +207,11 @@ pub fn Note.is_protected(n: Note) -> bool needs { std.sys.Fs } {
     if try { std.sys.Fs.resolve(n.path())? } is .Ok(path) { is_protected(path) } else { false }
 }
 
-/// Moves the note's file to the trash, and answers the name it has there.
+/// Moves the note's file to the trash, and answers the name it has there. The trash has folders like
+/// those of the notes, so a file in it still shows where it was.
 pub fn Note.discard(n: Note) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let bin = std.path.join(n.dir, TRASH)
-    let kept = claim(bin, stem_of(n.name))?
+    let bin = path_of(std.path.join(n.dir, TRASH), n.folder)
+    let kept = claim(bin, label_of(n.name))?
     let to = std.path.join(bin, kept)
     try { std.sys.Fs.rename(n.path(), to)? } catch { e => {
         if e.kind is .NotFound {
@@ -163,19 +222,21 @@ pub fn Note.discard(n: Note) -> str needs { std.sys.Fs } fails { std.sys.IoError
             fail e
         }
     } }
-    kept
+    within(n.folder, kept)
 }
 
-/// Moves the file `kept` out of the trash again. It gets its old name, or that name with a number
-/// if another note has it now.
+/// Moves the file `kept` out of the trash again. It gets its old name and folder, or that name with a
+/// number if another note has it now.
 pub fn bring_back(dir: str, kept: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let now = claim(dir, stem_of(name))?
-    let to = std.path.join(dir, now)
-    try { std.sys.Fs.rename(std.path.join(std.path.join(dir, TRASH), kept), to)? } catch { e => {
+    let folder = folder_of(name)
+    let home = path_of(dir, folder)
+    let now = claim(home, label_of(name))?
+    let to = std.path.join(home, now)
+    try { std.sys.Fs.rename(path_of(std.path.join(dir, TRASH), kept), to)? } catch { e => {
         let _ = try { std.sys.Fs.remove(to)? }
         fail e
     } }
-    now
+    within(folder, now)
 }
 
 /// Whether someone marked the file read-only. Without permission bits, as in tests, nothing is.
@@ -184,35 +245,35 @@ pub fn is_protected(path: str) -> bool needs { std.sys.Fs } {
 }
 
 fn Note.write_new(mut n: Note, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let name = claim(n.dir, stem(text))?
-    let path = std.path.join(n.dir, name)
+    let leaf = claim(n.home(), stem(text))?
+    let path = std.path.join(n.home(), leaf)
     try { std.sys.write_text(path, n.encode(text))? } catch { e => {
         let _ = try { std.sys.Fs.remove(path)? }
         fail e
     } }
-    n.name = name.clone()
+    n.name = within(n.folder, leaf)
     n.follows = true
 }
 
 fn Note.rename(mut n: Note, want: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let now = stem_of(n.name)
+    let now = label_of(n.name)
     if named_after(now, want) { return }
     let from = n.path()
     // Where capitals do not matter, the new name is already taken by this very file.
     if std.text.lower(now) == std.text.lower(want) {
-        let name = "${want}.md"
-        for e in std.sys.Fs.list(n.dir)? { if e.name == name { return } }
-        std.sys.Fs.rename(from, std.path.join(n.dir, name))?
-        n.name = name.clone()
+        let leaf = "${want}.md"
+        for e in std.sys.Fs.list(n.home())? { if e.name == leaf { return } }
+        std.sys.Fs.rename(from, std.path.join(n.home(), leaf))?
+        n.name = within(n.folder, leaf)
         return
     }
-    let name = claim(n.dir, want)?
-    let to = std.path.join(n.dir, name)
+    let leaf = claim(n.home(), want)?
+    let to = std.path.join(n.home(), leaf)
     try { std.sys.Fs.rename(from, to)? } catch { e => {
         let _ = try { std.sys.Fs.remove(to)? }
         fail e
     } }
-    n.name = name.clone()
+    n.name = within(n.folder, leaf)
 }
 
 /// Makes an empty file no one else has, named `stem.md` or `stem 2.md` and so on. Names that
@@ -234,7 +295,7 @@ fn claim(dir: str, stem: str) -> str needs { std.sys.Fs } fails { std.sys.IoErro
     fail std.sys.io(.Exists, std.path.join(dir, stem))
 }
 
-pub fn stem_of(name: str) -> str { if name.len() > 3 { name[0..name.len() - 3].clone() } else { name.clone() } }
+fn stem_of(leaf: str) -> str { if leaf.len() > 3 { leaf[0..leaf.len() - 3].clone() } else { leaf.clone() } }
 
 /// Whether `now` is `want`, or `want` with a number to tell it from another note.
 fn named_after(now: str, want: str) -> bool {
@@ -275,7 +336,7 @@ fn plain(s: str) -> str {
 }
 
 /// Windows keeps these names for devices, whatever follows the first dot.
-fn is_reserved(title: str) -> bool {
+pub fn is_reserved(title: str) -> bool {
     let n: u64 = 0
     while n < title.len() && title.byte(n) != '.' { n += 1 }
     let head = std.text.lower(std.text.trim(title[0..n]))

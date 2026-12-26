@@ -143,3 +143,15 @@ test "a line full of marks is read quickly" {
         for s in spans(line, 0) { assert s.end > s.start && s.end <= line.len() }
     }
 }
+
+priv fn shown_in(line: str) -> str {
+    let out: str = ""
+    for (from, to) in pictures(line, 0) { out.push(line[from..to]); out.push("|") }
+    out
+}
+
+test "pictures are told from links, also inside one" {
+    assert shown_in("a ![one](a.png) b [no](b.png) ![](<c d.png> \"title\")") == "a.png|c d.png|"
+    assert shown_in("[![logo](logo.png)](https://a.b)") == "logo.png|"
+    assert shown_in("`![code](a.png)` \\![a](b) ![empty]()") == ""
+}

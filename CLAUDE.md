@@ -9,9 +9,9 @@ propose another language or toolkit.
 ## State
 
 Writing works (Markdown styling with to-do boxes and links, selection, clipboard, undo, two themes),
-and so do saving to plain `.md` files in the user's `Notes` folder, the list of notes at the side, quick
-search, finding words in the open note (Ctrl+F), pinned notes, a word count, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
-opens the note changed last, and remembers the settings, the list and the pins. Tables and pictures aren't drawn.
+and so do saving to plain `.md` files in the user's `Notes` folder and the folders in it, the list of notes
+at the side, pictures from this computer, quick search, finding words in the open note (Ctrl+F), pinned notes, a word count, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
+opens the note changed last, and remembers the settings, the list with its open folders, and the pins. Tables aren't drawn.
 
 **Set `BLOODNOTE_DIR` to a scratch folder whenever you run the app**, so tests never touch the user's
 real notes.
@@ -25,17 +25,18 @@ real notes.
 | `src/app/clipboard.blood` | Cutting, copying and pasting |
 | `src/app/browser.blood` | Opening links |
 | `src/app/lookup.blood` | Finding words in the open note: the bar's state and moving between matches |
-| `src/app/settings.blood` | The remembered settings, list and pins |
+| `src/app/pictures.blood` | Pictures in the open note: finding their files, reading and turning them, and which ones to keep ready |
+| `src/app/settings.blood` | The remembered settings, list, open folders and pins |
 | `src/app/fonts.blood` | The fonts on offer, and their italics |
 | `src/app/panes.blood` | The keys and the settings: what the two panels hold and do |
-| `src/notes/library.blood` | Notes on disk: reading, saving, naming |
-| `src/notes/notes.blood` | The list of notes, and moving between them |
+| `src/notes/library.blood` | Notes on disk: finding them in folders, reading, saving, naming |
+| `src/notes/notes.blood` | The list of notes and folders, and moving between notes |
 | `src/notes/search.blood` | Quick search: matching, ranking and opening |
 | `src/notes/pins.blood` | Pinned notes: their order, and keeping up with new names |
 | `src/notes/trash.blood` | Deleting notes and bringing them back |
 | `src/editor/buffer.blood` | Text, selection, undo |
-| `src/editor/markdown.blood` | Reading Markdown: kinds of lines, bold, links, code |
-| `src/editor/layout.blood` | Line wrapping, the type of each line, text measuring |
+| `src/editor/markdown.blood` | Reading Markdown: kinds of lines, bold, links, pictures, code |
+| `src/editor/layout.blood` | Line wrapping, the type of each line, room for pictures, text measuring |
 | `src/editor/format.blood` | Ctrl+B, Ctrl+I, to-dos, and links from pasted addresses |
 | `src/editor/find.blood` | Where words are in a text |
 | `src/editor/count.blood` | Counting words, without the Markdown |
@@ -51,6 +52,12 @@ real notes.
 
 Keep `package.blood` and `package.lock` in the main folder: Blood looks for sources below them. A file's
 `namespace` line, not its folder, decides what it belongs to.
+
+A note's name is its path inside the notes folder, with `/` on every system: `Travel/Rome.md`. Use
+`folder_of`, `label_of` and `path_of` in `library.blood` instead of cutting names up by hand.
+
+The app makes no network requests, and pictures must not change that. On Windows even a path such as
+`//server/a.png` contacts another computer, so `picture_file` refuses those.
 
 ## Commands
 

@@ -1,0 +1,153 @@
+namespace bloodnote
+
+/// The list as it reads: folders end in a slash, and each step in is a dot.
+priv fn drawn(s: State) -> str {
+    let out: str = ""
+    for i in 0..s.rows() {
+        let e = s.entry(i)
+        if i > 0 { out.push(", ") }
+        for _ in 0..e.depth { out.push(".") }
+        out.push(if e.here { "[${e.label}]" } else { e.label })
+        if e.folder { out.push("/") }
+    }
+    out
+}
+
+/// Three folders, one inside another, and two loose notes. The last one named changed last.
+priv fn cabinet() -> State needs { std.sys.Fs, bloodnote.editor.Metrics } fails { std.sys.IoError } {
+    for folder in ["", "Work", "travel", "travel/Italy"] { std.sys.Fs.make_dir_all(std.path.join(NOTES, folder))? }
+    for name in ["Work/Plan", "travel/Italy/Rome", "travel/Oslo", "travel/Bern", "B", "A"] {
+        let path = std.path.join(NOTES, "${name}.md")
+        std.sys.write_text(path, "${bloodnote.library.leaf_of(name)}\nbody")?
+        std.sys.Fs.set_times(path, .Now, .Now)?
+    }
+    let s = blank()
+    s.settings = "/state/settings.txt"
+    s.restock()
+    s
+}
+
+test "folders stand below the loose notes, and open and close with a click" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        assert drawn(s) == "[New note], A, B, travel/, Work/"
+        s.fold("travel")
+        assert drawn(s) == "[New note], A, B, travel/, .Bern, .Oslo, .Italy/, Work/"
+        s.fold("travel/Italy")
+        assert drawn(s) == "[New note], A, B, travel/, .Bern, .Oslo, .Italy/, ..Rome, Work/"
+        assert bloodnote.settings.read(s.settings).unfolded == ["travel", "travel/Italy"]
+        // Closing a folder hides all of it, and what was open inside is open again next time.
+        s.fold("travel")
+        assert drawn(s) == "[New note], A, B, travel/, Work/"
+        s.fold("travel")
+        assert drawn(s).contains("..Rome")
+    }
+}
+
+test "a closed folder shows that it has the open note" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        s.open_note("travel/Italy/Rome.md")
+        assert s.title() == "Rome" && drawn(s) == "A, B, [travel]/, Work/" && s.row_here() == 2
+        s.fold("travel")
+        assert drawn(s) == "A, B, travel/, .Bern, .Oslo, .[Italy]/, Work/" && s.row_here() == 5
+        s.fold("travel/Italy")
+        assert drawn(s) == "A, B, travel/, .Bern, .Oslo, .Italy/, ..[Rome], Work/" && s.row_here() == 6
+    }
+}
+
+test "folders that differ only in capitals, or start alike, stay apart" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = blank()
+        s.names = ["a/x/1.md", "A/2.md", "a b/3.md", "A/x/4.md", "a/5.md"]
+        s.unfolded = ["a", "A", "a/x", "A/x", "a b"]
+        s.relist()
+        assert drawn(s) == "[New note], A/, .2, .x/, ..4, a/, .5, .x/, ..1, a b/, .3"
+    }
+}
+
+test "stepping passes over folders and what is in the closed ones" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        s.open_note("B.md")
+        s.step(true)
+        assert s.title() == "B"
+        s.fold("travel")
+        for want in ["Bern", "Oslo", "Oslo"] {
+            s.step(true)
+            assert s.title() == want
+        }
+        // From a note in a closed folder it goes on from the folder.
+        s.open_note("travel/Italy/Rome.md")
+        s.step(false)
+        assert s.title() == "Oslo"
+    }
+}
+
+test "a new note is a loose one, or goes beside the open one when asked" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        s.fold("travel")
+        s.open_note("travel/Oslo.md")
+        s.fresh(true)
+        assert drawn(s) == "A, B, travel/, .[New note], .Bern, .Oslo, .Italy/, Work/"
+        s.ed.type_text("Lima\nsun")
+        assert s.keep(true) && s.note.name == "travel/Lima.md" && s.title() == "Lima"
+        assert drawn(s).contains(".[Lima], ") && s.rows() == 8
+        s.fresh()
+        s.ed.type_text("Loose")
+        assert s.keep(true) && s.note.name == "Loose.md"
+    }
+}
+
+test "deleting stays in the folder while it has other notes, and undoing it puts the note back there" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        s.fold("travel")
+        s.open_note("travel/Oslo.md")
+        s.delete()
+        assert s.title() == "Bern" && read(".trash/travel/Oslo.md") == "Oslo\nbody"
+        s.delete()
+        assert s.title() == "B"
+        s.undelete()
+        s.undelete()
+        assert s.note.name == "travel/Oslo.md" && drawn(s).contains("travel/") && s.trashed.len() == 0
+        // With nothing else in view, a note in a closed folder is still better than a blank page.
+        s.fold("travel")
+        for name in ["A.md", "B.md"] { s.open_note(name); s.delete() }
+        assert s.note.name.starts_with("travel/") || s.note.name.starts_with("Work/")
+    }
+}
+
+test "a pinned note leaves its folder for the top, and says where it is from" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        s.fold("travel")
+        s.open_note("travel/Oslo.md")
+        s.flip_pin()
+        assert drawn(s) == "[Oslo], A, B, travel/, .Bern, .Italy/, Work/" && s.entry(0).from == "travel"
+        s.fold("travel")
+        assert drawn(s) == "[Oslo], A, B, travel/, Work/"
+        // The pin follows a new name inside the folder.
+        s.ed.buf.move_to(0, false)
+        s.ed.type_text("Old ")
+        assert s.keep(true) && s.pins == ["travel/Old Oslo.md"] && s.held() == 1
+    }
+}
+
+test "search finds notes by their folder, below those that match by name" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        std.sys.write_text(std.path.join(NOTES, "Travel tips.md"), "Travel tips\nwater")?
+        s.start_search()
+        s.find.field.value = "trav"
+        s.seek()
+        assert s.find.hits.len() == 4 && s.find.hits[0].title == "Travel tips" && s.find.hits[0].folder == ""
+        s.find.field.value = "italy rome"
+        s.seek()
+        assert s.find.hits.len() == 1 && s.find.hits[0].title == "Rome" && s.find.hits[0].folder == "travel/Italy"
+        assert s.find.hits[0].after == "body"
+        s.open_hit(0)
+        assert s.note.name == "travel/Italy/Rome.md"
+    }
+}

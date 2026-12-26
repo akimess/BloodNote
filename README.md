@@ -58,12 +58,14 @@ Inside a long note, <kbd>Ctrl</kbd> <kbd>F</kbd> marks every place with the word
 
 ## Your notes are just files
 
-Each note is a plain `.md` file in the `Notes` folder in your home folder. There is no account, no cloud and no database, so any other editor can open them too.
+Each note is a plain `.md` file in the `Notes` folder in your home folder, or in folders inside it. There is no account, no cloud and no database, so any other editor can open them too.
 
 ```
 Notes/
 ├── Sunday bread.md      the first line names the file
-├── Packing list.md
+├── Travel/              folders open and close in the list
+│   ├── Rome.md
+│   └── harbour.jpg      a picture that Rome.md shows
 └── .trash/              deleted notes wait here
 ```
 
@@ -73,8 +75,12 @@ Notes/
 
 - **Names:** a note's file is renamed when its first line changes. Files you named yourself keep their
   names.
+- **Folders:** make folders and move notes with your file manager, and the list follows when you come
+  back to BloodNote. A folder shows up once there is a note in it. New notes are loose ones, unless you
+  press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>, which puts them beside the open note. Hidden
+  folders, and links to folders, are left out.
 - **Trash:** <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> brings back what you deleted since starting the
-  app. For older notes, move the file out of `.trash` yourself.
+  app. For older notes, move the file out of `.trash` yourself. It has the same folders as your notes.
 - **Another folder:** set `BLOODNOTE_DIR` to its path.
 - **Settings:** press <kbd>Ctrl</kbd> <kbd>,</kbd> for the theme, font, text size, line spacing and line
   width. You see each change on your own note. They are kept outside your notes, in
@@ -189,6 +195,7 @@ blood build -o build/bloodnote
 | Press | To |
 |---|---|
 | <kbd>Ctrl</kbd> <kbd>N</kbd> | New note |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> | New note in the same folder as the open one |
 | <kbd>Ctrl</kbd> <kbd>P</kbd> | Find a note by any words in it |
 | <kbd>Ctrl</kbd> <kbd>F</kbd> | Find words in the open note. <kbd>Enter</kbd> goes to the next place, <kbd>Shift</kbd> <kbd>Enter</kbd> to the one before |
 | <kbd>Ctrl</kbd> <kbd>&#92;</kbd> | Show or hide the list of notes |
@@ -220,10 +227,13 @@ The marks stay where you type them, only fainter, so what you see is what is in 
 | `- [ ] milk` &nbsp; `- [x] eggs` | To-dos, open and done |
 | `- one` &nbsp; `1. one` &nbsp; `> said` | Lists and quotes |
 | `[a page](https://example.com)` | Links. Plain web addresses work too |
+| `![the harbour](harbour.jpg)` | A picture, shown below its line |
 | `` `code` `` | Code in a line. Three backticks above and below make a block |
 | `---` | A line across the page |
 
-Tables and pictures aren't drawn yet and show as you wrote them. Only links to web pages and mail addresses open.
+Pictures can be PNG, JPEG, WebP, GIF or BMP files. Write where the file is, seen from the note or from the `Notes` folder. BloodNote never goes online, so pictures on the web stay links, and moving GIFs stand still.
+
+Tables aren't drawn yet and show as you wrote them. Only links to web pages and mail addresses open.
 
 ## Good to know
 

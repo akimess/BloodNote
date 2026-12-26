@@ -11,12 +11,18 @@ pub enum Msg {
     /// The window is up; give the page the keyboard.
     Start
     Editor(ui.InputEvent)
-    Window { w: f32, h: f32, focused: bool }
+    Window { w: f32, h: f32, scale: f32, focused: bool }
+    /// Get the next picture in the note ready.
+    ShowPicture
     /// Time to look at unsaved changes.
     Tick
     New
+    /// A new note in the same folder as the open one.
+    NewBeside
     /// Open the note in this file.
     Open(str)
+    /// Open or close this folder in the list.
+    Fold(str)
     /// Open the next note down the list, or up.
     Step { down: bool }
     /// Move the open note to the trash.
@@ -75,6 +81,14 @@ pub struct State {
     focused: bool = false
     win_w: f32 = W
     win_h: f32 = H
+    /// How many pixels a point has on this screen.
+    scale: f32 = 1.0
+    /// The pictures in the open note, and the `rev` they were last looked up at.
+    pictures: Vec<Picture> = []
+    seen: Option<u64> = .None
+    /// Pictures the window still holds but nobody needs, and whether another one is on its way.
+    spent: Vec<u64> = []
+    showing: bool = false
     /// The list of notes is showing.
     listing: bool = false
     /// The writer wants the list beside the page, whenever the window has room for that.
@@ -84,8 +98,12 @@ pub struct State {
     /// The writer has been told that settings can't be kept.
     forgetful: bool = false
     list_scroll: f32 = 0.0
-    /// The files in the notes folder: the pinned ones, then the others, last changed first.
+    /// The notes in the notes folder and the folders in it: the pinned ones, then the others, last
+    /// changed first.
     names: Vec<str> = []
+    /// The rows of the list, and the folders that are open in it.
+    lines: Vec<Row> = []
+    unfolded: Vec<str> = []
     /// The files of the pinned notes, also of those that are away.
     pins: Vec<str> = []
     parked: Vec<Parked> = []
@@ -125,8 +143,7 @@ pub fn State.unsaved(s: State) -> bool { s.ed.buf.rev != s.kept }
 
 /// The window's title: the note's file name, or the app's name before it has one.
 pub fn State.title(s: State) -> str {
-    let n = s.note.name.len()
-    if n > 3 { s.note.name[0..n - 3].clone() } else { "BloodNote" }
+    if s.note.name == "" { "BloodNote" } else { bloodnote.library.label_of(s.note.name) }
 }
 
 /// What the window is called. Linux takes the app's own name, which ties the window to its icon,
@@ -202,7 +219,10 @@ pub fn State.focus(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.
             if s.looking { s.recount() }
         }
     }
-    if on && !s.focused { s.restock() }
+    if on && !s.focused {
+        s.restock()
+        s.see_pictures(true)
+    }
     s.focused = on
 }
 
@@ -221,7 +241,7 @@ pub fn State.flip_theme(mut s: State) needs { std.sys.Fs } {
 /// at the cost of a warning about a note.
 fn State.remember(mut s: State) needs { std.sys.Fs } {
     if s.settings == "" { return }
-    let now = bloodnote.settings.Settings { paper: !s.theme.dark, list: s.wants_list, font: s.font.clone(), ty: s.ty, pins: s.pins.clone() }
+    let now = bloodnote.settings.Settings { paper: !s.theme.dark, list: s.wants_list, font: s.font.clone(), ty: s.ty, pins: s.pins.clone(), unfolded: s.unfolded.clone() }
     if try { bloodnote.settings.write(s.settings, now)? } is .Err(e) && !s.forgetful && !s.alarm {
         s.forgetful = true
         s.tell("Can't remember this for next time: ${e.kind.message()}", false)
@@ -262,10 +282,10 @@ fn past_first_line(text: str, caret: u64) -> bool {
     false
 }
 
-pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, Clipboard, Browser, Fonts, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, Clipboard, Browser, Fonts, Easel, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
     let told = s.notices
     // The bar belongs to the note on the page, and makes way for the other panels.
-    if s.looking && (msg is .New | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Show(_)) {
+    if s.looking && (msg is .New | .NewBeside | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Show(_)) {
         s.end_lookup()
         cmds.focus(editor_id())
     }
@@ -279,21 +299,28 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             s.carry_out(want)
             if s.looking { s.look_on() }
         }
-        .Window { w, h, focused } => {
+        .Window { w, h, scale, focused } => {
+            s.scale = if scale > 0.0 { scale } else { 1.0 }
             s.fit(w, h)
             s.focus(focused)
         }
+        .ShowPicture => {
+            s.showing = false
+            s.show_picture()
+        }
         .Tick => s.tick()
-        .New => {
+        .New | .NewBeside => {
+            let beside = msg is .NewBeside
             s.end_search()
             s.pane = .None
-            s.fresh()
+            s.fresh(beside)
             cmds.focus(editor_id())
         }
         .Open(name) => {
             s.open_note(name)
             cmds.focus(editor_id())
         }
+        .Fold(folder) => s.fold(folder)
         .Step { down } => s.step(down)
         .Delete => {
             s.delete()
@@ -356,6 +383,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         .UsualSize => s.usual_size()
         .Quit => if s.may_quit(std.sys.Clock.now() / 1000000) { cmds.quit() }
     }
+    s.tend_pictures(mut cmds)
     // A failed save stays on screen until it works. Anything else goes away by itself.
     if s.notices != told && !s.alarm && s.notice != "" { cmds.after(std.time.millis(NOTICE_MS), .Hush(s.notices)) }
 }

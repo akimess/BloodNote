@@ -20,12 +20,15 @@ pub struct Doc {
     name: str
     text: str
     title_low: str
+    folder_low: str
     text_low: str
 }
 
 pub struct Hit {
     name: str
     title: str
+    /// The folder the note is in, or nothing.
+    folder: str = ""
     /// The line that matches, or else the note's first line after its title.
     before: str
     found: str
@@ -44,18 +47,20 @@ pub struct Search {
 }
 
 pub fn Doc.new(name: str, text: str) -> Doc {
-    let title: str = if name.len() > 3 { name[0..name.len() - 3].clone() } else { name.clone() }
-    Doc { name: name.clone(), text: text.clone(), title_low: std.text.lower(title), text_low: std.text.lower(text) }
+    let title_low = std.text.lower(bloodnote.library.label_of(name))
+    let folder_low = std.text.lower(bloodnote.library.folder_of(name))
+    Doc { name: name.clone(), text: text.clone(), title_low, folder_low, text_low: std.text.lower(text) }
 }
 
 /// How well a note matches, or nothing if one of the words is missing. Names count for more than
-/// text, and the start of a word for more than its middle.
+/// folders, folders for more than text, and the start of a word for more than its middle.
 pub fn Doc.score(d: Doc, words: Vec<str>) -> Option<u64> {
     let sum: u64 = 0
     for w in words {
         sum += if d.title_low.starts_with(w) { 1000 }
             else if starts_a_word(d.title_low, w) { 800 }
             else if std.text.contains(d.title_low, w) { 600 }
+            else if starts_a_word(d.folder_low, w) { 100 }
             else if std.text.contains(d.text_low, w) { 1 }
             else { return .None }
     }
@@ -122,8 +127,7 @@ fn body_of(text: str) -> u64 {
 
 /// What to show for a note that matches.
 pub fn Doc.hit(d: Doc, words: Vec<str>) -> Hit {
-    let title: str = if d.name.len() > 3 { d.name[0..d.name.len() - 3].clone() } else { d.name.clone() }
-    let h = Hit { name: d.name.clone(), title, before: "", found: "", after: "", at: .None }
+    let h = Hit { name: d.name.clone(), title: bloodnote.library.label_of(d.name), folder: bloodnote.library.folder_of(d.name), before: "", found: "", after: "", at: .None }
     let body = body_of(d.text)
     let body_low = body_of(d.text_low)
     // A word the name does not explain says the most about why this note is here.

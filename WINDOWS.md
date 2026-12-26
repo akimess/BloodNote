@@ -25,6 +25,9 @@ What is known so far:
   98 the address came from Edge. Not tried on a real screen yet.
 - Checks 101 to 104 and the tests worked in that VM on the same day, with pinned notes and the word count in.
   Not tried on a real screen yet.
+- Checks 105 to 112 and the tests worked in that VM on 26 December 2026, with folders and pictures in. A folder
+  that leads back to itself was left out of the list, and Windows was never asked for the other computer named
+  in a picture's address. Not tried on a real screen yet, nor with folders kept in OneDrive.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -336,6 +339,14 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 102 | Change the first line of a pinned note, open another note, then close the app and start it again | The pin is on the note under its new name, also after the restart |
 | 103 | Delete a pinned note with Ctrl+D and bring it back with Ctrl+Shift+D | It is pinned again, in its old place |
 | 104 | Press Ctrl+Shift+W, then select a few words and press it again | The number of words and characters at the bottom, then those of the selection. They go away by themselves |
+| 105 | In the scratch folder, make `Travel\Italy` and put a note in each of the two folders. Go back to the app and open the list | `Travel` stands below the loose notes with an arrow. A click opens it, and shows its note and `Italy`, set in a little |
+| 106 | Open the note in `Italy`, close `Travel`, then close the app and start it again | The red mark is on `Travel` while it is closed. After the restart the same folders are open as before |
+| 107 | With a note in `Travel` open, press Ctrl+Shift+N, write a line and press Ctrl+N. Look in the folder | The new file is in `Travel`. The next blank page is a loose note |
+| 108 | Change the first line of a note in `Travel`, delete it with Ctrl+D and bring it back with Ctrl+Shift+D | The file is renamed in its folder, goes to `.trash\Travel`, and comes back to `Travel` |
+| 109 | Press Ctrl+P and type the name of a folder and a word of a note in it | The note is found, with its folder beside the title |
+| 110 | Put a photo and a PNG beside a note, and write `![a](photo.jpg)` and `![b](picture.png)` in it. Scroll, and press Page Down and Page Up | Both show below their lines, sharp and with round corners. Text above and below stays easy to edit |
+| 111 | Replace the photo with another one in Explorer, then delete it, and go back to the app each time | The new photo shows, then a line that says there is no picture |
+| 112 | Write `![c](con.png)` and `![d](//server/share/a.png)`, and watch the network meanwhile | Nothing shows below either line. No wait, and `Get-DnsClientCache` has no entry for `server`. Use a name never tried before, because Windows remembers the ones it could not find |
 
 Then measure, with the app open and untouched:
 

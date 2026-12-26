@@ -155,3 +155,21 @@ test "changing the type keeps the writer's place" {
         assert n.scroll == 0.0
     }
 }
+
+test "a page down stops at tall pictures on the way" {
+    provide { Metrics.Fixed } {
+        let text: str = ""
+        for i in 0..6u64 { text.push("line ${i}\n![x](big.jpg)\n") }
+        let e = Editor.open(text, 900.0, 700.0)
+        e.hang([Frame { address: "big.jpg", w: 4000.0, h: 3000.0 }])
+        let seen: Vec<u64> = []
+        for _ in 0..6u64 {
+            let _ = e.input(key(.PageDown, PLAIN))
+            seen.push(e.lay.locate(e.buf.sel.caret).para)
+        }
+        // A line and a picture are 558 points tall, and a page here is 572.
+        assert seen == [2, 4, 6, 8, 10, 12]
+        for _ in 0..6u64 { let _ = e.input(key(.PageUp, PLAIN)) }
+        assert e.lay.locate(e.buf.sel.caret).para == 0
+    }
+}

@@ -240,3 +240,65 @@ test "a note that grew past the paste limit still opens, and a huge file is left
         assert open(DIR, "Long.md") is .Some(_) && open(DIR, "Huge.md") is .None
     }
 }
+
+test "notes are found in folders, but not in hidden ones or through links to folders" {
+    provide { std.sys.MemFs } {
+        for name in ["Loose.md", "Travel/Rome.md", "Travel/Italy/Food.MD", ".trash/Old.md", ".obsidian/x.md", "Travel/photo.png"] {
+            std.sys.Fs.make_dir_all(path_of(DIR, folder_of(name)))?
+            std.sys.write_text(path_of(DIR, name), name)?
+            std.sys.Fs.set_times(path_of(DIR, name), .Now, .Now)?
+        }
+        std.sys.Fs.symlink(DIR, at("Round"))?
+        assert std.text.join(recent(DIR)?, ", ") == "Travel/Italy/Food.MD, Travel/Rome.md, Loose.md"
+        assert latest(DIR)? is .Some(n) && n.name == "Travel/Italy/Food.MD" && n.folder == "Travel/Italy"
+    }
+}
+
+test "a note in a folder keeps to it when it gets a new name, and when it is new" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(at("Travel"))?
+        std.sys.write_text(at("Rome.md"), "Rome\nloose")?
+        std.sys.write_text(path_of(DIR, "Travel/Rome.md"), "Rome\none")?
+        let .Some(n) = open(DIR, "Travel/Rome.md") else { assert false; return }
+        assert n.save("Paris\none", true)? is .Done
+        assert n.name == "Travel/Paris.md" && std.sys.Fs.read_text(path_of(DIR, "Travel/Paris.md"))? == "Paris\none"
+        assert n.save("PARIS\none", true)? is .Done
+        assert n.name == "Travel/PARIS.md" && label_of(n.name) == "PARIS"
+        let b = Note { dir: DIR, folder: "Travel/Italy" }
+        assert b.save("Rome\nnew", true)? is .Done
+        assert b.name == "Travel/Italy/Rome.md" && std.sys.Fs.read_text(at("Rome.md"))? == "Rome\nloose"
+        // Another program took the folder away, and saving brings it back.
+        std.sys.Fs.remove_tree(at("Travel"))?
+        assert b.save("Rome\nagain", true)? is .Done
+        assert std.sys.Fs.read_text(path_of(DIR, "Travel/Italy/Rome.md"))? == "Rome\nagain"
+    }
+}
+
+test "the trash has the same folders, and notes go back to where they were" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(at("Travel"))?
+        std.sys.write_text(path_of(DIR, "Travel/Rome.md"), "Rome")?
+        let .Some(n) = open(DIR, "Travel/Rome.md") else { assert false; return }
+        let kept = n.discard()?
+        assert kept == "Travel/Rome.md" && std.sys.Fs.read_text(path_of(DIR, ".trash/Travel/Rome.md"))? == "Rome"
+        // The folder may be gone by then.
+        std.sys.Fs.remove_tree(at("Travel"))?
+        assert bring_back(DIR, kept, n.name)? == "Travel/Rome.md"
+        assert std.sys.Fs.read_text(path_of(DIR, "Travel/Rome.md"))? == "Rome"
+    }
+}
+
+test "folders work on this computer's own disk" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        std.r#test.with_temp_dir("bloodnote") { root =>
+            let n = Note { dir: root.clone(), folder: "Поездки/日本" }
+            assert n.save("Tokyo\none", true)? is .Done
+            assert recent(root)? == ["Поездки/日本/Tokyo.md"]
+            assert n.save("Kyoto\none", true)? is .Done
+            assert recent(root)? == ["Поездки/日本/Kyoto.md"]
+            let kept = n.discard()?
+            assert recent(root)?.len() == 0 && bring_back(root, kept, n.name)? == "Поездки/日本/Kyoto.md"
+            assert open(root, "Поездки/日本/Kyoto.md") is .Some(back) && back.saved == "Kyoto\none"
+        }?
+    }
+}

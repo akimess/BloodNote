@@ -1,0 +1,344 @@
+/// The pictures in the open note. Their files are only read, and only from this computer: a picture on
+/// the web stays a link, so opening a note never tells anyone about it.
+namespace bloodnote
+
+/// Bigger files and pictures are left alone.
+const PIC_FILE: u64 = 67108864
+const PIC_PIXELS: u64 = 120000000
+/// From this many pixels on, a photo is read at half its size, which takes far less memory.
+const PIC_HALVE: u64 = 32000000
+/// How much of a file to read to learn its size.
+const PIC_HEAD: u64 = 131072
+/// How many bytes of pictures stay ready to draw before the ones out of view are let go.
+const PIC_ROOM: u64 = 100663296
+
+/// Holds pictures for drawing.
+pub service Easel {
+    /// Takes `w` by `h` pixels of four bytes. Answers their number, or zero if there is no room.
+    fn put(rgba: [u8], w: u64, h: u64) -> u64
+    fn drop(id: u64)
+}
+
+pub layer Easel.Window(host: u64): Easel needs { ui.WindowHost } {
+    fn put(rgba: [u8], w: u64, h: u64) -> u64 { if host == 0 { 0 } else { ui.WindowHost.image(host, 0, rgba, w, h) } }
+    fn drop(id: u64) { if host != 0 { let _ = ui.WindowHost.release_image(host, id) } }
+}
+
+/// One picture of the open note.
+pub struct Picture {
+    /// As it is written in the note, and the file that means.
+    address: str
+    path: str
+    /// When the file was changed, to notice a new version.
+    changed: i64 = 0
+    /// Its size in pixels, the right way up, and how the file says to turn it.
+    w: u64 = 0
+    h: u64 = 0
+    turn: u8 = 1
+    /// Why it can't be shown, or nothing.
+    trouble: str = ""
+    /// What the window draws, or zero before that is ready, and its size.
+    image: u64 = 0
+    wide: u64 = 0
+    high: u64 = 0
+}
+
+/// The file that a picture's address means, seen from the notes folder, or nothing if the address is
+/// not a picture on this computer.
+fn picture_file(address: str) -> Option<str> {
+    let a = unescaped(address)
+    let low = std.text.lower(a)
+    let known = false
+    for end in [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"] { if low.ends_with(end) { known = true } }
+    if !known || std.text.contains(a, "://") || low.starts_with("data:") || low.starts_with("file:") { return .None }
+    // On Windows, two slashes lead to other computers, and merely asking those for a file tells them
+    // who is asking.
+    if a.len() > 1 && is_slash(a.byte(0)) && is_slash(a.byte(1)) { return .None }
+    if std.os.target() is .Windows && !is_plain_windows(a) { return .None }
+    .Some(a)
+}
+
+fn is_slash(c: u8) -> bool { c == '/' || c == '\\' }
+
+/// Whether a path has no question marks, which can lead anywhere, and none of the names that
+/// Windows keeps for devices.
+fn is_plain_windows(path: str) -> bool {
+    if std.text.contains(path, "?") { return false }
+    for part in std.text.replace(path, "\\", "/").split("/") { if part != "" && bloodnote.library.is_reserved(part) { return false } }
+    true
+}
+
+/// An address without its `%20` and the backslashes in front of Markdown's signs.
+fn unescaped(address: str) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    let n = address.len()
+    while i < n {
+        let c = address.byte(i)
+        if c == '%' && i + 2 < n && hex(address.byte(i + 1)) is .Some(a) && hex(address.byte(i + 2)) is .Some(b) && a * 16 + b >= 32 {
+            out.push(a * 16 + b)
+            i += 3
+            continue
+        }
+        if c == '\\' && i + 1 < n && (address.byte(i + 1) == '(' || address.byte(i + 1) == ')' || address.byte(i + 1) == '_' || address.byte(i + 1) == ' ') { i += 1; continue }
+        out.push(c)
+        i += 1
+    }
+    std.text.from_utf8(out) ?? address
+}
+
+fn hex(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    let l = c | 32
+    if l >= 'a' && l <= 'f' { .Some(l - 'a' + 10) } else { .None }
+}
+
+/// Where the picture `file` is for a note in `folder`: beside the note, or else seen from the notes
+/// folder, which is how some programs write it.
+fn picture_path(dir: str, folder: str, file: str) -> str needs { std.sys.Fs } {
+    let beside = std.path.join(bloodnote.library.path_of(dir, folder), file)
+    if folder == "" || (std.sys.Fs.exists(beside) ?? false) { return beside }
+    let above = std.path.join(dir, file)
+    if std.sys.Fs.exists(above) ?? false { above } else { beside }
+}
+
+/// Reads up to `most` bytes of a file, its length, and when it was changed. Only plain files count:
+/// reading from a device could go on for ever.
+fn read_start(path: str, most: u64) -> (Vec<u8>, u64, i64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlock)?
+    let got = try {
+        let st = std.sys.Fs.stat_fd(fd)?
+        if !(st.kind is .File) { fail std.sys.io(.Invalid, path) }
+        let bytes = std.sys.Fs.read_exact_at(fd, 0, if st.len < most { st.len } else { most })?
+        (move bytes, st.len, st.modified.ns)
+    }
+    std.sys.Fs.close_quiet(move fd)
+    match got { .Ok(x) => move x, .Err(e) => fail e }
+}
+
+/// Looks up a picture's size, without reading all of it if that will do.
+fn learn(address: str, path: str) -> Picture needs { std.sys.Fs } {
+    let p = Picture { address: address.clone(), path: path.clone() }
+    let (head, len, changed) = match try { read_start(path, PIC_HEAD)? } {
+        .Ok(x) => move x
+        .Err(e) => {
+            p.trouble = if e.kind is .NotFound { "No picture here: ${address}" } else { "Can't open ${address}: ${e.kind.message()}" }
+            return p
+        }
+    }
+    p.changed = changed
+    p.trouble = "Can't show ${address}"
+    if len > PIC_FILE {
+        p.trouble = "${address} is too large to show"
+        return p
+    }
+    let caps = image.Caps { max_pixels: PIC_PIXELS }
+    let known = image.probe(head, caps)
+    if known is .None && len > head.len() {
+        let .Ok((all, _, _)) = try { read_start(path, PIC_FILE)? } else { return p }
+        known = image.probe(all, caps)
+    }
+    let .Some(h) = known else { return p }
+    if h.w.to_u64() * h.h.to_u64() > PIC_HALVE && !(h.format is .Jpeg) {
+        p.trouble = "${address} is too large to show"
+        return p
+    }
+    p.trouble = ""
+    p.turn = if h.format is .Jpeg { orientation(head) } else { 1 }
+    p.w = if p.turn > 4 { h.h } else { h.w }.to_u64()
+    p.h = if p.turn > 4 { h.w } else { h.h }.to_u64()
+    p
+}
+
+/// Which way up a JPEG goes, from 1 for as it is to 8. Cameras write this instead of turning the
+/// picture.
+fn orientation(b: [u8]) -> u8 {
+    let at: u64 = 2
+    while at + 10 < b.len && b[at] == 0xff && b[at + 1] != 0xda {
+        let size = pair(b, at + 2, true)
+        if b[at + 1] != 0xe1 || !b[at + 4..at + 10].eq(b"Exif\0\0") {
+            at += 2 + size
+            continue
+        }
+        let tiff = at + 10
+        if tiff + 8 > b.len { return 1 }
+        let big = b[tiff] == 'M'
+        let (hi, lo) = if big { (4u64, 6u64) } else { (6u64, 4u64) }
+        let dir = tiff + pair(b, tiff + hi, big) * 65536 + pair(b, tiff + lo, big)
+        if dir + 2 > b.len { return 1 }
+        for i in 0..pair(b, dir, big) {
+            let e = dir + 2 + i * 12
+            if e + 12 > b.len { return 1 }
+            if pair(b, e, big) == 0x0112 {
+                let turn = pair(b, e + 8, big)
+                return if turn >= 1 && turn <= 8 { turn.to_u8() } else { 1 }
+            }
+        }
+        return 1
+    }
+    1
+}
+
+fn pair(b: [u8], at: u64, big: bool) -> u64 {
+    if at + 1 >= b.len { return 0 }
+    if big { b[at].to_u64() * 256 + b[at + 1].to_u64() } else { b[at + 1].to_u64() * 256 + b[at].to_u64() }
+}
+
+/// Turns pixels the right way up.
+fn upright(move src: image.Image, turn: u8) -> image.Image {
+    if turn <= 1 || turn > 8 { return src }
+    let sw = src.w.to_u64()
+    let sh = src.h.to_u64()
+    let (w, h) = if turn > 4 { (sh, sw) } else { (sw, sh) }
+    let out: Vec<u8> = Vec.with_capacity(w * h * 4)
+    for y in 0..h {
+        for x in 0..w {
+            let (sx, sy) = match turn {
+                2 => (sw - 1 - x, y)
+                3 => (sw - 1 - x, sh - 1 - y)
+                4 => (x, sh - 1 - y)
+                5 => (y, x)
+                6 => (y, sh - 1 - x)
+                7 => (sw - 1 - y, sh - 1 - x)
+                _ => (sw - 1 - y, x)
+            }
+            let at = (sy * sw + sx) * 4
+            for k in 0..4 { out.push(src.pixels[at + k]) }
+        }
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move out }
+}
+
+/// Reads a picture and makes it `w` by `h` pixels, the right way up.
+fn develop(p: Picture, w: u64, h: u64) -> Option<image.Image> needs { std.sys.Fs } {
+    let .Ok((bytes, len, _)) = try { read_start(p.path, PIC_FILE)? } else { return .None }
+    if len > PIC_FILE { return .None }
+    let made = try {
+        let full = if p.w * p.h > PIC_HALVE {
+            image.jpeg_decode_with(bytes, image.Caps { max_pixels: PIC_PIXELS }, image.JpegOptions { scale: 4 })?
+        } else { image.decode(bytes, image.Caps { max_pixels: PIC_HALVE })? }
+        let (tw, th) = if p.turn > 4 { (h, w) } else { (w, h) }
+        // Turning comes last, when there is less to turn.
+        if tw < full.w.to_u64() || th < full.h.to_u64() { image.resample(full, tw.to_u32(), th.to_u32(), .Hamming)? } else { move full }
+    }
+    if made is .Ok(img) { .Some(upright(move img, p.turn)) } else { .None }
+}
+
+/// Finds out which pictures the note has now and makes room for them. With `again`, it also looks
+/// whether their files have changed.
+pub fn State.see_pictures(mut s: State, again: bool) needs { std.sys.Fs } {
+    let rev = s.ed.buf.rev
+    if !again && s.seen == .Some(rev) { return }
+    s.seen = .Some(rev)
+    let now: Vec<Picture> = []
+    let old = std.mem.replace(mut s.pictures, [])
+    let news = false
+    for address in s.ed.lay.addresses(s.ed.buf.text) {
+        let .Some(file) = picture_file(address) else { continue }
+        // Files are only looked at when something may have changed.
+        let k: Option<u64> = .None
+        for i in 0..old.len() { if old[i].address == address { k = .Some(i) } }
+        if !again && k is .Some(i) {
+            now.push(old[i].clone())
+            old[i].image = 0
+            continue
+        }
+        news = true
+        let path = picture_path(s.note.dir, s.note.folder, file)
+        let p = learn(address, path)
+        if k is .Some(i) && old[i].path == path && old[i].changed == p.changed && p.changed != 0 {
+            // It is still the same file, and may be on the page already.
+            now.push(old[i].clone())
+            old[i].image = 0
+        } else { now.push(move p) }
+    }
+    for p in old { if p.image != 0 { s.spent.push(p.image) } }
+    let changed = news || now.len() != old.len()
+    s.pictures = move now
+    if changed { s.hang_pictures() }
+}
+
+/// Gives every picture its room on the page.
+fn State.hang_pictures(mut s: State) {
+    let frames: Vec<bloodnote.editor.Frame> = []
+    for p in s.pictures { frames.push(bloodnote.editor.Frame { address: p.address.clone(), w: p.w.to_f32(), h: p.h.to_f32() }) }
+    s.ed.hang(move frames)
+}
+
+/// The next picture to get ready, and how many pixels wide and high: one in view, or else one that is
+/// less than a window away. `near` gets the ones that close.
+fn State.next_picture(s: State, mut near: Vec<u64>) -> Option<(u64, u64, u64)> {
+    if s.pictures.len() == 0 { return .None }
+    let best: Option<(u64, u64, u64)> = .None
+    let far: f32 = 0.0
+    let y = s.ed.top()
+    for p in s.ed.lay.paras {
+        let h = p.height(s.ed.lay.ty)
+        for pic in p.pics {
+            let .Some(k) = pic.frame else { continue }
+            let top = y + h - p.below + pic.y
+            let away = if top > s.ed.view_h { top - s.ed.view_h } else if top + pic.h < 0.0 { 0.0 - top - pic.h } else { 0.0 }
+            if k >= s.pictures.len() || away > s.ed.view_h { continue }
+            if !near.contains(k) { near.push(k) }
+            let q = s.pictures[k]
+            let w = (pic.w * s.scale + 0.5).to_u64()
+            let tall = (pic.h * s.scale + 0.5).to_u64()
+            if w > q.w || tall > q.h { w = q.w; tall = q.h }
+            // One made for a much smaller size is made again.
+            if q.trouble != "" || (q.image != 0 && w <= q.wide + q.wide / 4) { continue }
+            if best is .None || away < far { best = .Some((k, w, tall)); far = away }
+        }
+        y += h
+    }
+    best
+}
+
+/// Gets the next picture ready, if there is one, and lets go of what isn't needed.
+pub fn State.show_picture(mut s: State) needs { std.sys.Fs, Easel } {
+    s.clear_easel()
+    let near: Vec<u64> = []
+    let .Some((k, w, h)) = s.next_picture(mut near) else { return }
+    let id: u64 = 0
+    if develop(s.pictures[k], w, h) is .Some(img) { id = Easel.put(img.pixels, img.w.to_u64(), img.h.to_u64()) }
+    if s.pictures[k].image != 0 { Easel.drop(s.pictures[k].image) }
+    s.pictures[k].image = id
+    s.pictures[k].wide = w
+    s.pictures[k].high = h
+    if id == 0 {
+        // The file is damaged further in, so all it needs is room to say so.
+        s.pictures[k].trouble = "Can't show ${s.pictures[k].address}"
+        s.pictures[k].w = 0
+        s.pictures[k].h = 0
+        s.hang_pictures()
+        return
+    }
+    let used: u64 = 0
+    for p in s.pictures { if p.image != 0 { used += p.wide * p.high * 4 } }
+    if used <= PIC_ROOM { return }
+    for i in 0..s.pictures.len() {
+        if s.pictures[i].image == 0 || near.contains(i) { continue }
+        Easel.drop(s.pictures[i].image)
+        s.pictures[i].image = 0
+    }
+}
+
+/// Lets go of pictures that are no longer in the note.
+fn State.clear_easel(mut s: State) needs { Easel } {
+    for id in s.spent { Easel.drop(id) }
+    s.spent.clear()
+}
+
+/// Keeps up with the pictures after every message. They are read one at a time, so the text is there
+/// first and typing never waits for more than one of them.
+fn State.tend_pictures(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, Easel } {
+    s.see_pictures(false)
+    // Without a window there is nothing to draw on yet.
+    if s.host == 0 { return }
+    if s.spent.len() > 0 { s.clear_easel() }
+    if s.pictures.len() == 0 || s.showing { return }
+    let near: Vec<u64> = []
+    if s.next_picture(mut near) is .Some(_) {
+        s.showing = true
+        cmds.after(std.time.millis(1), .ShowPicture)
+    }
+}

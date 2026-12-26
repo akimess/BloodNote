@@ -1,0 +1,31 @@
+/// The colours of the title bar on Windows 11, so that it and the page look like one sheet. Windows only
+/// has a dark and a light grey of its own. Windows 10 can't do this, and keeps those.
+namespace bloodnote.titlebar
+
+/// The one Windows call this takes. The window is a plain number here.
+pub extern service Dwm {
+    fn set(window: u64, what: u32, @ptr value: [u32], size: u32) -> i32 = "DwmSetWindowAttribute"
+}
+
+const BORDER: u32 = 34
+const BAR: u32 = 35
+const TITLE: u32 = 36
+
+/// Gives the title bar of this program's window the colours of the theme.
+pub fn paint(t: bloodnote.theme.Theme) needs { Dwm, bloodnote.icon.Win } {
+    if !(std.os.target() is .Windows) { return }
+    let window = bloodnote.icon.window()
+    if window == 0 { return }
+    for (what, color) in [(BAR, t.bg), (TITLE, t.dim), (BORDER, t.edge)] {
+        // Windows 10 refuses, which leaves the bar as it was.
+        let _ = Dwm.set(window, what, [packed(color)], 4)
+    }
+}
+
+/// A colour the way Windows writes it down: blue, green, red.
+pub fn packed(c: ui.Color) -> u32 {
+    let r = ui.linear_to_srgb_u8(c.r).to_u32()
+    let g = ui.linear_to_srgb_u8(c.g).to_u32()
+    let b = ui.linear_to_srgb_u8(c.b).to_u32()
+    (b << 16) | (g << 8) | r
+}

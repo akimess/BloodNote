@@ -33,6 +33,7 @@ real notes.
 | `src/views/views.blood` | Everything drawn on screen |
 | `src/views/theme.blood` | Colours |
 | `src/views/icon.blood` | The window's icon on Windows |
+| `src/views/titlebar.blood` | The title bar's colours on Windows 11 |
 | `*_tests.blood` | Tests, beside the code they cover |
 | `assets/` | The bundled font, the app icon and the README's pictures |
 | `tools/` | Setup, build, install and release scripts |

@@ -1,0 +1,7 @@
+namespace bloodnote.titlebar
+
+test "the title bar gets the page's exact colour, in the order Windows wants" {
+    assert packed(ui.Color.from_rgb(0x123456, 1.0)) == 0x563412
+    assert packed(bloodnote.theme.night().bg) == 0x141515
+    assert packed(bloodnote.theme.paper().bg) == 0xeff5f8
+}

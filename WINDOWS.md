@@ -10,8 +10,9 @@ What is known so far:
   `reports/windows.md`, compare your results with it, then replace it with your own.
 - Not tried on Windows yet: pasting over selected text in a large note (check 76). Checks 1 to 69 and 73
   haven't been repeated since the clipboard changed.
-- Also not tried: Windows 10, other graphics cards, `build` putting `vcruntime140.dll` beside the app
-  (check 77), and Chinese, Japanese or Korean input.
+- Checks 78 and 79, and 77 for the app in `build`, worked on 26 December 2026 in a Windows 11 VM without a
+  graphics card. Not tried on a real screen yet.
+- Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
 
@@ -35,7 +36,8 @@ there:
 powershell -ExecutionPolicy Bypass -File tools\windows.ps1 doctor
 ```
 
-Install only what it lists as missing, after asking the user:
+Install only what it lists as missing, after asking the user, and in this order: Blood doesn't start on a
+new Windows until the C++ tools are in. Blood also needs Git to get its packages.
 
 ```powershell
 # Clang and lld-link
@@ -260,6 +262,13 @@ And the runtime, which a new Windows doesn't have:
 | # | Do this | Expect |
 |---|---|---|
 | 77 | Start the app from `build`, and run `(Get-Process BloodNote).Modules \| Where-Object ModuleName -like 'vcruntime*'`. After `install` (check 66), do the same with the installed app | `vcruntime140.dll` comes from the app's own folder both times |
+
+And the title bar, on Windows 11. Windows 10 keeps its own grey:
+
+| # | Do this | Expect |
+|---|---|---|
+| 78 | Start the app in each theme, and press Ctrl+T a few times | The title bar has exactly the page's colour, with a quieter title. It changes together with the page. Note if another colour flashes at the start |
+| 79 | Switch to another window and back, and point at the three buttons | The bar keeps its colour, and the title and buttons are easy to see in both themes |
 
 Then measure, with the app open and untouched:
 

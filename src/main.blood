@@ -43,7 +43,7 @@ fn fonts_beside(exe: str, flavor: std.path.PathFlavor) -> str {
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let fonts = provide { WinProgram } { font_dir() }
-    provide { ui.WindowHost, WinClipboard, bloodnote.icon.Win } {
+    provide { ui.WindowHost, WinClipboard, bloodnote.icon.Win, bloodnote.titlebar.Dwm } {
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         r.font(bloodnote.editor.FACE_TEXT, std.path.join(fonts, "iAWriterQuattroS-Regular.ttf"))
@@ -64,6 +64,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
         if was.list { provide { bloodnote.editor.Metrics.Window(0) } { s.show_list(true) } }
         if trouble != "" { s.tell(trouble, true) }
         let shown: f32 = 0.0
+        let painted: Option<bloodnote.theme.Theme> = .None
         while r.next(
             mut s,
             { s, mut sh =>
@@ -93,6 +94,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
             if s.scale != shown {
                 shown = s.scale
                 bloodnote.icon.show()
+            }
+            if painted != .Some(s.theme) {
+                painted = .Some(s.theme)
+                bloodnote.titlebar.paint(s.theme)
             }
         }
         if r.has_open_error(ui.app.MAIN) { 2 } else { 0 }

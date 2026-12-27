@@ -23,8 +23,8 @@ pub enum Msg {
     Open(str)
     /// A new note in this folder.
     NewIn(str)
-    /// Ask for the name of a new folder, or put that away.
-    NameFolder
+    /// Ask for the name of a new folder in this one, or put that away. Nothing means in no folder.
+    NameFolder(str)
     /// Keyboard shortcut: open list if hidden and start naming a new folder.
     NewFolderKey
     /// Start renaming an existing folder.
@@ -161,6 +161,8 @@ pub struct State {
     stale: bool = false
     /// The field for a new or renamed folder's name is up.
     naming: bool = false
+    /// The folder around the new one, or the one that gets another name.
+    naming_in: str = ""
     renaming_folder: str = ""
     folder_field: ui.TextField = ui.TextField {}
     /// Move-note modal state.
@@ -412,7 +414,7 @@ fn past_first_line(text: str, caret: u64) -> bool {
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, Clipboard, Browser, Fonts, Easel, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
     let told = s.notices
     // The bar belongs to the note on the page, and makes way for the other panels.
-    if s.looking && (msg is .New | .NewBeside | .NewIn(_) | .NameFolder | .NewFolderKey | .RenameFolder(_) | .MoveNote | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Show(_)) {
+    if s.looking && (msg is .New | .NewBeside | .NewIn(_) | .NameFolder(_) | .NewFolderKey | .RenameFolder(_) | .MoveNote | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Show(_)) {
         s.end_lookup()
         cmds.focus(editor_id())
     }
@@ -457,15 +459,15 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             s.fresh_in(folder)
             cmds.focus(editor_id())
         }
-        .NameFolder => {
-            s.name_folder()
+        .NameFolder(folder) => {
+            s.name_folder(folder)
             if s.naming { cmds.focus(folder_id()) }
         }
         .NewFolderKey => {
             s.close_overlays()
             if !s.listing { s.show_list(true) }
             s.end_folder()
-            s.naming = true
+            s.name_folder("")
             cmds.focus(folder_id())
         }
         .RenameFolder(folder) => {
@@ -473,7 +475,10 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             cmds.focus(folder_id())
         }
         .EndFolder => s.end_folder()
-        .FolderName(change) => { let _ = s.folder_field.apply_change(change) }
+        .FolderName(change) => {
+            let _ = s.folder_field.apply_change(change)
+            s.show_field()
+        }
         .MakeFolder => s.make_folder()
         .DropFolder(folder) => {
             s.drop_folder(folder)

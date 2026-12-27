@@ -20,7 +20,8 @@ priv fn send(mut w: ui.Scene<Msg>, mut s: State, ev: ui.Input) {
                 .DropFolder(folder) => s.notice = "drop ${folder}"
                 .RenameFolder(folder) => s.notice = "rename ${folder}"
                 .Fold(folder) => s.notice = "fold ${folder}"
-                .NameFolder => s.name_folder()
+                .NameFolder(folder) => provide { std.sys.MemFs } { s.name_folder(folder) }
+                .Find => s.notice = "find"
                 .EndFolder => s.end_folder()
                 .MakeFolder => s.notice = "make ${s.folder_field.value}"
                 .FolderName(change) => { let _ = s.folder_field.apply_change(change) }
@@ -87,7 +88,7 @@ test "clicks and the wheel reach the list or the page, whichever is under the po
     send(mut w, mut s, .Wheel { x: 600.0, y: 300.0, dy: 60.0 })
     assert s.ed.scroll > 0.0
     // The row under the pointer is the one that opens.
-    let row = ((300.0 - LIST_ABOVE + s.list_scroll) / ROW_H).to_u64()
+    let row = s.row_at(300.0 - HEAD + s.list_scroll)
     let want = s.entry(row).name
     send(mut w, mut s, .Down { x: 100.0, y: 300.0 })
     send(mut w, mut s, .Up { x: 100.0, y: 300.0 })
@@ -99,7 +100,7 @@ test "clicks and the wheel reach the list or the page, whichever is under the po
 }
 
 test "text sits in the middle of its row in the page, the list and the notice" {
-    let rows: Vec<(f32, f32)> = [(17.0, 30.0), (21.0, 36.0), (27.0, 42.0), (15.0, ROW_H), (14.0, NOTICE_LINE)]
+    let rows: Vec<(f32, f32)> = [(17.0, 30.0), (21.0, 36.0), (27.0, 42.0), (15.0, ROW_H), (15.0, HEAD), (14.0, NOTICE_LINE)]
     // The page in every size and spacing it can have.
     for size in bloodnote.editor.SMALLEST..bloodnote.editor.LARGEST + 1 {
         for spacing in [bloodnote.editor.Step.Less, .Normal, .More] {
@@ -274,6 +275,9 @@ priv fn list_page() -> State {
     s
 }
 
+/// Where row `i` is on screen, at half its height.
+priv fn row_y(s: State, i: u64) -> f32 { HEAD + s.lines[i].at + ROW_H * 0.5 - s.list_scroll }
+
 test "the buttons above the list work, also with titles scrolled under them" {
     let sh = ui.FakeShell {}
     for scroll in [0.0f32, 600.0, 99999.0] {
@@ -282,11 +286,13 @@ test "the buttons above the list work, also with titles scrolled under them" {
         // A new window each time: this one only draws again after an input.
         let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
-        let y = CORNER + BUTTON * 0.5
-        click(mut w, mut s, LIST_LEFT + 6.0, y)
-        assert s.notice == "new"
+        let y = HEAD * 0.5
+        for (after, want) in [(1u64, "new"), (2u64, "find")] {
+            click(mut w, mut s, head_button_x(after) + HEAD_BUTTON * 0.5, y)
+            assert s.notice == want
+        }
         // Beside the buttons nothing happens to the titles under the strip, and the page gets the keyboard back.
-        for (x, y) in [(PANEL - 8.0, y), (LIST_LEFT + 6.0, 5.0f32)] {
+        for (x, y) in [(PANEL - 4.0, y), (40.0f32, y), (40.0f32, 5.0f32), (40.0f32, HEAD - 3.0)] {
             s.notice = ""
             click(mut w, mut s, x, y)
             assert s.notice == "rest"
@@ -296,6 +302,8 @@ test "the buttons above the list work, also with titles scrolled under them" {
         let was = s.list_scroll
         send(mut w, mut s, .Wheel { x: 100.0, y: 20.0, dy: if scroll > 600.0 { -36.0 } else { 36.0 } })
         assert s.list_scroll != was && s.ed.scroll == 0.0
+        click(mut w, mut s, head_button_x(0) + HEAD_BUTTON * 0.5, y)
+        assert s.naming && s.naming_in == "" && s.list_scroll == 0.0
     }
 }
 
@@ -309,26 +317,61 @@ test "a click below the last title gives the page the keyboard back" {
     assert s.notice == "rest" && s.note.name == "" && s.ed.buf.sel.caret == 0
 }
 
-test "the field for a folder's name covers no title at the top of the list" {
+test "clicks open the row they are on, also below the gaps" {
     let s = list_page()
-    s.name_folder()
+    // From the last row up, so that nothing scrolls away.
+    s.scroll_list(0.0)
     let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    assert s.entry(0).label == "Bare" && s.entry(1).label == "Full" && s.lines[2].gap > 0.0
+    for (row, want) in [(0u64, "fold Bare"), (1u64, "fold Full")] {
+        click(mut w, mut s, 60.0, row_y(s, row))
+        assert s.notice == want
+    }
+    // The gap itself belongs to nothing.
+    s.notice = ""
+    click(mut w, mut s, 60.0, HEAD + s.lines[2].at - GROUP_GAP * 0.5)
+    assert s.notice == "rest" && s.note.name == ""
+    for i in 3..9u64 {
+        let want = s.lines[i].name.clone()
+        click(mut w, mut s, 60.0, row_y(s, i))
+        assert want != "" && s.note.name == want
+    }
+}
+
+test "the field for a folder's name stands in the list, with room of its own" {
+    let s = list_page()
+    provide { std.sys.MemFs } { s.name_folder("Full") }
+    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    assert s.field_row() == .Some(2) && s.entry(3).name == "Full/x.md"
+    let y = row_y(s, 2)
     // On the field, and at its edges.
-    for x in [6.0f32, 100.0, PANEL - 4.0] { click(mut w, mut s, x, HEAD + ROW_H * 0.5) }
+    for x in [6.0f32, 100.0, PANEL - 6.0] { click(mut w, mut s, x, y) }
     assert s.naming && s.note.name == "" && s.ed.buf.sel.caret == 0
-    click(mut w, mut s, 100.0, LIST_ABOVE + ROW_H * 1.5)
-    assert s.note.name == "n100.md"
+    click(mut w, mut s, 100.0, y)
+    assert w.focused() == folder_id()
+    // What is typed goes on arriving when the list has scrolled away, and brings the field back.
+    send(mut w, mut s, .Wheel { x: 100.0, y: 400.0, dy: 900.0 })
+    assert s.list_scroll > 900.0 && w.focused() == folder_id()
+    send(mut w, mut s, .Commit { text: "Zoo" })
+    assert s.folder_field.value == "Zoo" && w.focused() == folder_id()
+    s.show_field()
+    assert s.list_scroll <= s.lines[2].at
+    send(mut w, mut s, .Wheel { x: 100.0, y: 400.0, dy: -9999.0 })
+    click(mut w, mut s, 100.0, row_y(s, 3))
+    assert s.note.name == "Full/x.md"
 }
 
 test "in the field for a folder's name, Enter makes it and Escape only puts the field away" {
     let s = list_page()
-    s.name_folder()
+    provide { std.sys.MemFs } { s.name_folder("") }
     let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
-    click(mut w, mut s, 100.0, HEAD + ROW_H * 0.5)
+    click(mut w, mut s, 100.0, row_y(s, 0))
     assert w.focused() == folder_id()
     send(mut w, mut s, .Commit { text: "Zoo" })
     send(mut w, mut s, .Key { key: .Enter })
@@ -340,25 +383,26 @@ test "in the field for a folder's name, Enter makes it and Escape only puts the 
     assert s.notice == "hide"
 }
 
-test "a folder's row has signs with clicks of their own" {
-    let s = list_page()
-    s.scroll_list(99999.0)
-    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+test "a folder's row has buttons with clicks of their own" {
     let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
-    let full = s.rows() - 1
-    let bare = full - 1
-    assert s.entry(full).label == "Full" && s.entry(bare).empty
-    let third = SIGN_THIRD + SIGN * 0.5
-    let first = SIGN_FIRST + SIGN * 0.5
-    let last = SIGN_LAST + SIGN * 0.5
-    for (row, x, want) in [(full, 60.0f32, "fold Full"), (full, third, "rename Full"), (full, first, "new in Full"), (full, last, "fold Full"), (bare, 60.0, "new in Bare"), (bare, third, "rename Bare"), (bare, first, "drop Bare"), (bare, last, "new in Bare")] {
-        s.notice = ""
-        let y = LIST_ABOVE + (row.to_f32() + 0.5) * ROW_H - s.list_scroll
-        // Some signs only show, and only take clicks, once the pointer is on their row.
-        send(mut w, mut s, .Move { x, y })
-        click(mut w, mut s, x, y)
-        assert s.notice == want
+    // With the pointer already there, and with a click out of nowhere, as after typing.
+    for hover in [true, false] {
+        let s = list_page()
+        let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+        assert s.entry(1).label == "Full" && !s.entry(1).empty && s.entry(0).empty
+        let mid = SIGN * 0.5
+        for (row, x, want) in [(1u64, 60.0f32, "fold Full"), (1u64, sign_x(2) + mid, "rename Full"), (1u64, sign_x(1) + mid, "new in Full"), (1u64, sign_x(3) + mid, "fold Full"), (0u64, 60.0f32, "fold Bare"), (0u64, sign_x(3) + mid, "drop Bare"), (0u64, sign_x(2) + mid, "rename Bare"), (0u64, sign_x(1) + mid, "new in Bare")] {
+            s.notice = ""
+            let y = row_y(s, row)
+            if hover { send(mut w, mut s, .Move { x: LIST_EDGE + x, y }) }
+            click(mut w, mut s, LIST_EDGE + x, y)
+            assert s.notice == want
+        }
+        let y = row_y(s, 1)
+        if hover { send(mut w, mut s, .Move { x: LIST_EDGE + sign_x(0) + mid, y }) }
+        click(mut w, mut s, LIST_EDGE + sign_x(0) + mid, y)
+        assert s.naming && s.naming_in == "Full" && s.field_row() == .Some(2)
     }
 }
 

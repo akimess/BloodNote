@@ -6,15 +6,18 @@ const QUERY: str = "query"
 /// Height of a message of one line, and of each line in it.
 const NOTICE_H: f32 = 48.0
 const NOTICE_LINE: f32 = 22.0
-const LIST_LEFT: f32 = 30.0
+/// The space beside the rows of the list, where the arrows and pins start in a row, and the room for them.
+const LIST_EDGE: f32 = 8.0
+const LIST_LEFT: f32 = 10.0
+const LIST_SLOT: f32 = 20.0
 /// How much further in the notes of a folder stand, down to a depth where titles would get too short.
-const NEST: f32 = 14.0
-const NEST_MOST: u64 = 5
-/// The room for a small sign at the end of a folder's row, and where the signs stand.
+const NEST: f32 = 18.0
+const NEST_MOST: u64 = 6
+const LEVELS: [str; 6] = ["l0", "l1", "l2", "l3", "l4", "l5"]
+/// The room for a button in a folder's row, the space beside the last one, and the buttons above the list.
 const SIGN: f32 = 24.0
-const SIGN_LAST: f32 = PANEL - 35.0
-const SIGN_FIRST: f32 = PANEL - 59.0
-const SIGN_THIRD: f32 = PANEL - 83.0
+const SIGN_EDGE: f32 = 4.0
+const HEAD_BUTTON: f32 = 30.0
 /// The bar for finding words in the note: its size, its distance from the corner, and room for the count.
 const LOOKUP_W: f32 = 380.0
 const LOOKUP_H: f32 = 44.0
@@ -38,7 +41,7 @@ pub fn replace_id() -> ui.Id { ui.key("root").child("lookup").child("bar").child
 pub fn move_id() -> ui.Id { ui.key("root").child("move").child("place").child("frame").child("panel").child("top").child("in").child(QUERY) }
 
 /// The field for a new folder's name.
-pub fn folder_id() -> ui.Id { ui.key("root").child("notes").child("head").child("name").child(QUERY) }
+pub fn folder_id() -> ui.Id { ui.key("root").child("notes").child("name").child("box").child(QUERY) }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
@@ -374,13 +377,11 @@ fn draw_hit(h: Hit, query_words: Vec<str>, row: u64, picked: bool, w: f32, t: bl
     }
 }
 
-/// The titles of all notes: the pinned ones above a thin line, the others, last changed first, and the
-/// folders with their notes.
+/// The list: the pinned notes, the folders with what is in them, and the notes in no folder.
 fn draw_list(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let rows = s.rows()
-    let above = LIST_ABOVE - s.list_scroll
-    let first: u64 = if above < 0.0 { (0.0 - above / ROW_H).to_u64() } else { 0 }
-    let end = ((s.win_h - above) / ROW_H).to_u64() + 1
+    let first = s.row_at(s.list_scroll)
+    let end = s.row_at(s.list_scroll + s.win_h - HEAD) + 1
     if end > rows { end = rows }
     if first > end { first = end }
     if s.covers() {
@@ -388,13 +389,14 @@ fn draw_list(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
         v.on_click(.HideList)
     }
     v.stack("notes", ui.Box { w: .Fixed(PANEL), h: .Fill, style: v.style(ui.Style { bg: .Some(t.panel) }) }) { mut v =>
-        let at = ui.ListAt { first, end, anchor: first, top: above + first.to_f32() * ROW_H, count: rows, ..ui.ListAt.none() }
+        let top = if first < rows { HEAD + s.lines[first].at - s.lines[first].gap - s.list_scroll } else { HEAD }
+        let at = ui.ListAt { first, end, anchor: first, top, count: rows, ..ui.ListAt.none() }
         v.list("rows", ui.Box { w: .Fill, h: .Fill }, at) { mut v =>
-            let top = s.held()
-            for i in first..end { draw_entry(s.entry(i), i, i + 1 == top && top < rows, t, mut v) }
+            for i in first..end { draw_entry(s.entry(i), i, s.lines[i].gap, t, mut v) }
         }
+        if s.field_row() is .Some(i) { draw_name(s, i, t, mut v) }
         draw_head(s, t, mut v)
-        let list_total = LIST_ABOVE + rows.to_f32() * ROW_H + LIST_BELOW
+        let list_total = s.list_height()
         if list_total > s.win_h {
             let track = s.win_h - HEAD - 12.0
             let thumb_h = track * s.win_h / list_total
@@ -412,26 +414,16 @@ fn draw_list(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     }
 }
 
-/// The top of the list: the buttons for a new note and a new folder, and the field for the folder's
-/// name. The titles go under it when they scroll up.
+/// The top of the list: its name, and the buttons for finding a note and for making a note or a
+/// folder. The titles go under it when they scroll up.
 fn draw_head(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
-    let h = HEAD + if s.naming { ROW_H } else { 0.0 }
-    v.stack("head", ui.Box { w: .Fill, h: .Fixed(h), style: v.style(ui.Style { bg: .Some(t.panel) }) }) { mut v =>
-        let pad = ui.Insets { left: LIST_LEFT - NEW_PAD, top: CORNER, right: 0.0, bottom: 0.0 }
-        v.row("new", ui.Box { w: .Fill, h: .Fixed(CORNER + BUTTON), pad }) { mut v =>
-            draw_new("note", "+ Note", false, .New, t, mut v)
-            draw_new("folder", "+ Folder", s.naming, .NameFolder, t, mut v)
-        }
-        if s.naming {
-            // The field has room of its own beside its text.
-            v.row("name", ui.Box { w: .Fill, h: .Fixed(h), pad: ui.Insets { left: LIST_LEFT - NEW_PAD, top: HEAD, right: 12.0, bottom: 4.0 } }) { mut v =>
-                v.key(.Enter, ui.Mods {}, .MakeFolder)
-                let look = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.folder_field.value == "" { t.dim } else { t.text }), caret_ink: .Some(t.accent), font: app_font(15.0) }
-                let placeholder = if s.renaming_folder != "" { "Rename folder" } else { "Folder name" }
-                v.text_field(QUERY, placeholder, s.folder_field, ui.FieldSpec { h: .Fixed(ROW_H - 4.0), style: v.style(look) }) { move c => .FolderName(move c) }
-            }
-        }
-        if s.naming || s.list_scroll > LIST_ABOVE - HEAD { block("rule", 0.0, h - 1.0, PANEL, 1.0, ui.Style { bg: .Some(t.edge) }, mut v) }
+    v.stack("head", ui.Box { w: .Fill, h: .Fixed(HEAD), style: v.style(ui.Style { bg: .Some(t.panel) }) }) { mut v =>
+        let font = ui.Font.sized(15.0, FACE_APP_BOLD)
+        line_of("title", "Notes", LIST_EDGE + LIST_LEFT, 80.0, HEAD, ui.Style { font, color: .Some(t.text) }, mut v)
+        draw_head_button("find", "Find a note", .Find, 2, .Find, t, mut v)
+        draw_head_button("note", "New note", .Note, 1, .New, t, mut v)
+        draw_head_button("folder", "New folder", .Folder, 0, .NameFolder(""), t, mut v)
+        if s.list_scroll > 0.0 { block("rule", 0.0, HEAD - 1.0, PANEL, 1.0, ui.Style { bg: .Some(t.edge) }, mut v) }
     }
     // Clicks beside the buttons stay off the titles that are under here.
     v.on_input { move e =>
@@ -442,111 +434,114 @@ fn draw_head(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     }
 }
 
-/// The space around the words on a button.
-const NEW_PAD: f32 = 8.0
+/// The left side of the button above the list with `after` others to the right of it.
+fn head_button_x(after: u64) -> f32 { PANEL - LIST_EDGE - HEAD_BUTTON - after.to_f32() * (HEAD_BUTTON + 2.0) }
 
-fn draw_new(key: str, label: str, on: bool, move does: Msg, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
-    let font = app_font(14.0)
-    let w = std.f32.round(v.measure_text(label, font)) + NEW_PAD * 2.0
-    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(BUTTON) }) { mut v =>
+fn draw_head_button(key: str, says: str, icon: Icon, after: u64, move does: Msg, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let pad = ui.Insets { left: head_button_x(after), top: (HEAD - HEAD_BUTTON) * 0.5, right: 0.0, bottom: 0.0 }
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(HEAD), pad }) { mut v =>
+        draw_button_with(icon, says, 16.0, HEAD_BUTTON, HEAD_BUTTON, move does, t, mut v)
+    }
+}
+
+/// A button with only a drawing on it. `says` is for those who have the screen read to them.
+fn draw_button_with(icon: Icon, says: str, size: f32, w: f32, h: f32, move does: Msg, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    // Text at this strength has the colour of the quiet titles.
+    v.stack("b", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { opacity: 0.68, hover_opacity: .Some(1.0) }) }) { mut v =>
         v.on_click(move does)
-        line_of("t", label, NEW_PAD, w, BUTTON, ui.Style { font, color: .Some(if on { t.text } else { t.dim }), hover_color: .Some(t.text), inherit_hover: true }, mut v)
+        v.describe_click_label(says)
+        let pad = ui.Insets { left: std.f32.round((w - size) * 0.5), top: std.f32.round((h - size) * 0.5), right: 0.0, bottom: 0.0 }
+        v.row("p", ui.Box { w: .Fill, h: .Fill, pad }) { mut v => draw_icon("i", icon, size, t.text, mut v) }
     }
 }
 
-/// One title. `last` says it is the last of the pinned ones, with others below.
-fn draw_entry(e: Entry, row: u64, last: bool, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
-    v.stack_ix(row, ui.Box { w: .Fill, h: .Fixed(ROW_H) }) { mut v =>
-        // An empty folder has nothing to show, so a click on it starts a note there.
-        if e.empty { v.on_click(.NewIn(e.name.clone())) }
-        else if e.folder { v.on_click(.Fold(e.name.clone())) }
-        else if e.name != "" { v.on_click(.Open(e.name.clone())) }
-        if e.first_folder { block("folder-sep", LIST_LEFT, 0.0, PANEL - LIST_LEFT - 16.0, 1.0, ui.Style { bg: .Some(t.edge) }, mut v) }
-        if e.here { block("here", 16.0, 10.0, 2.0, 16.0, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v) }
-        let font = app_font(15.0)
-        let left = LIST_LEFT + (if e.depth < NEST_MOST { e.depth } else { NEST_MOST }).to_f32() * NEST
-        let room = PANEL - left - if e.folder { PANEL - SIGN_FIRST } else if e.pinned { 36.0 } else { 16.0 }
-        if e.empty {
-            draw_sign("add", "+", SIGN_LAST, false, .NewIn(e.name.clone()), t, mut v)
-            draw_sign("drop", "×", SIGN_FIRST, true, .DropFolder(e.name.clone()), t, mut v)
-            draw_pencil("ren", SIGN_THIRD, .RenameFolder(e.name.clone()), t, mut v)
-        } else if e.folder {
-            draw_fold(e.open, if e.here { t.text } else { t.dim }, mut v)
-            draw_sign("add", "+", SIGN_FIRST, true, .NewIn(e.name.clone()), t, mut v)
-            draw_pencil("ren", SIGN_THIRD, .RenameFolder(e.name.clone()), t, mut v)
-        }
-        if e.pinned { draw_pin(PANEL - 26.0, if e.here { t.text } else { t.dim }, mut v) }
-        if last { block("under", LIST_LEFT, ROW_H - 1.0, PANEL - LIST_LEFT - 16.0, 1.0, ui.Style { bg: .Some(t.edge) }, mut v) }
-        let (label, label_w) = fit_measured(e.label, room, font, mut v)
-        let ink = if e.here { t.text } else { t.dim }
-        line_of("title", label, left, room + 8.0, ROW_H, ui.Style { font, color: .Some(ink), hover_color: .Some(t.text), inherit_hover: true }, mut v)
-        // The folder of a pinned note stands beside its title, if there is room for a few letters.
-        let small = app_font(13.0)
-        let used = label_w + 10.0
-        if e.from != "" && room - used > 30.0 {
-            let (from, fw) = fit_measured(e.from, room - used, small, mut v)
-            line_of_dy("from", from, left + used, fw + 24.0, ROW_H, 1.0, ui.Style { font: small, color: .Some(t.dim) }, mut v)
-        }
-    }
-}
+/// How far in a row starts that is in `depth` folders.
+fn list_in(depth: u64) -> f32 { LIST_LEFT + (if depth < NEST_MOST { depth } else { NEST_MOST }).to_f32() * NEST }
 
-/// A small sign in a folder's row with a click of its own. A shy one only shows while the pointer is
-/// on the row.
-fn draw_sign(key: str, sign: str, x: f32, shy: bool, move does: Msg, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
-    let look = if shy { ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true } } else { ui.Style {} }
-    v.row(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: 0.0, right: 0.0, bottom: 0.0 }, style: v.style(look) }) { mut v =>
-        v.stack("b", ui.Box { w: .Fixed(SIGN), h: .Fixed(ROW_H) }) { mut v =>
-            v.on_click(move does)
-            let font = app_font(17.0)
-            line_of("t", sign, std.f32.round((SIGN - v.measure_text(sign, font)) * 0.5), SIGN, ROW_H, ui.Style { font, color: .Some(t.dim), hover_color: .Some(t.text), inherit_hover: true }, mut v)
-        }
-    }
-}
-
-/// A small pencil icon in a folder's row for renaming it. Drawn on a canvas so it never depends on
-/// Unicode dingbat glyphs missing from the bundled font.
-fn draw_pencil(key: str, x: f32, move does: Msg, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
-    let look = ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true }
-    v.row(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: 0.0, right: 0.0, bottom: 0.0 }, style: v.style(look) }) { mut v =>
-        let btn = ui.Style { opacity: 0.72, hover_opacity: .Some(1.0) }
-        v.stack("b", ui.Box { w: .Fixed(SIGN), h: .Fixed(ROW_H), style: v.style(btn) }) { mut v =>
-            v.on_click(move does)
-            v.row("p", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 6.0, top: 12.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                v.canvas("c", ui.Size { w: 12.0, h: 12.0 }) { mut c, _ =>
-                    let st = ui.canvas.StrokeStyle { width: 1.3, ink: t.text }
-                    let p0 = ui.canvas.Pt { x: 8.2, y: 1.8 }
-                    let p1 = ui.canvas.Pt { x: 10.2, y: 3.8 }
-                    let p2 = ui.canvas.Pt { x: 5.0, y: 9.0 }
-                    let p3 = ui.canvas.Pt { x: 3.0, y: 7.0 }
-                    let tip = ui.canvas.Pt { x: 1.8, y: 10.2 }
-                    c.line(p0, p1, st)
-                    c.line(p0, p3, st)
-                    c.line(p1, p2, st)
-                    c.line(p3, p2, st)
-                    c.line(p3, tip, st)
-                    c.line(p2, tip, st)
-                }
+/// One row, with `gap` above it: a note, a folder, or the place of the field for a folder's name.
+fn draw_entry(e: Entry, row: u64, gap: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    v.stack_ix(row, ui.Box { w: .Fill, h: .Fixed(gap + ROW_H) }) { mut v =>
+        v.row("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: LIST_EDGE, top: gap, right: LIST_EDGE, bottom: 0.0 } }) { mut v =>
+            let quiet = e.field || (e.name == "" && !e.folder)
+            let fill: Option<ui.Color> = if e.here { .Some(t.here) } else { .None }
+            let over: Option<ui.Color> = if e.here { .Some(t.here) } else if quiet { .None } else { .Some(t.hover) }
+            v.stack("pill", ui.Box { w: .Fill, h: .Fixed(ROW_H), style: v.style(ui.Style { bg: fill, hover_bg: over, radius: 6.0 }) }) { mut v =>
+                if !quiet { v.on_click(if e.folder { .Fold(e.name.clone()) } else { .Open(e.name.clone()) }) }
+                draw_row(e, t, mut v)
             }
         }
     }
 }
 
-/// The arrow at the end of a folder's row: down when it is open, and to the right when it is closed.
-fn draw_fold(open: bool, ink: ui.Color, mut v: ui.View<Msg>) {
-    v.row("fold", ui.Box { w: .Fill, h: .Fixed(ROW_H), pad: ui.Insets { left: PANEL - 28.0, top: 13.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-        v.canvas("c", ui.Size { w: 10.0, h: 10.0 }) { mut c, _ =>
-            let st = ui.canvas.StrokeStyle { width: 1.5, ink }
-            let tip = if open { ui.canvas.Pt { x: 5.0, y: 7.0 } } else { ui.canvas.Pt { x: 7.0, y: 5.0 } }
-            c.line(if open { ui.canvas.Pt { x: 1.5, y: 3.5 } } else { ui.canvas.Pt { x: 3.5, y: 1.5 } }, tip, st)
-            c.line(tip, if open { ui.canvas.Pt { x: 8.5, y: 3.5 } } else { ui.canvas.Pt { x: 3.5, y: 8.5 } }, st)
+fn draw_row(e: Entry, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    // One line for each folder around it, under that folder's arrow.
+    for i in 0..LEVELS.len() { if i < e.depth { block(LEVELS[i], LIST_LEFT + 7.0 + i.to_f32() * NEST, 0.0, 1.0, ROW_H, ui.Style { bg: .Some(t.level) }, mut v) } }
+    let left = list_in(e.depth)
+    if e.folder || e.pinned {
+        let sign: Icon = if e.pinned { .Pin } else if e.open { .Open } else { .Closed }
+        v.row("sign", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v => draw_icon("i", sign, 14.0, t.dim, mut v) }
+    }
+    if e.field { return }
+    let font = app_font(15.0)
+    let x = left + LIST_SLOT
+    let room = PANEL - LIST_EDGE * 2.0 - 6.0 - x
+    let (label, label_w) = fit_measured(e.label, room, font, mut v)
+    let look = ui.Style { font, color: .Some(if e.here || e.folder { t.text } else { t.dim }), hover_color: .Some(t.text), inherit_hover: true }
+    if !e.folder {
+        line_of("title", label, x, room + 6.0, ROW_H, look, mut v)
+        // The folder of a pinned note stands beside its title, if there is room for a few letters.
+        let small = app_font(13.0)
+        let used = label_w + 10.0
+        if e.from != "" && room - used > 30.0 {
+            let (from, fw) = fit_measured(e.from, room - used, small, mut v)
+            line_of_dy("from", from, x + used, fw + 24.0, ROW_H, 1.0, ui.Style { font: small, color: .Some(t.dim) }, mut v)
         }
+        return
+    }
+    // The buttons only show under the pointer. A long name makes room for them then.
+    let n: u64 = if e.empty { 4 } else { 3 }
+    let less = PANEL - LIST_EDGE * 2.0 - SIGN_EDGE - n.to_f32() * SIGN - 4.0 - x
+    if label_w <= less { line_of("title", label, x, room + 6.0, ROW_H, look, mut v) }
+    else {
+        line_of("title", label, x, room + 6.0, ROW_H, ui.Style { opacity: 1.0, hover_opacity: .Some(0.0), ..look }, mut v)
+        // Very deep in, there is no room for even a letter beside the buttons.
+        if less > 24.0 { line_of("short", fit(e.label, less, font, mut v), x, less + 4.0, ROW_H, ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), ..look }, mut v) }
+    }
+    // Not quite nothing, though nobody can see it: something with no strength at all takes no clicks,
+    // and Blood forgets where the pointer is while someone types.
+    let shy = ui.Style { opacity: 0.0001, hover_opacity: .Some(1.0), inherit_hover: true }
+    v.row("acts", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: sign_x(n - 1), top: 0.0, right: 0.0, bottom: 0.0 }, style: v.style(shy) }) { mut v =>
+        if e.empty { draw_sign("drop", "Remove this empty folder", .Bin, .DropFolder(e.name.clone()), t, mut v) }
+        draw_sign("ren", "Rename this folder", .Pencil, .RenameFolder(e.name.clone()), t, mut v)
+        draw_sign("note", "New note in this folder", .Note, .NewIn(e.name.clone()), t, mut v)
+        draw_sign("folder", "New folder in this folder", .Folder, .NameFolder(e.name.clone()), t, mut v)
     }
 }
 
-/// A small pin: a round head on a needle.
-fn draw_pin(x: f32, ink: ui.Color, mut v: ui.View<Msg>) {
-    block("needle", x + 2.5, 17.0, 1.0, 8.0, ui.Style { bg: .Some(ink) }, mut v)
-    block("head", x, 12.0, 6.0, 6.0, ui.Style { bg: .Some(ink), radius: 3.0 }, mut v)
+/// The left side of the button in a folder's row with `after` others to the right of it.
+fn sign_x(after: u64) -> f32 { PANEL - LIST_EDGE * 2.0 - SIGN_EDGE - (after + 1).to_f32() * SIGN }
+
+/// A button in a folder's row, with a click of its own.
+fn draw_sign(key: str, says: str, icon: Icon, move does: Msg, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    v.stack(key, ui.Box { w: .Fixed(SIGN), h: .Fixed(ROW_H) }) { mut v => draw_button_with(icon, says, 14.0, SIGN, ROW_H, move does, t, mut v) }
+}
+
+/// The field for a folder's name, over its row. It isn't part of that row, because a row that is
+/// scrolled out of view is gone, and what is typed would be lost.
+fn draw_name(s: State, row: u64, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let y = HEAD + s.lines[row].at - s.list_scroll
+    // Above the first title it is out of sight, under the buttons.
+    if y < 0.0 { y = 0.0 }
+    if y > s.win_h { y = s.win_h }
+    let x = LIST_EDGE + list_in(s.lines[row].depth) + LIST_SLOT
+    let w = PANEL - LIST_EDGE - SIGN_EDGE - x
+    v.row("name", ui.Box { w: .Fill, h: .Fixed(y + ROW_H), pad: ui.Insets { left: x, top: y + 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.key(.Enter, ui.Mods {}, .MakeFolder)
+        v.stack("box", ui.Box { w: .Fixed(w), h: .Fixed(ROW_H - 4.0), style: v.style(ui.Style { bg: .Some(t.bg), border: .Some(t.accent), border_w: 1.0, radius: 5.0 }) }) { mut v =>
+            let look = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.folder_field.value == "" { t.dim } else { t.text }), caret_ink: .Some(t.accent), font: app_font(15.0) }
+            v.text_field(QUERY, "Folder name", s.folder_field, ui.FieldSpec { h: .Fixed(ROW_H - 4.0), style: v.style(look) }) { move c => .FolderName(move c) }
+        }
+    }
 }
 
 /// `text`, cut short with an ellipsis if it is wider than `room`, returning both text and width.

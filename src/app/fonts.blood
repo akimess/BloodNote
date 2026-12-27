@@ -15,6 +15,7 @@ const KNOWN_FONTS: [str; 29] = [
 /// The face of everything around the page. It is always the app's own font, so the list, search and
 /// the panels fit whatever the page is set in.
 pub const FACE_APP: u8 = 18
+pub const FACE_APP_BOLD: u8 = 23
 /// A face that is never shown, for asking whether a font is there.
 const FACE_PROBE: u8 = 19
 

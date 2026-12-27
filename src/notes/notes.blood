@@ -1,13 +1,12 @@
 /// Moving between notes, and the list of them at the side of the window.
 namespace bloodnote
 
-const PANEL: f32 = 248.0
-const ROW_H: f32 = 36.0
-/// Lines the first title up with the first line of the page.
-const LIST_ABOVE: f32 = 87.0
-/// The strip with the buttons, which stays in place over the titles. With the field for a folder's
-/// name below it, it reaches down to the first title.
-const HEAD: f32 = 51.0
+const PANEL: f32 = 264.0
+const ROW_H: f32 = 30.0
+/// The strip with the buttons, which stays in place. The titles start below it, and scroll under it.
+const HEAD: f32 = 60.0
+/// Between the pinned notes, the folders and the loose notes.
+const GROUP_GAP: f32 = 12.0
 const LIST_BELOW: f32 = 48.0
 /// The least room worth leaving the page beside the list. With less, the list covers the page.
 const PAGE_MIN: f32 = 480.0
@@ -27,8 +26,13 @@ pub struct Row {
     folder: bool = false
     /// A folder with nothing in it.
     empty: bool = false
+    /// The field for a folder's name stands here.
+    field: bool = false
     /// How many folders it is in.
     depth: u64 = 0
+    /// Its top, counted from the top of the list, and the space above it.
+    at: f32 = 0.0
+    gap: f32 = 0.0
 }
 
 /// What a row of the list says.
@@ -44,8 +48,7 @@ pub struct Entry {
     folder: bool = false
     open: bool = false
     empty: bool = false
-    /// First top-level folder below loose notes, for a quiet visual divider.
-    first_folder: bool = false
+    field: bool = false
     depth: u64 = 0
 }
 
@@ -84,10 +87,8 @@ pub fn State.choose_list(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.e
 /// Reads the notes folder again, pruning any externally deleted folders from `unfolded`.
 /// If reading fails, the list stays as it was.
 pub fn State.restock(mut s: State) needs { std.sys.Fs } {
-    if std.mem.replace(mut s.near, .None) is .Some(these) {
-        if s.note.folder != "" { add_folder_ancestors(s.note.folder, mut these) }
-        s.near = .Some(move these)
-    }
+    let at: str = s.note.folder.clone()
+    s.keep_near(at)
     if try { bloodnote.library.survey(s.note.dir, s.near)? } is .Ok(found) {
         s.stale = false
         s.names = pinned_first(found.names, s.pins)
@@ -98,8 +99,19 @@ pub fn State.restock(mut s: State) needs { std.sys.Fs } {
         let before = s.unfolded.len()
         s.unfolded.retain { f => live.contains(f) }
         if s.unfolded.len() != before { s.remember() }
+        // A name for a folder that is gone, or for one in it, has no place any more.
+        let around: str = if s.renaming_folder != "" { s.renaming_folder.clone() } else { s.naming_in.clone() }
+        if s.naming && around != "" && !live.contains(around) { s.end_folder() }
     }
     s.relist()
+}
+
+/// Keeps `folder` in a list that only has the folders in use.
+fn State.keep_near(mut s: State, folder: str) {
+    if std.mem.replace(mut s.near, .None) is .Some(these) {
+        if folder != "" { add_folder_ancestors(folder, mut these) }
+        s.near = .Some(move these)
+    }
 }
 
 /// Whether `folder` is `outer`, or somewhere in it.
@@ -119,19 +131,22 @@ fn folder_key(folder: str) -> str {
     out
 }
 
-/// Works out the rows of the list: the pinned notes, the notes in no folder, and then every folder
-/// with its notes and the folders in it, as far as they are open. Folders with nothing in them show too.
+/// Works out the rows of the list: the pinned notes, then every folder with the folders and the notes
+/// in it, as far as they are open, and then the notes in no folder. Folders with nothing in them show too.
 pub fn State.relist(mut s: State) {
     let rows: Vec<Row> = []
     let top = s.held()
     for i in 0..top { rows.push(Row { name: s.names[i].clone() }) }
+    // A new folder gets its name where it will be: at the top of the one it is in.
+    let making = s.naming && s.renaming_folder == ""
+    if making && s.naming_in == "" { rows.push(Row { name: "", folder: true, field: true }) }
     let rest: Vec<(str, str, Option<str>)> = []
     // A page without a file has a row where its file will be: at the top of its folder.
     let filed = s.names.contains(s.note.name)
-    if !filed { rest.push((folder_key(s.note.folder), s.note.folder.clone(), .Some(""))) }
+    if !filed { rest.push((notes_key(s.note.folder), s.note.folder.clone(), .Some(""))) }
     for i in top..s.names.len() {
         let folder = bloodnote.library.folder_of(s.names[i])
-        rest.push((folder_key(folder), folder.clone(), .Some(s.names[i].clone())))
+        rest.push((notes_key(folder), folder.clone(), .Some(s.names[i].clone())))
     }
     let hollow: Vec<str> = []
     for folder in s.hollow {
@@ -145,23 +160,45 @@ pub fn State.relist(mut s: State) {
     let at: str = ""
     let shown = true
     let depth: u64 = 0
+    let loose: Option<u64> = .None
     for (_, folder, name) in rest {
         if folder != at {
             shown = true
             depth = 0
             let path: str = ""
-            for part in folder.split("/") {
-                if path != "" { path.push("/") }
-                path.push(part)
-                if shown && !is_in(at, path) { rows.push(Row { name: path.clone(), folder: true, empty: hollow.contains(path), depth }) }
-                shown = shown && s.unfolded.contains(path)
-                depth += 1
+            if folder != "" {
+                for part in folder.split("/") {
+                    if path != "" { path.push("/") }
+                    path.push(part)
+                    let fresh = shown && !is_in(at, path)
+                    if fresh { rows.push(Row { name: path.clone(), folder: true, empty: hollow.contains(path), field: s.naming && s.renaming_folder == path, depth }) }
+                    shown = shown && s.unfolded.contains(path)
+                    depth += 1
+                    if fresh && shown && making && s.naming_in == path { rows.push(Row { name: "", folder: true, field: true, depth }) }
+                }
             }
             at = folder.clone()
         }
+        if folder == "" && loose is .None { loose = .Some(rows.len()) }
         if shown && name is .Some(file) { rows.push(Row { name: file.clone(), depth }) }
     }
+    let y: f32 = 0.0
+    for i in 0..rows.len() {
+        let gap: f32 = if i > 0 && (i == top || loose == .Some(i)) { GROUP_GAP } else { 0.0 }
+        rows[i].gap = gap
+        rows[i].at = y + gap
+        y = rows[i].at + ROW_H
+    }
     s.lines = move rows
+}
+
+/// Sorts the notes in `folder` below the folders in it.
+fn notes_key(folder: str) -> str { "${folder_key(folder)}\u{10FFFF}" }
+
+/// The row with the field for a folder's name.
+pub fn State.field_row(s: State) -> Option<u64> {
+    if s.naming { for i in 0..s.lines.len() { if s.lines[i].field { return .Some(i) } } }
+    .None
 }
 
 /// Opens or closes a folder in the list.
@@ -169,6 +206,8 @@ pub fn State.fold(mut s: State, folder: str) needs { std.sys.Fs } {
     let was = s.unfolded.len()
     s.unfolded.retain { f => f != folder }
     if s.unfolded.len() == was { s.unfolded.push(folder.clone()) }
+    // A name that was being written in there goes out of view, so it is dropped.
+    else if s.naming && (if s.renaming_folder != "" { is_in(bloodnote.library.folder_of(s.renaming_folder), folder) } else { is_in(s.naming_in, folder) }) { s.end_folder() }
     s.relist()
     s.scroll_list(0.0)
     s.remember()
@@ -179,6 +218,7 @@ fn State.row_here(s: State) -> u64 {
     let at: u64 = 0
     for i in 0..s.lines.len() {
         let name = s.lines[i].name
+        if s.lines[i].field { continue }
         if s.lines[i].folder { if is_in(s.note.folder, name) { at = i } }
         else if name == "" || name == s.note.name { return i }
     }
@@ -191,12 +231,12 @@ pub fn State.rows(s: State) -> u64 { s.lines.len() }
 pub fn State.entry(s: State, row: u64) -> Entry {
     let name = s.lines[row].name.clone()
     let depth = s.lines[row].depth
+    if s.lines[row].field { return Entry { label: s.folder_field.value.clone(), name: name.clone(), here: false, folder: true, open: s.unfolded.contains(name), field: true, depth } }
     if s.lines[row].folder {
         let open = s.unfolded.contains(name)
         // A pinned note has its own row at the top.
         let here = !open && is_in(s.note.folder, name) && !s.pins.contains(s.note.name)
-        let first_folder = depth == 0 && row > 0 && !s.lines[row - 1].folder && row > s.held()
-        return Entry { label: bloodnote.library.leaf_of(name), name: name.clone(), here, folder: true, open, empty: s.lines[row].empty, first_folder, depth }
+        return Entry { label: bloodnote.library.leaf_of(name), name: name.clone(), here, folder: true, open, empty: s.lines[row].empty, depth }
     }
     if name == "" {
         let text = s.ed.buf.text
@@ -208,8 +248,25 @@ pub fn State.entry(s: State, row: u64) -> Entry {
     Entry { label: bloodnote.library.label_of(name), name: name.clone(), here: name == s.note.name, pinned, from, depth }
 }
 
+/// How tall the list is with all there is above and below it.
+pub fn State.list_height(s: State) -> f32 {
+    let n = s.lines.len()
+    HEAD + (if n > 0 { s.lines[n - 1].at + ROW_H } else { 0.0 }) + LIST_BELOW
+}
+
+/// The first row that reaches below `y`, counted from the top of the list.
+pub fn State.row_at(s: State, y: f32) -> u64 {
+    let lo: u64 = 0
+    let hi = s.lines.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if s.lines[mid].at + ROW_H > y { hi = mid } else { lo = mid + 1 }
+    }
+    lo
+}
+
 pub fn State.scroll_list(mut s: State, by: f32) {
-    let max = LIST_ABOVE + s.rows().to_f32() * ROW_H + LIST_BELOW - s.win_h
+    let max = s.list_height() - s.win_h
     s.list_scroll += by
     if s.list_scroll > max { s.list_scroll = max }
     if s.list_scroll < 0.0 { s.list_scroll = 0.0 }
@@ -217,16 +274,31 @@ pub fn State.scroll_list(mut s: State, by: f32) {
 
 /// Whether the open note's title is on screen when the list is.
 fn State.sees_place(s: State) -> bool {
-    let y = LIST_ABOVE + s.row_here().to_f32() * ROW_H - s.list_scroll
-    y + ROW_H > HEAD && y < s.win_h
+    let i = s.row_here()
+    // Before the list is shown for the first time it has no rows.
+    if i >= s.lines.len() { return true }
+    let y = s.lines[i].at - s.list_scroll
+    y + ROW_H > 0.0 && HEAD + y < s.win_h
 }
 
-/// Scrolls the list just enough to show the open note, with the title above it below the buttons.
+/// Scrolls the list just enough to show the open note.
 fn State.show_place(mut s: State) {
-    let y = LIST_ABOVE + s.row_here().to_f32() * ROW_H
-    if y - LIST_ABOVE < s.list_scroll { s.list_scroll = y - LIST_ABOVE }
-    else if y + ROW_H * 2.0 > s.list_scroll + s.win_h { s.scroll_list(y + ROW_H * 2.0 - s.win_h - s.list_scroll) }
+    let i = s.row_here()
+    s.show_row(i)
 }
+
+/// Scrolls the list just enough to show row `i`, and the ones above and below it.
+fn State.show_row(mut s: State, i: u64) {
+    if i >= s.lines.len() { return }
+    let y = s.lines[i].at
+    // The row above is on the other side of the gap.
+    let above = y - s.lines[i].gap - ROW_H
+    if above < s.list_scroll { s.list_scroll = if above > 0.0 { above } else { 0.0 } }
+    else if HEAD + y + ROW_H * 2.0 > s.list_scroll + s.win_h { s.scroll_list(HEAD + y + ROW_H * 2.0 - s.win_h - s.list_scroll) }
+}
+
+/// Scrolls the list to the field for a folder's name, so nobody writes out of view.
+pub fn State.show_field(mut s: State) { if s.field_row() is .Some(i) { s.show_row(i) } }
 
 pub fn State.show_list(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     s.listing = on

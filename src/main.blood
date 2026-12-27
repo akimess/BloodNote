@@ -142,6 +142,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         r.font(FACE_APP, std.path.join(fonts, REGULAR))
+        r.font(FACE_APP_BOLD, std.path.join(fonts, BOLD))
         r.font(bloodnote.editor.FACE_CODE, std.path.join(fonts, CODE))
         let usual = bloodnote.library.folder()
         let (dir, wanted) = cli_target(usual, std.os.args())

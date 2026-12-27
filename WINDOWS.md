@@ -34,6 +34,8 @@ What is known so far:
   other folders and pasted pictures in. Not tried: the wheel in check 128, the clicks on ‹ and › in check 126,
   dragging in check 135, and whether the mail program got the subject in check 129. Not tried on a real screen
   yet.
+- Checks 25 to 31, 101 to 109, 113 to 119 and 136 to 140 and the tests worked in that VM on 27 December 2026,
+  with the new look of the list in. Not tried on a real screen yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -153,10 +155,10 @@ Then the list of notes. Keep the notes from above, and add enough to scroll:
 
 | # | Do this | Expect |
 |---|---|---|
-| 25 | Press Ctrl+\ | A list on the left, last changed first, with a red mark by the open note. Pressing it again hides the list. Note the keyboard layout, as some have no easy `\` key |
+| 25 | Press Ctrl+\ | A list on the left, last changed first, with the open note on a lighter bar (darker in the paper theme). Pressing it again hides the list. Note the keyboard layout, as some have no easy `\` key |
 | 26 | Click another note and type at once | It opens, and the typing goes into the page |
 | 27 | Move the cursor in a note, press Alt+Down, then Alt+Up | The next note opens, then the first one again with the cursor and undo as you left them. No Windows menu opens and nothing beeps |
-| 28 | Type in a note far down the list and wait 2 seconds | It moves to the top, and the list scrolls up with it |
+| 28 | Type in a note far down the list and wait 2 seconds | It moves above the other loose notes, and the list scrolls up with it |
 | 29 | Scroll with the pointer over the list, then over a long page | Only the one under the pointer moves |
 | 30 | Make the window as narrow as it goes and press Ctrl+\ | The list covers part of the page. Picking a note, clicking the page or pressing Escape puts it away |
 | 31 | Give a note a very long first line | Its title is cut short with an ellipsis |
@@ -341,24 +343,24 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 98 | Copy a web address from the browser, select a word and press Ctrl+V, then Ctrl+Z | `[word](address)`, and undo brings the word back. Without a selection, the address itself is pasted |
 | 99 | Press Ctrl+P and search for a word that stands in bold in a note | The excerpt shows it without the stars |
 | 100 | Press F1 at the usual window size | All keys down to Ctrl+Q are visible |
-| 101 | Open the list, open a note further down and press Ctrl+Shift+P. Pin a second one, then write in a third | Both stay on top above a thin line, each with a small pin, in the order you pinned them. The third goes just below the line |
+| 101 | Open the list, open a note further down and press Ctrl+Shift+P. Pin a second one, then write in a third | Both stay on top, set apart by a gap, each with a small pin before its name, in the order you pinned them. The third goes to the top of the loose notes |
 | 102 | Change the first line of a pinned note, open another note, then close the app and start it again | The pin is on the note under its new name, also after the restart |
 | 103 | Delete a pinned note with Ctrl+D and bring it back with Ctrl+Shift+D | It is pinned again, in its old place |
 | 104 | Press Ctrl+Shift+W, then select a few words and press it again | The number of words and characters at the bottom, then those of the selection. They go away by themselves |
-| 105 | In the scratch folder, make `Travel\Italy` and put a note in each of the two folders. Go back to the app and open the list | `Travel` stands below the loose notes with an arrow. A click opens it, and shows its note and `Italy`, set in a little |
-| 106 | Open the note in `Italy`, close `Travel`, then close the app and start it again | The red mark is on `Travel` while it is closed. After the restart the same folders are open as before |
+| 105 | In the scratch folder, make `Travel\Italy` and put a note in each of the two folders. Go back to the app and open the list | `Travel` stands above the loose notes, with an arrow before its name. A click opens it, and shows `Italy` and then its note, set in beside a thin line |
+| 106 | Open the note in `Italy`, close `Travel`, then close the app and start it again | The bar is on `Travel` while it is closed. After the restart the same folders are open as before |
 | 107 | With a note in `Travel` open, press Ctrl+Shift+N, write a line and press Ctrl+N. Look in the folder | The new file is in `Travel`. The next blank page is a loose note |
 | 108 | Change the first line of a note in `Travel`, delete it with Ctrl+D and bring it back with Ctrl+Shift+D | The file is renamed in its folder, goes to `.trash\Travel`, and comes back to `Travel` |
 | 109 | Press Ctrl+P and type the name of a folder and a word of a note in it | The note is found, with its folder beside the title |
 | 110 | Put a photo and a PNG beside a note, and write `![a](photo.jpg)` and `![b](picture.png)` in it. Scroll, and press Page Down and Page Up | Both show below their lines, sharp and with round corners. Text above and below stays easy to edit |
 | 111 | Replace the photo with another one in Explorer, then delete it, and go back to the app each time | The new photo shows, then a line that says there is no picture |
 | 112 | Write `![c](con.png)` and `![d](//server/share/a.png)`, and watch the network meanwhile | Nothing shows below either line. No wait, and `Get-DnsClientCache` has no entry for `server`. Use a name never tried before, because Windows remembers the ones it could not find |
-| 113 | Open the list, click **+ Folder**, type `Trips/2027: spring` and press Enter. Write a line, then look in the folder | A field for the name, then a blank page. The file is in `Trips\2027 spring`, and the list has both folders open |
-| 114 | Point at a folder with notes and click its **+**, then click **+ Note** | The **+** only shows under the pointer. The first page belongs to that folder, the second is a loose note |
-| 115 | Click **+ Folder**, type `trips` and press Enter. Then try `con`, and a name that a file without `.md` has | The page goes into the `Trips` that is there. `con` becomes `Folder con`. For the last one a line says that the name is taken, and the field stays open |
-| 116 | Click **+ Folder**, type a few letters, click before the first one and type another. Press Escape, then type | The letter goes where you clicked. Escape closes the field but not the list, and no folder is made. The typing goes into the note |
+| 113 | Open the list, click the folder button above it, type `Trips/2027: spring` and press Enter. Type a letter, then look in the folder | A field for the name at the top of the folders. Then `Trips` is open in the list with `2027 spring` in it. The note stays open, and the letter goes into it |
+| 114 | Point at a folder with notes and click its page button, then click the page button above the list | A folder's buttons only show under the pointer. The first page belongs to that folder, the second is a loose note |
+| 115 | Click the folder button above the list, type `trips` and press Enter. Then try `con`, and a name that a file without `.md` has | A line says that there is a folder `Trips` already. `con` becomes `Folder con`. For the last one a line says that the name is taken, and the field stays open |
+| 116 | Click the folder button, type a few letters, click before the first one and type another. Press Escape, then type | The letter goes where you clicked. Escape closes the field but not the list, and no folder is made. The typing goes into the note |
 | 117 | Click a folder to open it, then type. Click the empty space below the titles, then type | The typing goes into the note both times |
-| 118 | Point at an empty folder and click its **×**. Put a hidden file in another empty one with `attrib +h`, and try that one too | The first is gone, also in Explorer. The other one stays, and a line says why |
+| 118 | Point at an empty folder and click its bin. Put a hidden file in another empty one with `attrib +h`, and try that one too | The first is gone, also in Explorer. The other one stays, and a line says why |
 | 119 | Scroll a long list | The titles go under the buttons, which stay in place and still work |
 | 120 | Write `a **b c** d`, select only one of the stars, and press Ctrl+B. Try the same with Ctrl+Shift+X on `~~b c~~` | The style goes from the whole part, and the app stays open |
 | 121 | Open a note with a picture, close the app and start it again | The picture shows at once |
@@ -377,6 +379,10 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 134 | Put a `.md` file into a folder with very many folders in it, such as your user folder, and start `BloodNote.exe` with it | It opens at once, and the list only has the notes beside it |
 | 135 | Double-click a word in the lowest visible line of a long note | That word is selected, and the page doesn't move. Dragging down from there scrolls |
 | 136 | Show the list, make the window so narrow that the list goes away, and close the app. Start it again, press Ctrl+\, click beside the list and type | It starts without the list over the page. The typing goes into the note |
+| 137 | Point at a folder in a folder, click its folder button, type a name and press Enter. Without moving the mouse, click again and make a second one | The field stands inside that folder, below its name. Both folders are made there, and the open note stays open |
+| 138 | Click a folder's folder button, scroll the list until the field is out of view, and type | The list goes back to the field, and it has every letter |
+| 139 | Click a folder's pencil, change the name and press Enter. Try again with Escape | The field stands where the name was. Notes, pins and open folders are still there under the new name. Escape changes nothing |
+| 140 | Make folders seven deep, and point at one with a long name | A thin line for each level. The long name is cut short, and makes room for the buttons while you point at it |
 
 Then measure, with the app open and untouched:
 

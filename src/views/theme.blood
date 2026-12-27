@@ -11,6 +11,11 @@ pub struct Theme {
     code: ui.Color
     /// Hairlines, and the picked row in search.
     edge: ui.Color
+    /// In the list: the row under the pointer, the row of the open note, and the lines that show which
+    /// folder something is in.
+    hover: ui.Color
+    here: ui.Color
+    level: ui.Color
     text: ui.Color
     /// Secondary text: quotes, and the other notes in the list.
     dim: ui.Color
@@ -33,6 +38,9 @@ pub fn blend(dark: bool, bg: u32, fg: u32, accent: u32) -> Theme {
         panel: ui.Color.mix_srgb(b, f, 0.035)
         code: ui.Color.mix_srgb(b, f, 0.055)
         edge: ui.Color.mix_srgb(b, f, 0.12)
+        hover: ui.Color.mix_srgb(b, f, 0.08)
+        here: ui.Color.mix_srgb(b, f, 0.135)
+        level: ui.Color.mix_srgb(b, f, 0.165)
         text: f
         // Keep perceptual parity across Night and Paper (APCA) and WCAG AA on selections.
         dim: ui.Color.mix_srgb(b, f, 0.68)

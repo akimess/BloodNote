@@ -2,11 +2,17 @@
 /// the empty ones.
 namespace bloodnote
 
-/// Puts up the field for a new folder's name, or puts it away.
-pub fn State.name_folder(mut s: State) {
-    let on = !s.naming || s.renaming_folder != ""
+/// Puts up the field for the name of a new folder in `up`, or puts it away. Nothing for `up` means
+/// the notes folder itself.
+pub fn State.name_folder(mut s: State, up: str) needs { std.sys.Fs } {
+    let on = !s.naming || s.renaming_folder != "" || s.naming_in != up
     s.end_folder()
-    s.naming = on
+    if !on { return }
+    s.naming = true
+    s.naming_in = up.clone()
+    s.unfold_path(up)
+    s.relist()
+    s.show_field()
 }
 
 /// Puts up the inline field to rename an existing folder.
@@ -16,12 +22,17 @@ pub fn State.start_rename_folder(mut s: State, folder: str) {
     s.renaming_folder = folder.clone()
     s.folder_field.set(bloodnote.library.leaf_of(folder))
     s.folder_field.select_all()
+    s.relist()
+    s.show_field()
 }
 
 pub fn State.end_folder(mut s: State) {
+    let was = s.naming
     s.naming = false
+    s.naming_in = ""
     s.renaming_folder = ""
     s.folder_field = ui.TextField {}
+    if was { s.relist() }
 }
 
 /// Unfolds `folder` and all of its ancestors in the list, remembering if anything changed.
@@ -45,8 +56,9 @@ fn rewrite_folder_prefix(path: str, old_folder: str, new_folder: str) -> str {
     path.clone()
 }
 
-/// Makes the folder with the name in the field (or renames `renaming_folder`), and updates the list.
-pub fn State.make_folder(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+/// Makes the folder with the name in the field (or renames `renaming_folder`), and shows it in the
+/// list. The open note stays open.
+pub fn State.make_folder(mut s: State) needs { std.sys.Fs } {
     // What went wrong with an earlier try is over.
     s.mention("")
     if s.renaming_folder != "" {
@@ -55,19 +67,24 @@ pub fn State.make_folder(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metr
     }
     let want = bloodnote.library.folder_path(s.folder_field.value)
     if want == "" { s.end_folder(); return }
-    // The page has to make way for the new one.
-    if !s.keep(true) { return }
-    match try { bloodnote.library.make_folder(s.note.dir, want)? } {
+    match try { bloodnote.library.make_folder(s.note.dir, bloodnote.library.within(s.naming_in, want))? } {
         .Ok(folder) => {
             s.end_folder()
-            s.unfold_path(folder)
-            s.turn_to_blank(folder)
+            if s.all_folders().contains(folder) { s.mention("There is a folder ${bloodnote.library.leaf_of(folder)} here already") }
+            s.unfold_path(bloodnote.library.folder_of(folder))
+            s.keep_near(folder)
             s.restock()
-            if s.listing && s.covers() { s.show_list(false) }
-            s.show_place()
+            s.show_folder(folder)
         }
         // The name stays in the field, for another try.
         .Err(e) => s.mention("Can't make this folder: ${if e.kind is .Exists { "the name is taken" } else { e.kind.message() }}")
+    }
+}
+
+/// Scrolls the list to `folder`.
+fn State.show_folder(mut s: State, folder: str) {
+    for i in 0..s.lines.len() {
+        if s.lines[i].folder && s.lines[i].name == folder { s.show_row(i); return }
     }
 }
 
@@ -101,6 +118,7 @@ pub fn State.finish_rename_folder(mut s: State) needs { std.sys.Fs } {
                 s.see_pictures(true)
             }
             s.restock()
+            s.show_folder(now)
         }
         .Err(e) => s.mention("Can't rename folder: ${if e.kind is .Exists { "the name is taken" } else { e.kind.message() }}")
     }

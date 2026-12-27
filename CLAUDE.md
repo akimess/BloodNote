@@ -10,7 +10,7 @@ propose another language or toolkit.
 
 Writing works (Markdown styling with to-do boxes and links, selection, clipboard, undo, two themes),
 and so do saving to plain `.md` files in the user's `Notes` folder and the folders in it, the list of notes
-at the side, with buttons above it for a new note and a new folder, pictures from this computer, quick search, finding and replacing words in the open note (Ctrl+F, Ctrl+H), moving notes and renaming folders, pinned notes, a word count, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
+at the side, a tree with buttons for new notes and folders, also inside other folders, pictures from this computer, quick search, finding and replacing words in the open note (Ctrl+F, Ctrl+H), moving notes and renaming folders, pinned notes, a word count, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
 opens the note that was open last, or else the one changed last, and remembers the settings, the window size, the list with its open folders, and the pins. Tables aren't drawn.
 
 **Set `BLOODNOTE_DIR` to a scratch folder whenever you run the app**, so tests never touch the user's
@@ -31,7 +31,7 @@ real notes.
 | `src/app/panes.blood` | The keys and the settings: what the two panels hold and do |
 | `src/notes/library.blood` | Notes on disk: finding them in folders, reading, saving, naming |
 | `src/notes/notes.blood` | The list of notes and folders, and moving between notes |
-| `src/notes/folders.blood` | Making folders, starting notes in them, and removing the empty ones |
+| `src/notes/folders.blood` | Making folders, also in other folders, renaming and removing them, starting notes in them, and moving notes |
 | `src/notes/search.blood` | Quick search: matching, ranking and opening |
 | `src/notes/pins.blood` | Pinned notes: their order, and keeping up with new names |
 | `src/notes/trash.blood` | Deleting notes and bringing them back |
@@ -44,6 +44,7 @@ real notes.
 | `src/editor/editor.blood` | Keys, mouse, scrolling |
 | `src/views/views.blood` | Everything drawn on screen, except the panels |
 | `src/views/panes.blood` | The two buttons and their panels |
+| `src/views/icons.blood` | The small drawings in the list |
 | `src/views/theme.blood` | Colours |
 | `src/views/titlebar.blood` | The title bar's colours on Windows 11 |
 | `*_tests.blood` | Tests, beside the code they cover |

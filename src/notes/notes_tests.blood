@@ -130,20 +130,20 @@ test "a long list scrolls to the open note and no further than its ends" {
         s.note.name = "n199.md"
         s.relist()
         s.show_place()
-        let y = LIST_ABOVE + 99.0 * ROW_H - s.list_scroll
+        let y = HEAD + 99.0 * ROW_H - s.list_scroll
         assert y > 0.0 && y + ROW_H <= s.win_h
         // Coming from below, the note shows under the buttons, with the one above it.
         s.scroll_list(99999.0)
         s.note.name = "n150.md"
         s.show_place()
-        assert s.list_scroll == 50.0 * ROW_H && LIST_ABOVE - ROW_H == HEAD
+        assert s.list_scroll == 49.0 * ROW_H
         // Under the buttons it can't be seen.
         s.scroll_list(ROW_H)
         assert s.sees_place()
         s.scroll_list(ROW_H)
         assert !s.sees_place()
         s.scroll_list(99999.0)
-        assert s.list_scroll == LIST_ABOVE + 100.0 * ROW_H + LIST_BELOW - s.win_h
+        assert s.list_scroll == HEAD + 100.0 * ROW_H + LIST_BELOW - s.win_h
         s.scroll_list(-99999.0)
         assert s.list_scroll == 0.0
     }
@@ -237,5 +237,14 @@ test "the list makes way at the start if it would cover the page, and comes with
         let hidden = blank()
         hidden.start_list()
         assert !hidden.listing && hidden.names == ["A.md"]
+    }
+}
+
+test "a note can be saved before the list is made" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = blank()
+        assert s.rows() == 0 && s.row_at(0.0) == 0 && s.field_row() is .None
+        s.ed.type_text("First")
+        assert s.keep(true) && listed(s) == "[First]"
     }
 }

@@ -62,10 +62,11 @@ Each note is a plain `.md` file in the `Notes` folder in your home folder, or in
 
 ```
 Notes/
-├── Sunday bread.md      the first line names the file
 ├── Travel/              folders open and close in the list
+│   ├── Italy/           and can have folders in them
 │   ├── Rome.md
 │   └── harbour.jpg      a picture that Rome.md shows
+├── Sunday bread.md      the first line names the file
 └── .trash/              deleted notes wait here
 ```
 
@@ -75,9 +76,10 @@ Notes/
 
 - **Names:** a note's file is renamed when its first line changes. Files you named yourself keep their
   names.
-- **New notes and folders:** use **+ Note** and **+ Folder** above the list (or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd>). Write `Travel/Italy` to make a
-  folder in a folder. To start a note in a folder, point at the folder and click its **+**.
-- **Changing folders:** an empty folder has a **×** that removes it, and pointing at any folder shows a pencil icon to rename it. Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> to move the open note to another folder (or create one on the fly). Its pictures stay where they are, and its links to them and to other notes are changed to match. Hidden folders, links to
+- **New notes and folders:** the buttons above the list find a note, start a new one, and make a folder.
+  Point at a folder for the same inside it: its page button starts a note there, and its folder button makes
+  a folder in that folder, as deep as you like. `Travel/Italy` as a name makes both at once.
+- **Changing folders:** pointing at a folder also shows a pencil to rename it, and a bin if it is empty. Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> to move the open note to another folder (or create one on the fly). Its pictures stay where they are, and its links to them and to other notes are changed to match. Hidden folders, links to
   folders, and folders that only hold other files, such as pictures, are left out.
 - **Trash:** <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> brings back what you deleted since starting the
   app. For older notes, move the file out of `.trash` yourself. It has the same folders as your notes.
@@ -196,9 +198,9 @@ blood build -o build/bloodnote
 
 | Press | To |
 |---|---|
-| <kbd>Ctrl</kbd> <kbd>N</kbd> | New note, like **+ Note** above the list |
+| <kbd>Ctrl</kbd> <kbd>N</kbd> | New note, like the page button above the list |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> | New note in the same folder as the open one |
-| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> | New folder, like **+ Folder** above the list |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> | New folder, like the folder button above the list |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> | Move the open note to another folder (or create one) |
 | <kbd>Ctrl</kbd> <kbd>P</kbd> | Find a note by any words in it |
 | <kbd>Ctrl</kbd> <kbd>F</kbd> | Find words in the open note. <kbd>Enter</kbd> / <kbd>↓</kbd> goes to the next place, <kbd>Shift</kbd> <kbd>Enter</kbd> / <kbd>↑</kbd> to the one before |

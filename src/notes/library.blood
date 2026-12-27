@@ -68,8 +68,8 @@ pub fn leaf_of(name: str) -> str {
 /// What a note is called: its file's name without the folder and `.md`.
 pub fn label_of(name: str) -> str { stem_of(leaf_of(name)) }
 
-/// The name of file `leaf` in `folder`.
-fn within(folder: str, leaf: str) -> str { if folder == "" { leaf.clone() } else { "${folder}/${leaf}" } }
+/// The name of file or folder `leaf` in `folder`.
+pub fn within(folder: str, leaf: str) -> str { if folder == "" { leaf.clone() } else { "${folder}/${leaf}" } }
 
 /// The path of note or folder `name` inside `dir`, with the slashes this system uses.
 pub fn path_of(dir: str, name: str) -> str {

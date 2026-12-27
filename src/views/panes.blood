@@ -6,7 +6,7 @@ const BUTTON: f32 = 32.0
 const CORNER: f32 = 14.0
 const PANE_W: f32 = 400.0
 const PANE_PAD: f32 = 12.0
-const CHOICE_H: f32 = 40.0
+const CHOICE_H: f32 = 38.0
 pub const KEY_H: f32 = 24.0
 /// Where the values of the settings and the meanings of the keys start.
 const VALUE_X: f32 = 138.0
@@ -64,6 +64,10 @@ fn draw_pane(s: State, p: Pane, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                 v.key(.Enter, ui.Mods {}, .FlipTheme)
                 v.key(.Space, ui.Mods {}, .FlipTheme)
             }
+            if c is .Focus {
+                v.key(.Enter, ui.Mods {}, .FlipFocus)
+                v.key(.Space, ui.Mods {}, .FlipFocus)
+            }
         }
         v.rect("behind", ui.Box { w: .Fill, h: .Fill })
         v.on_click(.HidePane)
@@ -102,6 +106,15 @@ fn draw_keys(s: State, w: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
             }
         }
     }
+    let all_h = KEYS.len().to_f32() * KEY_H
+    let room = s.keys_room()
+    if all_h > room && room > 20.0 {
+        let thumb_h = room * room / all_h
+        if thumb_h < 20.0 { thumb_h = 20.0 }
+        let max_s = all_h - room
+        let frac = if max_s > 0.0 { s.keys_top / max_s } else { 0.0 }
+        block("keys-scroll", w - 5.0, std.f32.round(PANE_PAD + (room - thumb_h) * frac), 2.0, std.f32.round(thumb_h), ui.Style { bg: .Some(t.edge), radius: 1.0 }, mut v)
+    }
 }
 
 fn draw_choices(s: State, w: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
@@ -126,10 +139,11 @@ fn draw_choice(s: State, i: u64, w: f32, t: bloodnote.theme.Theme, mut v: ui.Vie
         let room = w - VALUE_X - ARROW * 2.0 - 8.0
         let (value, val_w) = fit_measured(s.value_of(c), room, font, mut v)
         let x = VALUE_X + ARROW + std.f32.round((room - val_w) * 0.5)
-        if c is .Theme {
+        if c is .Theme || c is .Focus {
+            let toggle: Msg = if c is .Theme { .FlipTheme } else { .FlipFocus }
             v.row("val", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: VALUE_X + ARROW, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.stack("b", ui.Box { w: .Fixed(room), h: .Fixed(CHOICE_H) }) { mut v =>
-                    v.on_click(.FlipTheme)
+                    v.on_click(move toggle)
                     line_of("t", value, std.f32.round((room - val_w) * 0.5), val_w + 12.0, CHOICE_H, ui.Style { font, color: .Some(t.text) }, mut v)
                 }
             }

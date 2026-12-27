@@ -5,6 +5,9 @@ layer Browser.Note: Browser needs { std.sys.Fs } {
     fn open(address: str) -> bool {
         address.starts_with("http") && try { std.sys.write_text("/opened", address)? } is .Ok(_)
     }
+    fn reveal(path: str) -> bool {
+        try { std.sys.write_text("/revealed", path)? } is .Ok(_)
+    }
 }
 
 priv fn opened() -> str needs { std.sys.Fs } { std.sys.Fs.read_text("/opened") ?? "nothing" }
@@ -27,5 +30,8 @@ test "web links open, and a link that can't says so" {
         assert s.note.name == "Travel/Rome.md" && s.ed.buf.text == "# Rome\nhello"
         s.follow("../../outside.md")
         assert s.note.name == "Travel/Rome.md" && s.notice.starts_with("Only links")
+        // Reveal note copies its path and opens its folder.
+        provide { std.sys.Clock.Test } { provide { Clipboard.Busy(0) } { s.reveal_note() } }
+        assert s.notice.starts_with("Path copied:") && (std.sys.Fs.read_text("/revealed") ?? "").ends_with("Rome.md")
     }
 }

@@ -79,6 +79,12 @@ test "Ctrl+B and Ctrl+I put the selection in a style and take it out again" {
         assert after("{one\n}two", .Enter) == "- [ ] {one\n}two"
         // Pasting a URL over an image creates a linked image.
         assert linking("{![logo](logo.png)}", "https://a.b") == "[![logo](logo.png)](https://a.b)|"
+        // Inline code (Ctrl+E / Ctrl+`) and strikethrough (Ctrl+Shift+X).
+        assert after("a {code} b", .Char { ch: 'e' }) == "a `{code}` b"
+        assert after("a `{code}` b", .Char { ch: 'e' }) == "a {code} b"
+        assert after("a {code} b", .Char { ch: '`' }) == "a `{code}` b"
+        assert after("a {gone} b", .Char { ch: 'x' }, ui.Mods { cmd: true, shift: true }) == "a ~~{gone}~~ b"
+        assert after("a ~~{gone}~~ b", .Char { ch: 'x' }, ui.Mods { cmd: true, shift: true }) == "a {gone} b"
     }
 }
 

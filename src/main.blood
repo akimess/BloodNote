@@ -72,39 +72,101 @@ fn fonts_beside(exe: str, flavor: std.path.PathFlavor) -> str {
 }
 
 /// Runs one message through `update` with the window's platform layers wired in.
-fn dispatch(host: u64, mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { ui.WindowHost, WinClipboard, std.sys.Fs, std.sys.Clock, std.sys.Process } {
+fn dispatch(host: u64, mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { ui.WindowHost, WinClipboard, WinShell, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Browser.System, Fonts.Window(host), Easel.Window(host) } { update(mut s, move m, mut c) }
+}
+
+/// Resolves an optional CLI path argument (a folder or a `.md` file) into `(notes_dir, initial_note)`.
+fn cli_target(default_dir: str) -> (str, Option<str>) needs { std.sys.Env, std.sys.Fs } {
+    let args = std.os.args()
+    if args.len() == 0 { return (default_dir.clone(), .None) }
+    let raw = std.text.trim(args[0])
+    if raw == "" { return (default_dir.clone(), .None) }
+    let resolved = if try { std.sys.Fs.resolve(raw)? } is .Ok(r) { move r } else { raw.clone() }
+    if try { std.sys.Fs.stat(resolved)? } is .Ok(st) {
+        if st.kind is .Dir { return (resolved, .None) }
+        if st.kind is .File && std.text.lower(resolved).ends_with(".md") {
+            // If the file lives inside `default_dir`, keep `default_dir` as the library root.
+            let def_real = if try { std.sys.Fs.resolve(default_dir)? } is .Ok(r) { move r } else { default_dir.clone() }
+            let rel = std.path.relative(def_real, resolved)
+            if !rel.starts_with("..") && rel != "" {
+                return (default_dir.clone(), .Some(std.text.replace(rel, "\\", "/")))
+            }
+            if try { std.path.parent(resolved)? } is .Ok(parent) {
+                let leaf = bloodnote.library.leaf_of(std.text.replace(resolved, "\\", "/"))
+                return (parent, .Some(leaf))
+            }
+        }
+    }
+    (default_dir.clone(), .None)
+}
+
+/// Lightweight lockfile in `dir` to warn when another BloodNote window is already open on the same folder.
+fn acquire_lock(dir: str) -> (str, bool) needs { std.sys.Fs, std.sys.Clock } {
+    let lock = std.path.join(dir, ".bloodnote.lock")
+    let already = std.sys.Fs.exists(lock) ?? false
+    if try { std.sys.Fs.make_dir_all(dir)? } is .Ok(_) {
+        let _ = try { std.sys.write_text(lock, "${std.sys.Clock.now()}\n")? }
+    }
+    (lock, already)
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
     let fonts = provide { WinProgram } { font_dir() }
-    provide { ui.WindowHost, WinClipboard, bloodnote.titlebar.Win } {
+    provide { ui.WindowHost, WinClipboard, WinShell, bloodnote.titlebar.Win } {
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         r.font(FACE_APP, std.path.join(fonts, REGULAR))
         r.font(bloodnote.editor.FACE_CODE, std.path.join(fonts, CODE))
-        let dir = bloodnote.library.folder()
-        let trouble: str = ""
-        let found = try { bloodnote.library.latest(dir)? } catch { e => {
-            trouble = "Can't open your notes: ${e.kind.message()}"
-            .None
-        } }
-        let note = found ?? bloodnote.library.Note { dir, saved: WELCOME }
+        let (dir, wanted) = cli_target(bloodnote.library.folder())
+        let (lock_path, another_open) = acquire_lock(dir)
+        defer { let _ = try { std.sys.Fs.remove(lock_path)? } }
         let place = bloodnote.settings.place() ?? ""
         let was = if place == "" { bloodnote.settings.Settings {} } else { bloodnote.settings.read(place) }
+        let trouble: str = ""
+        let found: Option<bloodnote.library.Note> = if wanted is .Some(name) {
+            bloodnote.library.open(dir, name)
+        } else if was.last != "" {
+            bloodnote.library.open(dir, was.last)
+        } else {
+            .None
+        }
+        if found is .None {
+            found = try { bloodnote.library.latest(dir)? } catch { e => {
+                trouble = "Can't open your notes: ${e.kind.message()}"
+                .None
+            } }
+        }
+        let note = found ?? bloodnote.library.Note { dir, saved: WELCOME }
+        let init_w = if was.win_w >= 420 { was.win_w.to_f32() } else { W }
+        let init_h = if was.win_h >= 320 { was.win_h.to_f32() } else { H }
         dress(mut r, fonts, was.font)
         let worn = was.font.clone()
-        let ed = provide { bloodnote.editor.Metrics.Window(0) } { bloodnote.editor.Editor.open(note.saved, W, H, was.ty) }
+        let ed = provide { bloodnote.editor.Metrics.Window(0) } { bloodnote.editor.Editor.open(note.saved, init_w, init_h, was.ty) }
         let theme = if was.paper { bloodnote.theme.paper() } else { bloodnote.theme.night() }
-        let s = State { theme, ed: move ed, note: move note, settings: place.clone(), wants_list: was.list, font: was.font.clone(), ty: was.ty, pins: was.pins.clone(), unfolded: was.unfolded.clone() }
+        let s = State {
+            theme
+            ed: move ed
+            note: move note
+            win_w: init_w
+            win_h: init_h
+            settings: place.clone()
+            wants_list: was.list
+            focus_mode: was.focus
+            font: was.font.clone()
+            ty: was.ty
+            pins: was.pins.clone()
+            unfolded: was.unfolded.clone()
+        }
         if was.list { provide { bloodnote.editor.Metrics.Window(0) } { s.show_list(true) } } else { s.restock() }
         if trouble != "" { s.tell(trouble, true) }
+        else if another_open { s.mention("Another BloodNote window may already be open on this folder") }
         let painted: Option<bloodnote.theme.Theme> = .None
         while r.next(
             mut s,
             { s, mut sh =>
                 sh.window_with(ui.app.MAIN, s.window_title(), ui.app.WindowSpec {
-                    kind: .Standard { initial_size: ui.app.Size.new(W, H), min: .Some(ui.app.Size.new(420.0, 320.0)) }
+                    kind: .Standard { initial_size: ui.app.Size.new(init_w, init_h), min: .Some(ui.app.Size.new(420.0, 320.0)) }
                     theme: if s.theme.dark { .Dark } else { .Light }
                 })
                 sh.on_change { w => .Window { w: w.w, h: w.h, scale: w.scale, focused: w.focused } }

@@ -1,22 +1,56 @@
-/// Opening links, in whatever this computer uses for web pages and mail, and local links to other notes.
+/// Opening links, in whatever this computer uses for web pages and mail, revealing files, and
+/// following relative links to other notes.
 namespace bloodnote
 
 pub service Browser {
     /// Answers whether something took the address.
     fn open(address: str) -> bool
+    /// Opens the folder containing `path` in the system file manager.
+    fn reveal(path: str) -> bool
+}
+
+/// Win32 ShellExecuteW opens web URLs, mailto links, and folders asynchronously without blocking
+/// or legacy rundll32 length limits.
+pub extern service WinShell {
+    fn open(hwnd: u64, op: [u16], file: [u16], params: u64, dir: u64, show: i32) -> u64 = "ShellExecuteW"
 }
 
 /// The address is handed over by itself as "$1", so nothing in it is ever run. The browser can stay
 /// open for hours, so nobody waits for it.
 const OPEN_LINUX: str = "command -v xdg-open > /dev/null || exit 1; xdg-open \"$1\" < /dev/null > /dev/null 2>&1 &"
 
-pub layer Browser.System: Browser needs { std.sys.Process } {
-    fn open(address: str) -> bool {
-        let cmd = if std.os.target() is .Windows {
-            std.sys.Command { args: ["url.dll,FileProtocolHandler", address.clone()], ..std.sys.command("rundll32.exe") }
+fn win_shell_open(target: str) -> bool needs { WinShell } {
+    let op = utf16_z("open")
+    let file = utf16_z(target)
+    WinShell.open(0, op, file, 0, 0, 1) > 32
+}
+
+fn utf16_z(s: str) -> Vec<u16> {
+    let out: Vec<u16> = []
+    for c in s.chars() {
+        if c <= 0xffff {
+            out.push(c.to_u16())
         } else {
-            std.sys.Command { args: ["-c", OPEN_LINUX, "sh", address.clone()], ..std.sys.command("sh") }
+            let v = c - 0x10000
+            out.push((0xd800 + (v / 1024)).to_u16())
+            out.push((0xdc00 + (v % 1024)).to_u16())
         }
+    }
+    out.push(0)
+    out
+}
+
+pub layer Browser.System: Browser needs { std.sys.Process, WinShell } {
+    fn open(address: str) -> bool {
+        if std.os.target() is .Windows { return win_shell_open(address) }
+        let cmd = std.sys.Command { args: ["-c", OPEN_LINUX, "sh", address.clone()], ..std.sys.command("sh") }
+        let ran: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+        ran is .Some(_)
+    }
+    fn reveal(path: str) -> bool {
+        let dir = if try { std.path.parent(path)? } is .Ok(p) { move p } else { path.clone() }
+        if std.os.target() is .Windows { return win_shell_open(dir) }
+        let cmd = std.sys.Command { args: ["-c", OPEN_LINUX, "sh", dir], ..std.sys.command("sh") }
         let ran: Option<std.sys.Output> = try std.sys.Process.run(cmd)
         ran is .Some(_)
     }
@@ -63,4 +97,15 @@ fn State.follow(mut s: State, link: str) needs { Browser, std.sys.Fs, bloodnote.
         return
     }
     s.mention("Only links to web pages, mail addresses and notes open")
+}
+
+/// Copies the open note's path to the clipboard and opens its folder in the file manager.
+pub fn State.reveal_note(mut s: State) needs { Browser, Clipboard, std.sys.Fs } {
+    if s.note.name == "" && !s.keep(true) { return }
+    let path = if s.note.name == "" { s.note.dir.clone() } else { bloodnote.library.path_of(s.note.dir, s.note.name) }
+    let copied = Clipboard.put(path)
+    let shown = Browser.reveal(path)
+    if copied { s.mention("Path copied: ${path}") }
+    else if shown { s.mention("Opened folder: ${path}") }
+    else { s.mention("Note path: ${path}") }
 }

@@ -4,13 +4,22 @@ namespace bloodnote.editor
 
 /// What Ctrl and a key write.
 @derive(Copy, Eq)
-enum Chord { Off, Bold, Slant, Todo }
+enum Chord { Off, Bold, Slant, Struck, Code, Todo }
 
 fn chord(key: ui.KeyIn, m: ui.Mods) -> Chord {
-    if !m.cmd || m.shift || m.ctrl || m.opt { return .Off }
+    if !m.cmd || m.ctrl || m.opt { return .Off }
+    if m.shift {
+        return match key {
+            .Char { ch } => if ch == 'x' || ch == 'X' { .Struck } else { .Off }
+            _ => .Off
+        }
+    }
     match key {
         .Enter => .Todo
-        .Char { ch } => if ch == 'b' || ch == 'B' { .Bold } else if ch == 'i' || ch == 'I' { .Slant } else { .Off }
+        .Char { ch } => if ch == 'b' || ch == 'B' { .Bold }
+            else if ch == 'i' || ch == 'I' { .Slant }
+            else if ch == 'e' || ch == 'E' || ch == '`' { .Code }
+            else { .Off }
         _ => .Off
     }
 }
@@ -19,6 +28,8 @@ fn Editor.press_chord(mut e: Editor, c: Chord) needs { Metrics } {
     match c {
         .Bold => e.mark(BOLD)
         .Slant => e.mark(SLANT)
+        .Struck => e.mark(STRUCK)
+        .Code => e.mark(CODE)
         .Todo => e.todo()
         .Off => ()
     }
@@ -59,13 +70,20 @@ fn Editor.make(mut e: Editor, fixes: Vec<Fix>, anchor: u64, caret: u64) needs { 
 }
 
 /// How many marks stand at each end of text in `style`.
-fn marks_of(style: u8) -> u64 { if style == BOLD { 2 } else { 1 } }
+fn marks_of(style: u8) -> u64 { if style == BOLD || style == STRUCK { 2 } else { 1 } }
+
+fn mark_str(style: u8) -> str {
+    if style == BOLD { "**" }
+    else if style == STRUCK { "~~" }
+    else if style == CODE { "`" }
+    else { "*" }
+}
 
 /// The parts of a line in `style`, without the marks around them.
 fn styled(line: str, from: u64, style: u8) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     for s in spans(line, from) {
-        if s.style & style == 0 { continue }
+        if s.style & style == 0 || (style == CODE && s.style & MARK != 0) { continue }
         let start = s.start
         if (try out.pop()).ok() is .Some(last) {
             if last.1 == s.start { start = last.0 } else { out.push(last) }
@@ -137,7 +155,7 @@ fn Editor.mark(mut e: Editor, style: u8) needs { Metrics } {
     if found.len() == 0 { return }
     let all = true
     for s in found { if !s.has(e.buf.text, k) { all = false } }
-    let mark: str = if k == 2 { "**" } else { "*" }
+    let mark: str = mark_str(style)
     let fixes: Vec<Fix> = []
     let from = found[0].lo
     let to = found[found.len() - 1].hi
@@ -179,12 +197,15 @@ fn Editor.mark(mut e: Editor, style: u8) needs { Metrics } {
     e.make(fixes, if back { hi } else { lo }, if back { lo } else { hi })
 }
 
-/// How many stars or underscores there are on both sides of `at`.
-fn marks_around(line: str, at: u64) -> u64 {
-    if at == 0 || at >= line.len() || (line.byte(at) != '*' && line.byte(at) != '_') { return 0 }
+/// How many matching marks for `style` stand on both sides of `at`.
+fn marks_around(line: str, at: u64, style: u8) -> u64 {
+    if at == 0 || at >= line.len() { return 0 }
+    let ch = line.byte(at)
+    let ok = if style == STRUCK { ch == '~' } else if style == CODE { ch == '`' } else { ch == '*' || ch == '_' }
+    if !ok { return 0 }
     let n = run_of(line, at)
     let before: u64 = 0
-    while before < at && line.byte(at - before - 1) == line.byte(at) { before += 1 }
+    while before < at && line.byte(at - before - 1) == ch { before += 1 }
     if before < n { before } else { n }
 }
 
@@ -206,7 +227,7 @@ fn Editor.mark_here(mut e: Editor, style: u8) needs { Metrics } {
         }
     }
     // Pressed twice, with nothing typed in between (but not between two separate styled runs like `**a**|**b**`).
-    let around = marks_around(line, at)
+    let around = marks_around(line, at, style)
     let between_styled = (at > from && is_styled_at(line, from, at - 1, style)) || (at < line.len() && is_styled_at(line, from, at, style))
     if !between_styled && (if k == 2 { around >= 2 } else { around % 2 == 1 }) {
         e.make([Fix { at: caret - k, out: k * 2, with: "" }], caret - k, caret - k)
@@ -215,7 +236,7 @@ fn Editor.mark_here(mut e: Editor, style: u8) needs { Metrics } {
     // Text in a style can't end in a space, so one typed at the end goes behind the marks.
     let word = at
     while word > from && line.byte(word - 1) == ' ' { word -= 1 }
-    if word < at && at + k <= line.len() && same_marks(line, at, k) {
+    if word < at && at + k <= line.len() && same_marks(line, at, k, style) {
         let swapped: str = "${line[at..at + k]}${line[word..at]}"
         let would: str = "${line[0..word]}${swapped}${line[at + k..line.len()]}"
         for (_, hi) in styled(would, from, style) {
@@ -225,7 +246,7 @@ fn Editor.mark_here(mut e: Editor, style: u8) needs { Metrics } {
             }
         }
     }
-    let mark: str = if k == 2 { "**" } else { "*" }
+    let mark: str = mark_str(style)
     if at > from && at < line.len() && is_word_before(line, at) && is_word_at(line, at) {
         let (lo, hi) = ui.edit_run(line, 0, line.len(), at)
         e.make([Fix { at: s.at + lo, out: 0, with: mark.clone() }, Fix { at: s.at + hi, out: 0, with: mark }], caret + k, caret + k)
@@ -234,9 +255,10 @@ fn Editor.mark_here(mut e: Editor, style: u8) needs { Metrics } {
     e.make([Fix { at: caret, out: 0, with: "${mark}${mark}" }], caret + k, caret + k)
 }
 
-fn same_marks(line: str, at: u64, k: u64) -> bool {
+fn same_marks(line: str, at: u64, k: u64, style: u8) -> bool {
     let ch = line.byte(at)
-    if ch != '*' && ch != '_' { return false }
+    let ok = if style == STRUCK { ch == '~' } else if style == CODE { ch == '`' } else { ch == '*' || ch == '_' }
+    if !ok { return false }
     for i in 1..k { if line.byte(at + i) != ch { return false } }
     true
 }
@@ -333,4 +355,15 @@ pub fn Editor.linked(e: Editor, raw: str) -> Option<Fix> {
 pub fn Editor.put_link(mut e: Editor, f: Fix) needs { Metrics } {
     let end = f.at + f.with.len()
     e.make([Fix { at: f.at, out: f.out, with: f.with.clone() }], end, end)
+}
+
+/// Replaces every non-overlapping match in `at` with `with` as a single undo step.
+pub fn Editor.replace_all(mut e: Editor, at: Vec<(u64, u64)>, with: str) -> u64 needs { Metrics } {
+    if at.len() == 0 { return 0 }
+    let fixes: Vec<Fix> = []
+    for (lo, hi) in at { fixes.push(Fix { at: lo, out: hi - lo, with: with.clone() }) }
+    let end = moved(fixes, at[at.len() - 1].1, true)
+    let count = fixes.len()
+    e.make(fixes, end, end)
+    count
 }

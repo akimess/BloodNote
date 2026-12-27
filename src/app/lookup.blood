@@ -3,6 +3,7 @@ namespace bloodnote
 
 pub struct Lookup {
     field: ui.TextField = ui.TextField {}
+    replace_field: ui.TextField = ui.TextField {}
     /// Where the matches are in the note, in order.
     at: Vec<(u64, u64)> = []
     /// The place in the note that typing looks from.
@@ -16,23 +17,75 @@ const SOUGHT: u64 = 200
 
 /// Opens the bar, or goes back to it. It starts with the selected words, or else with the last ones.
 pub fn State.start_lookup(mut s: State) {
-    s.end_search()
-    s.pane = .None
+    s.close_overlays()
     let sel = s.ed.buf.sel
     // While stepping through matches, the selection is only what was asked for already.
     let stepping = s.looking && s.picked() is .Some(_)
     let word = s.ed.buf.selected()
     if !stepping && word != "" && word.len() <= SOUGHT && !std.text.contains(word, "\n") { s.sought = word }
+    let prev_rep = s.lookup.replace_field.value.clone()
     s.lookup = Lookup { from: sel.lo() }
     s.lookup.field.set(s.sought)
     s.lookup.field.select_all()
+    s.lookup.replace_field.set(prev_rep)
     s.looking = true
     s.recount()
 }
 
+/// Opens Find & Replace (`Ctrl+H`).
+pub fn State.start_replace(mut s: State) {
+    s.start_lookup()
+    s.replacing = true
+}
+
 pub fn State.end_lookup(mut s: State) {
     s.looking = false
+    s.replacing = false
+    s.lookup_focused = false
+    s.lookup_on_replace = false
     s.lookup = Lookup {}
+}
+
+/// Replaces the currently selected match (or jumps to the next match first) and steps on.
+pub fn State.replace_one(mut s: State) needs { bloodnote.editor.Metrics } {
+    if s.lookup.at.len() == 0 { return }
+    if s.picked() is .None {
+        s.next_match(true)
+        return
+    }
+    let with = bloodnote.editor.normalize(s.lookup.replace_field.value)
+    if with.len() > s.room() {
+        s.mention("Not replaced: the note would be over 4 MB")
+        return
+    }
+    let after_lo = s.ed.buf.sel.lo() + with.len()
+    s.ed.type_text(with)
+    s.recount()
+    s.lookup.from = after_lo
+    if s.lookup.at.len() == 0 { return }
+    let idx = bloodnote.editor.match_from(s.lookup.at, after_lo) ?? 0
+    let (lo, hi) = s.lookup.at[idx]
+    s.ed.show(lo, hi)
+    s.lookup.from = lo
+}
+
+/// Replaces all matches in the note as one undo step.
+pub fn State.replace_all(mut s: State) needs { bloodnote.editor.Metrics } {
+    let n = s.lookup.at.len()
+    if n == 0 { return }
+    let with = bloodnote.editor.normalize(s.lookup.replace_field.value)
+    let removed: u64 = 0
+    for (lo, hi) in s.lookup.at { removed += hi - lo }
+    let added = with.len() * n
+    let final_len = s.ed.buf.len() - removed + added
+    if final_len > FULL {
+        s.mention("Not replaced: the note would be over 4 MB")
+        return
+    }
+    let count = s.ed.replace_all(s.lookup.at.clone(), with)
+    s.recount()
+    let word = if count == 1 { "match" } else { "matches" }
+    s.mention("Replaced ${count} ${word}")
 }
 
 /// Looks through the note again, as it is now.

@@ -9,8 +9,14 @@ pub const OWN_FONT: str = "iA Writer Quattro"
 pub struct Settings {
     paper: bool = false
     list: bool = false
+    focus: bool = false
     font: str = OWN_FONT
     ty: bloodnote.editor.Typeset = bloodnote.editor.Typeset {}
+    /// Saved window dimensions (0 means default).
+    win_w: u64 = 0
+    win_h: u64 = 0
+    /// The note that was last open, if remembered.
+    last: str = ""
     /// The files of the pinned notes, in the order they were pinned.
     pins: Vec<str> = []
     /// The folders that are open in the list.
@@ -47,7 +53,8 @@ pub fn read(path: str) -> Settings needs { std.sys.Fs } {
         let l = std.text.trim(stripped)
         if l == "theme = paper" { out.paper = true }
         if l == "list = open" { out.list = true }
-        // Preserve trailing spaces in font, pinned note and folder names (only strip `\r` and leading key indent).
+        if l == "focus = on" { out.focus = true }
+        // Preserve trailing spaces in font, pinned note, last note and folder names (only strip `\r` and leading key indent).
         let raw_line = strip_lead(stripped)
         if after(raw_line, "font = ") is .Some(name) && std.text.trim(name) != "" { out.font = name }
         if after(l, "size = ") is .Some(n) {
@@ -58,6 +65,15 @@ pub fn read(path: str) -> Settings needs { std.sys.Fs } {
         if l == "spacing = loose" { out.ty.spacing = .More }
         if l == "width = narrow" { out.ty.width = .Less }
         if l == "width = wide" { out.ty.width = .More }
+        if after(l, "window = ") is .Some(dim) {
+            let parts = dim.split("x")
+            if parts.len() == 2 {
+                let w = std.num.parse_u64(parts[0]) ?? 0
+                let h = std.num.parse_u64(parts[1]) ?? 0
+                if w >= 420 && w <= 7680 && h >= 320 && h <= 4320 { out.win_w = w; out.win_h = h }
+            }
+        }
+        if after(raw_line, "last = ") is .Some(name) { out.last = name }
         if after(raw_line, "pinned = ") is .Some(name) && !out.pins.contains(name) { out.pins.push(name) }
         if after(raw_line, "folder = ") is .Some(name) && !out.unfolded.contains(name) { out.unfolded.push(name) }
     }
@@ -85,11 +101,14 @@ pub fn write(path: str, now: Settings) needs { std.sys.Fs } fails { std.sys.IoEr
     let spacing = match now.ty.spacing { .Less => "tight", .Normal => "normal", .More => "loose" }
     let width = match now.ty.width { .Less => "narrow", .Normal => "normal", .More => "wide" }
     let font = if single_line(now.font) { now.font.clone() } else { OWN_FONT }
+    let focus = if now.focus { "focus = on\n" } else { "" }
+    let win = if now.win_w >= 420 && now.win_h >= 320 { "window = ${now.win_w}x${now.win_h}\n" } else { "" }
+    let last = if now.last != "" && single_line(now.last) { "last = ${now.last}\n" } else { "" }
     let looks = "font = ${font}\nsize = ${now.ty.size}\nspacing = ${spacing}\nwidth = ${width}\n"
     let pins: str = ""
     // Linux allows a line break in a file's name. Such a pin only lasts until the app closes.
     for name in now.pins { if single_line(name) { pins.push("pinned = ${name}\n") } }
     let folders: str = ""
     for name in now.unfolded { if single_line(name) { folders.push("folder = ${name}\n") } }
-    std.sys.write_text(target, "theme = ${theme}\nlist = ${list}\n${looks}${pins}${folders}")?
+    std.sys.write_text(target, "theme = ${theme}\nlist = ${list}\n${focus}${looks}${win}${last}${pins}${folders}")?
 }

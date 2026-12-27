@@ -14,6 +14,7 @@ const NEST_MOST: u64 = 5
 const SIGN: f32 = 24.0
 const SIGN_LAST: f32 = PANEL - 35.0
 const SIGN_FIRST: f32 = PANEL - 59.0
+const SIGN_THIRD: f32 = PANEL - 83.0
 /// The bar for finding words in the note: its size, its distance from the corner, and room for the count.
 const LOOKUP_W: f32 = 380.0
 const LOOKUP_H: f32 = 44.0
@@ -29,6 +30,12 @@ pub fn search_id() -> ui.Id { ui.key("root").child("search").child("place").chil
 
 /// The field with the words to find in the note.
 pub fn lookup_id() -> ui.Id { ui.key("root").child("lookup").child("bar").child("in").child(QUERY) }
+
+/// The field with the replacement text in Find & Replace.
+pub fn replace_id() -> ui.Id { ui.key("root").child("lookup").child("bar").child("rep").child("in").child(QUERY) }
+
+/// The Move Note modal's input field.
+pub fn move_id() -> ui.Id { ui.key("root").child("move").child("place").child("frame").child("panel").child("top").child("in").child(QUERY) }
 
 /// The field for a new folder's name.
 pub fn folder_id() -> ui.Id { ui.key("root").child("notes").child("head").child("name").child(QUERY) }
@@ -50,12 +57,20 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Char { ch: 'P' }, back, .Pin)
         v.key(.Char { ch: 'w' }, back, .CountWords)
         v.key(.Char { ch: 'W' }, back, .CountWords)
+        v.key(.Char { ch: 'f' }, back, .FlipFocus)
+        v.key(.Char { ch: 'F' }, back, .FlipFocus)
+        v.key(.Char { ch: 'm' }, back, .MoveNote)
+        v.key(.Char { ch: 'M' }, back, .MoveNote)
+        v.key(.Char { ch: 'l' }, back, .NewFolderKey)
+        v.key(.Char { ch: 'L' }, back, .NewFolderKey)
+        v.key(.Char { ch: 'r' }, back, .RevealNote)
+        v.key(.Char { ch: 'R' }, back, .RevealNote)
         v.key(.Up, alt, .Step { down: false })
         v.key(.Down, alt, .Step { down: true })
-        let editor_focused = s.focused && !s.finding && !s.naming && !(s.looking && s.lookup_focused) && s.pane is .None
+        let editor_focused = s.focused && s.overlay() is .None && !s.naming && !(s.looking && s.lookup_focused)
         v.row("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: s.page_left(), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.stack(FIELD, ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                draw_page(s.ed, s.lookup.at, s.pictures, editor_focused, s.looking, t, mut v)
+                draw_page(s.ed, s.lookup.at, s.pictures, editor_focused, s.looking, s.focus_mode, t, mut v)
             }
             v.on_input { move e => if s.ed.takes(e) { .Send(.Editor(move e)) } else if is_echo(e) { .Take } else { .Pass } }
         }
@@ -64,6 +79,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.notice != "" { draw_notice(s, t, mut v) }
         if s.pane is .None { draw_buttons(s, t, mut v) }
         if s.finding { draw_search(s, t, mut v) }
+        if s.moving { draw_move(s, t, mut v) }
         if s.pane is .Some(p) { draw_pane(s, p, t, mut v) }
     }
 }
@@ -82,6 +98,7 @@ fn app_keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'N' }, ui.Mods { cmd: true, shift: true }, .NewBeside)
     v.key(.Char { ch: 'p' }, ctrl, .Find)
     v.key(.Char { ch: 'f' }, ctrl, .Lookup)
+    v.key(.Char { ch: 'h' }, ctrl, .Replace)
     v.key(.Char { ch: 'q' }, ctrl, .Quit)
     v.key(.F { n: 1 }, ui.Mods {}, .Show(.Help))
     v.key(.Char { ch: ',' }, ctrl, .Show(.Settings))
@@ -94,13 +111,14 @@ fn app_keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: '0' }, ctrl, .UsualSize)
 }
 
-/// The bar for finding words in the note, in the corner above the page.
+/// The bar for finding (and optionally replacing) words in the note, in the corner above the page.
 fn draw_lookup(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let w = if s.win_w < LOOKUP_W + LOOKUP_GAP * 2.0 { s.win_w - LOOKUP_GAP * 2.0 } else { LOOKUP_W }
+    let bar_h = if s.replacing { LOOKUP_H * 2.0 } else { LOOKUP_H }
     let pad = ui.Insets { left: s.win_w - w - LOOKUP_GAP, top: LOOKUP_GAP, right: 0.0, bottom: 0.0 }
     v.row("lookup", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
         let look = ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 10.0, clip_children: true }
-        v.stack("bar", ui.Box { w: .Fixed(w), h: .Fixed(LOOKUP_H), style: v.style(look) }) { mut v =>
+        v.stack("bar", ui.Box { w: .Fixed(w), h: .Fixed(bar_h), style: v.style(look) }) { mut v =>
             for m in [ui.Mods {}, ui.Mods { shift: true }] { v.key(.Enter, m, .NextMatch { down: !m.shift }) }
             v.key(.Down, ui.Mods {}, .NextMatch { down: true })
             v.key(.Up, ui.Mods {}, .NextMatch { down: false })
@@ -114,7 +132,7 @@ fn draw_lookup(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
             let right_room = say_w + btns_w + 14.0
             if right_room < TALLY { right_room = TALLY }
             if right_room > w - 80.0 { right_room = w - 80.0 }
-            v.row("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 8.0, top: 7.0, right: right_room, bottom: 7.0 } }) { mut v =>
+            v.row("in", ui.Box { w: .Fill, h: .Fixed(LOOKUP_H), pad: ui.Insets { left: 8.0, top: 7.0, right: right_room, bottom: 7.0 } }) { mut v =>
                 let font = app_font(15.0)
                 let look = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.lookup.field.value == "" { t.dim } else { t.text }), caret_ink: .Some(t.accent), font }
                 v.text_field(QUERY, "Find in this note", s.lookup.field, ui.FieldSpec { h: .Fixed(LOOKUP_H - 14.0), style: v.style(look) }) { move c => .LookFor(move c) }
@@ -126,9 +144,37 @@ fn draw_lookup(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                 draw_lookup_btn("prev", "‹", w - 6.0 - LOOKUP_BTN * 2.0, .NextMatch { down: false }, t, mut v)
                 draw_lookup_btn("next", "›", w - 6.0 - LOOKUP_BTN, .NextMatch { down: true }, t, mut v)
             }
+            if s.replacing {
+                block("rep-rule", 0.0, LOOKUP_H, w, 1.0, ui.Style { bg: .Some(t.edge) }, mut v)
+                v.row("rep", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: LOOKUP_H, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.key(.Enter, ui.Mods {}, .ReplaceOne)
+                    v.key(.Enter, ui.Mods { cmd: true }, .ReplaceAll)
+                    v.stack("r", ui.Box { w: .Fixed(w), h: .Fixed(LOOKUP_H) }) { mut v =>
+                        let rep_w: f32 = 104.0
+                        v.row("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 8.0, top: 7.0, right: rep_w, bottom: 7.0 } }) { mut v =>
+                            let font = app_font(15.0)
+                            let rlook = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.lookup.replace_field.value == "" { t.dim } else { t.text }), caret_ink: .Some(t.accent), font }
+                            v.text_field(QUERY, "Replace with", s.lookup.replace_field, ui.FieldSpec { h: .Fixed(LOOKUP_H - 14.0), style: v.style(rlook) }) { move c => .ReplaceWith(move c) }
+                        }
+                        draw_lookup_word("one", "Replace", w - 98.0, 58.0, .ReplaceOne, t, mut v)
+                        draw_lookup_word("all", "All", w - 36.0, 30.0, .ReplaceAll, t, mut v)
+                    }
+                }
+            }
         }
         // The wheel still scrolls the page, and clicks stay off it.
         v.on_input { move e => if e.kind is .Wheel { .. } { .Send(.Editor(move e)) } else if e.kind is .Down { .. } { .Send(.Rest) } else if is_echo(e) { .Take } else { .Pass } }
+    }
+}
+
+fn draw_lookup_word(key: str, label: str, x: f32, bw: f32, move does: Msg, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let font = app_font(13.0)
+    v.row(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.stack("b", ui.Box { w: .Fixed(bw), h: .Fixed(LOOKUP_H) }) { mut v =>
+            v.on_click(move does)
+            let w = v.measure_text(label, font)
+            line_of("t", label, std.f32.round((bw - w) * 0.5), bw, LOOKUP_H, ui.Style { font, color: .Some(t.dim), hover_color: .Some(t.text), inherit_hover: true }, mut v)
+        }
     }
 }
 
@@ -172,7 +218,7 @@ fn draw_search(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                         let say = if s.find.docs.len() == 0 { "No notes yet" } else if words_of(s.find.field.value).len() == 0 { "No other notes yet" } else { "Nothing found" }
                         words("none", say, 20.0, HIT_H, app_font(15.0), t.dim, mut v)
                     }
-                    for i in first..end { draw_hit(s.find.hits[i], i, i == s.find.pick, w, t, mut v) }
+                    for i in first..end { draw_hit(s.find.hits[i], words_of(s.find.field.value), i, i == s.find.pick, w, t, mut v) }
                 }
                 let seen = s.hits_seen()
                 if n > seen {
@@ -203,7 +249,75 @@ fn draw_field(s: State, t: bloodnote.theme.Theme, w: f32, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_hit(h: Hit, row: u64, picked: bool, w: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+/// Quiet modal for moving the open note to another folder (or creating a new folder and moving).
+fn draw_move(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let w = if s.win_w < FINDER + 32.0 { s.win_w - 32.0 } else { FINDER }
+    let left = std.f32.round((s.win_w - w) * 0.5)
+    let choices = s.move_choices()
+    let seen = s.hits_seen()
+    let shown = if choices.len() < seen { choices.len() } else { seen }
+    let rows = if shown == 0 { 1 } else { shown }
+    let h = FIELD_H + rows.to_f32() * HIT_H + 13.0
+    v.stack("move", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        app_keys(mut v)
+        v.key(.Escape, ui.Mods {}, .EndMove)
+        v.key(.Up, ui.Mods {}, .PickMove { down: false })
+        v.key(.Down, ui.Mods {}, .PickMove { down: true })
+        v.key(.Enter, ui.Mods {}, .DoMove)
+        v.rect("veil", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(t.bg.with_alpha(0.6)) }) })
+        v.on_click(.EndMove)
+        v.row("place", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left, top: s.finder_top(), right: 0.0, bottom: 0.0 } }) { mut v =>
+            let look = ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 10.0, clip_children: true }
+            v.stack("frame", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(look) }) { mut v =>
+                v.col("panel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    let font = app_font(17.0)
+                    v.stack("top", ui.Box { w: .Fixed(w), h: .Fixed(FIELD_H) }) { mut v =>
+                        v.row("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 12.0, top: 10.0, right: 12.0, bottom: 10.0 } }) { mut v =>
+                            let flook = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.move_field.value == "" { t.dim } else { t.text }), caret_ink: .Some(t.accent), font }
+                            v.text_field(QUERY, "Move note to folder", s.move_field, ui.FieldSpec { h: .Fixed(FIELD_H - 20.0), style: v.style(flook) }) { move c => .MoveQuery(move c) }
+                            v.on_input { move e => if is_echo(e) { .Take } else { .Pass } }
+                        }
+                    }
+                    block("rule", 0.0, 0.0, w, 1.0, ui.Style { bg: .Some(t.edge) }, mut v)
+                    v.rect("gap", ui.Box { w: .Fill, h: .Fixed(5.0) })
+                    if choices.len() == 0 {
+                        words("none", "Type a folder name", 20.0, HIT_H, app_font(15.0), t.dim, mut v)
+                    }
+                    for i in 0..shown {
+                        let picked = i == s.move_pick
+                        v.stack_ix(i, ui.Box { w: .Fixed(w), h: .Fixed(HIT_H) }) { mut v =>
+                            v.on_click(.DoMoveAt(i))
+                            if picked {
+                                block("pick-bg", 0.0, 0.0, w, HIT_H, ui.Style { bg: .Some(t.code) }, mut v)
+                                block("here", 6.0, 11.0, 2.0, 16.0, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v)
+                            }
+                            let label = fit(choices[i].label, w - 40.0, app_font(15.0), mut v)
+                            let ink = if picked { t.text } else { t.dim }
+                            line_of("label", label, 20.0, w - 24.0, HIT_H, ui.Style { font: app_font(15.0), color: .Some(ink), hover_color: .Some(t.text), inherit_hover: true }, mut v)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// First byte range of any query word inside `title`, for subtle title-match highlighting.
+fn title_hit(title: str, query_words: Vec<str>) -> Option<(u64, u64)> {
+    let best: Option<(u64, u64)> = .None
+    for w in query_words {
+        if w == "" { continue }
+        let found = bloodnote.editor.matches(title, w)
+        if found.len() > 0 {
+            let (lo, hi) = found[0]
+            if best is .Some((blo, _)) { if lo < blo { best = .Some((lo, hi)) } }
+            else { best = .Some((lo, hi)) }
+        }
+    }
+    best
+}
+
+fn draw_hit(h: Hit, query_words: Vec<str>, row: u64, picked: bool, w: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     v.stack_ix(row, ui.Box { w: .Fixed(w), h: .Fixed(HIT_H) }) { mut v =>
         v.on_click(.OpenHit(row))
         if picked {
@@ -214,7 +328,18 @@ fn draw_hit(h: Hit, row: u64, picked: bool, w: f32, t: bloodnote.theme.Theme, mu
         let small = app_font(13.0)
         let (title, title_w) = fit_measured(h.title, w * 0.45, font, mut v)
         let ink = if picked { t.text } else { t.dim }
-        line_of("title", title, 20.0, title_w + 24.0, HIT_H, ui.Style { font, color: .Some(ink), hover_color: .Some(t.text), inherit_hover: true }, mut v)
+        if !picked && title_hit(title, query_words) is .Some((lo, hi)) {
+            let pre: str = title[0..lo].clone()
+            let mid: str = title[lo..hi].clone()
+            let post: str = title[hi..title.len()].clone()
+            let pre_w = if pre == "" { 0.0 } else { v.measure_text(pre, font) }
+            let mid_w = v.measure_text(mid, font)
+            if pre != "" { line_of("t0", pre, 20.0, pre_w + 12.0, HIT_H, ui.Style { font, color: .Some(t.dim), hover_color: .Some(t.text), inherit_hover: true }, mut v) }
+            line_of("t1", mid, 20.0 + pre_w, mid_w + 12.0, HIT_H, ui.Style { font, color: .Some(t.text), inherit_hover: true }, mut v)
+            if post != "" { line_of("t2", post, 20.0 + pre_w + mid_w, title_w - pre_w - mid_w + 24.0, HIT_H, ui.Style { font, color: .Some(t.dim), hover_color: .Some(t.text), inherit_hover: true }, mut v) }
+        } else {
+            line_of("title", title, 20.0, title_w + 24.0, HIT_H, ui.Style { font, color: .Some(ink), hover_color: .Some(t.text), inherit_hover: true }, mut v)
+        }
         let x = 20.0 + title_w + 16.0
         if h.folder != "" {
             // Of a long path, the end says the most.
@@ -258,6 +383,15 @@ fn draw_list(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
             for i in first..end { draw_entry(s.entry(i), i, i + 1 == top && top < rows, t, mut v) }
         }
         draw_head(s, t, mut v)
+        let list_total = LIST_ABOVE + rows.to_f32() * ROW_H + LIST_BELOW
+        if list_total > s.win_h {
+            let track = s.win_h - HEAD - 12.0
+            let thumb_h = track * s.win_h / list_total
+            if thumb_h < 24.0 { thumb_h = 24.0 }
+            let max_s = list_total - s.win_h
+            let frac = if max_s > 0.0 { s.list_scroll / max_s } else { 0.0 }
+            block("list-scroll", PANEL - 4.0, std.f32.round(HEAD + 6.0 + (track - thumb_h) * frac), 2.0, std.f32.round(thumb_h), ui.Style { bg: .Some(t.edge), radius: 1.0 }, mut v)
+        }
         if s.covers() { block("drawer-edge", PANEL - 1.0, 0.0, 1.0, s.win_h, ui.Style { bg: .Some(t.edge) }, mut v) }
     }
     v.on_input { move e =>
@@ -282,7 +416,8 @@ fn draw_head(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
             v.row("name", ui.Box { w: .Fill, h: .Fixed(h), pad: ui.Insets { left: LIST_LEFT - NEW_PAD, top: HEAD, right: 12.0, bottom: 4.0 } }) { mut v =>
                 v.key(.Enter, ui.Mods {}, .MakeFolder)
                 let look = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.folder_field.value == "" { t.dim } else { t.text }), caret_ink: .Some(t.accent), font: app_font(15.0) }
-                v.text_field(QUERY, "Folder name", s.folder_field, ui.FieldSpec { h: .Fixed(ROW_H - 4.0), style: v.style(look) }) { move c => .FolderName(move c) }
+                let placeholder = if s.renaming_folder != "" { "Rename folder" } else { "Folder name" }
+                v.text_field(QUERY, placeholder, s.folder_field, ui.FieldSpec { h: .Fixed(ROW_H - 4.0), style: v.style(look) }) { move c => .FolderName(move c) }
             }
         }
         if s.naming || s.list_scroll > LIST_ABOVE - HEAD { block("rule", 0.0, h - 1.0, PANEL, 1.0, ui.Style { bg: .Some(t.edge) }, mut v) }
@@ -315,6 +450,7 @@ fn draw_entry(e: Entry, row: u64, last: bool, t: bloodnote.theme.Theme, mut v: u
         if e.empty { v.on_click(.NewIn(e.name.clone())) }
         else if e.folder { v.on_click(.Fold(e.name.clone())) }
         else if e.name != "" { v.on_click(.Open(e.name.clone())) }
+        if e.first_folder { block("folder-sep", LIST_LEFT, 0.0, PANEL - LIST_LEFT - 16.0, 1.0, ui.Style { bg: .Some(t.edge) }, mut v) }
         if e.here { block("here", 16.0, 10.0, 2.0, 16.0, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v) }
         let font = app_font(15.0)
         let left = LIST_LEFT + (if e.depth < NEST_MOST { e.depth } else { NEST_MOST }).to_f32() * NEST
@@ -322,9 +458,11 @@ fn draw_entry(e: Entry, row: u64, last: bool, t: bloodnote.theme.Theme, mut v: u
         if e.empty {
             draw_sign("add", "+", SIGN_LAST, false, .NewIn(e.name.clone()), t, mut v)
             draw_sign("drop", "×", SIGN_FIRST, true, .DropFolder(e.name.clone()), t, mut v)
+            draw_sign("ren", "✎", SIGN_THIRD, true, .RenameFolder(e.name.clone()), t, mut v)
         } else if e.folder {
             draw_fold(e.open, if e.here { t.text } else { t.dim }, mut v)
             draw_sign("add", "+", SIGN_FIRST, true, .NewIn(e.name.clone()), t, mut v)
+            draw_sign("ren", "✎", SIGN_THIRD, true, .RenameFolder(e.name.clone()), t, mut v)
         }
         if e.pinned { draw_pin(PANEL - 26.0, if e.here { t.text } else { t.dim }, mut v) }
         if last { block("under", LIST_LEFT, ROW_H - 1.0, PANEL - LIST_LEFT - 16.0, 1.0, ui.Style { bg: .Some(t.edge) }, mut v) }
@@ -445,7 +583,7 @@ fn wrap(text: str, room: f32, width: |str| -> f32) -> Vec<str> {
 
 /// The lines on screen, placed from the first visible one. `found` is where the words are that were
 /// looked for.
-priv fn draw_page(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: Vec<Picture>, focused: bool, looking: bool, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+priv fn draw_page(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: Vec<Picture>, focused: bool, looking: bool, focus_mode: bool, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let total: u64 = 0
     let first: Option<u64> = .None
     let end: u64 = 0
@@ -464,18 +602,31 @@ priv fn draw_page(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: 
             total += 1
         }
     }
+    let active_para = if focus_mode { e.lay.locate(e.buf.sel.caret).para } else { 0 }
     let from = first ?? 0
     let at = ui.ListAt { first: from, end, anchor: from, top, count: total, ..ui.ListAt.none() }
     v.list("lines", ui.Box { w: .Fill, h: .Fill }, at) { mut v =>
         let row: u64 = 0
         let start: u64 = 0
-        for p in e.lay.paras {
+        for p_i in 0..e.lay.paras.len() {
+            let p = e.lay.paras[p_i]
+            let dimmed = focus_mode && p_i != active_para
             for i in 0..p.lines.len() {
-                if row >= from && row < end { draw_line(e, found, pictures, p, start, i, row, focused, looking, t, mut v) }
+                if row >= from && row < end { draw_line(e, found, pictures, p, start, i, row, focused, looking, dimmed, t, mut v) }
                 row += 1
             }
             start += p.len + 1
         }
+    }
+    // Hairline scroll indicator only when the note overflows the viewport.
+    let doc_h = bloodnote.editor.ABOVE + e.lay.height() + bloodnote.editor.BELOW
+    if doc_h > e.view_h && e.view_h > 64.0 {
+        let track = e.view_h - 24.0
+        let thumb_h = track * e.view_h / doc_h
+        if thumb_h < 28.0 { thumb_h = 28.0 }
+        let max_s = doc_h - e.view_h
+        let frac = if max_s > 0.0 { e.scroll / max_s } else { 0.0 }
+        block("page-scroll", e.view_w - 5.0, std.f32.round(12.0 + (track - thumb_h) * frac), 2.0, std.f32.round(thumb_h), ui.Style { bg: .Some(t.edge), radius: 1.0 }, mut v)
     }
 }
 
@@ -486,7 +637,7 @@ struct Bit { from: u64, to: u64, style: u8, x: f32, w: f32 }
 /// One line. From back to front: what is behind code and behind words that were found, the selection,
 /// the Markdown marker, the text with its lines under and through it, the caret, and the pictures
 /// below.
-priv fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: Vec<Picture>, p: bloodnote.editor.Para, start: u64, i: u64, row: u64, focused: bool, looking: bool, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+priv fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: Vec<Picture>, p: bloodnote.editor.Para, start: u64, i: u64, row: u64, focused: bool, looking: bool, dimmed: bool, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let lk = bloodnote.editor.look(p.kind, e.lay.ty)
     let left = e.left()
     let line = p.lines[i]
@@ -500,7 +651,7 @@ priv fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: 
     let at = body
     while at < line.end {
         let (to, style) = p.piece(at, line.end)
-        let w = v.measure_text(e.buf.text[start + at..start + to], ui.Font.sized(lk.size, bloodnote.editor.face(lk, style)))
+        let w = v.measure_text(e.buf.text[start + at..start + to], ui.Font.sized(bloodnote.editor.size_of(lk, style), bloodnote.editor.face(lk, style)))
         bits.push(Bit { from: at, to, style, x, w })
         x += w
         at = to
@@ -557,7 +708,8 @@ priv fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: 
         if p.kind is .Rule && !here {
             block("rule", left, std.f32.round(lk.height * 0.5), e.lay.width, 1.0, ui.Style { bg: .Some(t.faint) }, mut v)
         } else {
-            let ink = match p.kind { .Quote | .Todo(true) => t.dim, .Rule | .Fence => t.faint, _ => t.text }
+            let base_ink = match p.kind { .Quote | .Todo(true) => t.dim, .Rule | .Fence => t.faint, _ => t.text }
+            let ink = if dimmed { if p.kind is .Quote | .Todo(true) | .Rule | .Fence { t.faint } else { t.dim } } else { base_ink }
             for k in 0..bits.len() { draw_bit(e.buf.text[start + bits[k].from..start + bits[k].to], bits[k], k, !last && k + 1 == bits.len(), lk, ink, t, mut v) }
         }
         if focused && sel.caret >= lo && (sel.caret < hi || (last && sel.caret == hi)) {
@@ -622,7 +774,8 @@ fn draw_box(x: f32, done: bool, lk: bloodnote.editor.Look, t: bloodnote.theme.Th
 /// One piece of text in its style. `wraps` says that the line goes on below, so a space at its end
 /// is not really there. Reuses `b.w` already measured in `draw_line`.
 fn draw_bit(text: str, b: Bit, k: u64, wraps: bool, lk: bloodnote.editor.Look, ink: ui.Color, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
-    let font = ui.Font.sized(lk.size, bloodnote.editor.face(lk, b.style))
+    let sz = bloodnote.editor.size_of(lk, b.style)
+    let font = ui.Font.sized(sz, bloodnote.editor.face(lk, b.style))
     let mark = b.style & bloodnote.editor.MARK != 0
     let struck = b.style & bloodnote.editor.STRUCK != 0
     let color = if mark { t.faint } else if struck { t.dim } else { ink }
@@ -642,7 +795,7 @@ fn x_in_bits(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i
     for b in bits {
         if rel <= b.from { return b.x }
         if rel < b.to {
-            return b.x + v.measure_text(e.buf.text[start + b.from..start + rel], ui.Font.sized(lk.size, bloodnote.editor.face(lk, b.style)))
+            return b.x + v.measure_text(e.buf.text[start + b.from..start + rel], ui.Font.sized(bloodnote.editor.size_of(lk, b.style), bloodnote.editor.face(lk, b.style)))
         }
         if rel == b.to { return b.x + b.w }
     }
@@ -652,7 +805,7 @@ fn x_in_bits(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i
 
 /// Where byte `off` of the note is on line `i` of the paragraph that starts at `start`.
 fn x_at(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i: u64, off: u64, lk: bloodnote.editor.Look, mut v: ui.View<Msg>) -> f32 {
-    e.left() + p.x_at(i, off - start, lk, { a, b, f => v.measure_text(e.buf.text[start + a..start + b], ui.Font.sized(lk.size, f)) })
+    e.left() + p.x_at(i, off - start, lk, { a, b, f, sz => v.measure_text(e.buf.text[start + a..start + b], ui.Font.sized(sz, f)) })
 }
 
 fn words(key: str, text: str, x: f32, h: f32, font: ui.Font, ink: ui.Color, mut v: ui.View<Msg>) {

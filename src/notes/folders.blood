@@ -1,15 +1,26 @@
-/// Making folders in the list, starting notes in them, and removing the empty ones.
+/// Making folders in the list, starting notes in them, moving notes, renaming folders, and removing
+/// the empty ones.
 namespace bloodnote
 
 /// Puts up the field for a new folder's name, or puts it away.
 pub fn State.name_folder(mut s: State) {
-    let on = !s.naming
+    let on = !s.naming || s.renaming_folder != ""
     s.end_folder()
     s.naming = on
 }
 
+/// Puts up the inline field to rename an existing folder.
+pub fn State.start_rename_folder(mut s: State, folder: str) {
+    s.end_folder()
+    s.naming = true
+    s.renaming_folder = folder.clone()
+    s.folder_field.set(bloodnote.library.leaf_of(folder))
+    s.folder_field.select_all()
+}
+
 pub fn State.end_folder(mut s: State) {
     s.naming = false
+    s.renaming_folder = ""
     s.folder_field = ui.TextField {}
 }
 
@@ -26,11 +37,22 @@ pub fn State.unfold_path(mut s: State, folder: str) needs { std.sys.Fs } {
     if s.unfolded.len() != was { s.remember() }
 }
 
-/// Makes the folder with the name in the field, and starts a note in it. If the folder is there
-/// already, the note starts in that one.
+/// Rewrites `path` when `old_folder` is renamed to `new_folder`.
+fn rewrite_folder_prefix(path: str, old_folder: str, new_folder: str) -> str {
+    if path == old_folder { return new_folder.clone() }
+    let prefix = "${old_folder}/"
+    if path.starts_with(prefix) { return "${new_folder}${path[old_folder.len()..path.len()]}" }
+    path.clone()
+}
+
+/// Makes the folder with the name in the field (or renames `renaming_folder`), and updates the list.
 pub fn State.make_folder(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     // What went wrong with an earlier try is over.
     s.mention("")
+    if s.renaming_folder != "" {
+        s.finish_rename_folder()
+        return
+    }
     let want = bloodnote.library.folder_path(s.folder_field.value)
     if want == "" { s.end_folder(); return }
     // The page has to make way for the new one.
@@ -46,6 +68,35 @@ pub fn State.make_folder(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metr
         }
         // The name stays in the field, for another try.
         .Err(e) => s.mention("Can't make this folder: ${if e.kind is .Exists { "the name is taken" } else { e.kind.message() }}")
+    }
+}
+
+/// Renames `s.renaming_folder` to the new leaf name in `s.folder_field`, updating pins, unfolded
+/// state, open/parked notes, and trash history.
+pub fn State.finish_rename_folder(mut s: State) needs { std.sys.Fs } {
+    let old = s.renaming_folder.clone()
+    let raw = s.folder_field.value.clone()
+    if std.text.trim(raw) == "" { s.end_folder(); return }
+    if !s.keep(true) { return }
+    match try { bloodnote.library.rename_folder(s.note.dir, old, raw)? } {
+        .Ok(now) => {
+            s.end_folder()
+            if now != old {
+                if s.note.name != "" { s.note.name = rewrite_folder_prefix(s.note.name, old, now) }
+                s.note.folder = rewrite_folder_prefix(s.note.folder, old, now)
+                for i in 0..s.pins.len() { s.pins[i] = rewrite_folder_prefix(s.pins[i], old, now) }
+                for i in 0..s.unfolded.len() { s.unfolded[i] = rewrite_folder_prefix(s.unfolded[i], old, now) }
+                for i in 0..s.parked.len() {
+                    s.parked[i].note.name = rewrite_folder_prefix(s.parked[i].note.name, old, now)
+                    s.parked[i].note.folder = rewrite_folder_prefix(s.parked[i].note.folder, old, now)
+                }
+                for i in 0..s.trashed.len() { s.trashed[i].name = rewrite_folder_prefix(s.trashed[i].name, old, now) }
+                s.doc_cache.clear()
+                s.remember()
+            }
+            s.restock()
+        }
+        .Err(e) => s.mention("Can't rename folder: ${if e.kind is .Exists { "the name is taken" } else { e.kind.message() }}")
     }
 }
 
@@ -71,4 +122,117 @@ pub fn State.drop_folder(mut s: State, folder: str) needs { std.sys.Fs } {
     }
     s.restock()
     s.scroll_list(0.0)
+}
+
+/// A destination choice in the Move Note modal (`folder == ""` means Notes root).
+pub struct MoveChoice {
+    folder: str
+    label: str
+    create: bool = false
+}
+
+/// All existing folder paths in `s.names` and `s.hollow`, sorted.
+pub fn State.all_folders(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for name in s.names {
+        let f = bloodnote.library.folder_of(name)
+        if f != "" { add_folder_ancestors(f, mut out) }
+    }
+    for f in s.hollow { if f != "" { add_folder_ancestors(f, mut out) } }
+    out.sort_by { a, b => folder_key(a).cmp(folder_key(b)) }
+    out
+}
+
+fn add_folder_ancestors(folder: str, mut out: Vec<str>) {
+    let path: str = ""
+    for part in folder.split("/") {
+        if path != "" { path.push("/") }
+        path.push(part)
+        if !out.contains(path) { out.push(path.clone()) }
+    }
+}
+
+/// Opens the quiet Move Note modal (`Ctrl+Shift+M`).
+pub fn State.start_move(mut s: State) needs { std.sys.Fs } {
+    if !s.keep(true) { return }
+    if s.note.name == "" {
+        s.mention("Write something before moving this note")
+        return
+    }
+    s.close_overlays()
+    s.restock()
+    s.moving = true
+    s.move_field = ui.TextField {}
+    s.move_pick = 0
+}
+
+pub fn State.end_move(mut s: State) {
+    s.moving = false
+    s.move_field = ui.TextField {}
+    s.move_pick = 0
+}
+
+/// Matching move destinations for the current query.
+pub fn State.move_choices(s: State) -> Vec<MoveChoice> {
+    let q = std.text.lower(std.text.trim(s.move_field.value))
+    let out: Vec<MoveChoice> = []
+    if s.note.folder != "" && (q == "" || std.text.contains("notes (root)", q) || std.text.contains("root", q)) {
+        out.push(MoveChoice { folder: "", label: "Notes (root)" })
+    }
+    let exact = false
+    for f in s.all_folders() {
+        if std.text.lower(f) == q { exact = true }
+        if f == s.note.folder { continue }
+        if q == "" || std.text.contains(std.text.lower(f), q) {
+            out.push(MoveChoice { folder: f.clone(), label: f.clone() })
+        }
+    }
+    let clean = bloodnote.library.folder_path(s.move_field.value)
+    if clean != "" && !exact && clean != s.note.folder {
+        out.push(MoveChoice { folder: clean.clone(), label: "Create \"${clean}\" and move", create: true })
+    }
+    out
+}
+
+pub fn State.pick_move(mut s: State, down: bool) {
+    let n = s.move_choices().len()
+    if n == 0 { s.move_pick = 0; return }
+    if down && s.move_pick + 1 < n { s.move_pick += 1 }
+    if !down && s.move_pick > 0 { s.move_pick -= 1 }
+}
+
+/// Moves the open note into choice index `i` (creating folders if requested).
+pub fn State.apply_move(mut s: State, i: u64) needs { std.sys.Fs } {
+    let choices = s.move_choices()
+    if i >= choices.len() { return }
+    let dest = choices[i].folder.clone()
+    let create = choices[i].create
+    if !s.keep(true) { return }
+    if s.note.name == "" { s.end_move(); return }
+    let target_folder = if create && dest != "" {
+        match try { bloodnote.library.make_folder(s.note.dir, dest)? } {
+            .Ok(f) => move f
+            .Err(e) => {
+                s.mention("Can't make folder: ${if e.kind is .Exists { "the name is taken" } else { e.kind.message() }}")
+                return
+            }
+        }
+    } else { dest }
+    let before = s.note.name.clone()
+    match try { bloodnote.library.move_note(s.note.dir, before, target_folder)? } {
+        .Ok(now) => {
+            s.end_move()
+            s.note.name = now.clone()
+            s.note.folder = bloodnote.library.folder_of(now)
+            s.repin(before, now)
+            s.unfold_path(s.note.folder)
+            s.doc_cache.clear()
+            s.restock()
+            s.show_place()
+            s.remember()
+            let where = if s.note.folder == "" { "Notes" } else { s.note.folder.clone() }
+            s.mention("Moved to ${where}")
+        }
+        .Err(e) => s.mention("Not moved: ${e.kind.message()}")
+    }
 }

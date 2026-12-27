@@ -12,6 +12,9 @@ layer Clipboard.Busy(ready: u64): Clipboard needs { std.sys.Fs, std.sys.Clock } 
         text
     }
     fn has_text() -> bool { std.sys.Fs.exists("/clipboard") ?? false }
+    fn get_image() -> Option<Vec<u8>> {
+        if try { std.sys.Fs.read("/clipboard.png")? } is .Ok(bytes) { .Some(move bytes) } else { .None }
+    }
 }
 
 priv fn holds() -> str needs { std.sys.Fs } { bloodnote.editor.normalize(std.sys.Fs.read_text("/clipboard") ?? "(empty)") }
@@ -23,13 +26,23 @@ priv fn with_selected(text: str) -> State needs { bloodnote.editor.Metrics } {
     s
 }
 
+/// Drives the production async clipboard path to completion against `Clock.Test`.
+priv fn run_clip(mut s: State, want: bloodnote.editor.Want) needs { Clipboard, Browser, std.sys.Fs, bloodnote.editor.Metrics, std.sys.Clock } {
+    let cmds = ui.Cmds.new<Msg>()
+    s.carry_out_async(want, mut cmds)
+    while s.clip_pending is .Some(_) {
+        std.time.sleep(std.time.millis(PAUSE_MS))
+        s.retry_clip(mut cmds)
+    }
+}
+
 test "cut text is only removed once the clipboard has it" {
     provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
         let s = with_selected("one\ntwo")
-        provide { Clipboard.Busy(100000) } { s.carry_out(.Cut("one\ntwo")) }
+        provide { Clipboard.Busy(100000) } { run_clip(mut s, .Cut("one\ntwo")) }
         assert s.ed.buf.text == "one\ntwo" && holds() == "(empty)"
         assert s.notice.starts_with("Not cut") && !s.alarm
-        provide { Clipboard.Busy(0) } { s.carry_out(.Cut("one\ntwo")) }
+        provide { Clipboard.Busy(0) } { run_clip(mut s, .Cut("one\ntwo")) }
         assert s.ed.buf.text == "" && holds() == "one\ntwo"
     }
 }
@@ -37,10 +50,10 @@ test "cut text is only removed once the clipboard has it" {
 test "a clipboard that is busy for a moment is tried again" {
     provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
         let s = with_selected("tea")
-        provide { Clipboard.Busy(100) } { s.carry_out(.Cut("tea")) }
+        provide { Clipboard.Busy(100) } { run_clip(mut s, .Cut("tea")) }
         assert s.ed.buf.text == "" && holds() == "tea" && s.notice == ""
         // The clock is at 100 now.
-        provide { Clipboard.Busy(200) } { s.carry_out(.Paste) }
+        provide { Clipboard.Busy(200) } { run_clip(mut s, .Paste) }
         assert s.ed.buf.text == "tea" && s.notice == ""
     }
 }
@@ -49,17 +62,17 @@ test "failed copies and pastes are mentioned, and an empty clipboard is not" {
     provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
         let s = with_selected("tea")
         provide { Clipboard.Busy(100000) } {
-            s.carry_out(.Paste)
+            run_clip(mut s, .Paste)
             assert s.notice == "" && std.sys.Clock.now() == 0
-            s.carry_out(.Copy("tea"))
+            run_clip(mut s, .Copy("tea"))
             assert s.notice.starts_with("Not copied") && s.ed.buf.text == "tea"
             std.sys.write_text("/clipboard", "cake")?
-            s.carry_out(.Paste)
+            run_clip(mut s, .Paste)
             assert s.notice.starts_with("Not pasted") && s.ed.buf.text == "tea"
             // It never waits long, and never hides that saving failed.
             assert std.sys.Clock.now() < 500 * 1000000
             s.tell("Not saved: for a reason", true)
-            s.carry_out(.Cut("tea"))
+            run_clip(mut s, .Cut("tea"))
             assert s.alarm && s.notice == "Not saved: for a reason" && s.ed.buf.text == "tea"
         }
     }
@@ -70,7 +83,7 @@ test "a paste never makes a note too big to open again" {
         let s = with_selected("tea")
         s.ed.buf.move_to(3, false)
         std.sys.write_text("/clipboard", "x".repeat(FULL - 2))?
-        provide { Clipboard.Busy(0) } { s.carry_out(.Paste) }
+        provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
         assert s.ed.buf.text == "tea" && s.notice.starts_with("Not pasted: the note would be over")
         // Selected text makes way, so only what stays counts.
         assert s.room() == FULL - 3
@@ -85,26 +98,51 @@ test "an address pasted over a word makes a link, if the note has room for it" {
     provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
         let s = with_selected("tea")
         std.sys.write_text("/clipboard", "https://a.b/c\n")?
-        provide { Clipboard.Busy(0) } { s.carry_out(.Paste) }
+        provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
         assert s.ed.buf.text == "[tea](https://a.b/c)" && s.ed.buf.sel == bloodnote.editor.Selection.at(20)
         let _ = s.ed.buf.undo()
         assert s.ed.buf.text == "tea" && s.ed.buf.selected() == "tea"
         // Without a selection the address itself is pasted.
         let plain = with_selected("tea")
         plain.ed.buf.move_to(3, false)
-        provide { Clipboard.Busy(0) } { plain.carry_out(.Paste) }
+        provide { Clipboard.Busy(0) } { run_clip(mut plain, .Paste) }
         assert plain.ed.buf.text == "teahttps://a.b/c\n"
         // In a full note the link is too long, and so is the address by itself.
         let full = with_selected("tea")
         full.ed.buf = bloodnote.editor.Buffer.new("tea\n${"x".repeat(FULL - 4)}")
         full.ed.buf.select(0, 3)
-        provide { Clipboard.Busy(0) } { full.carry_out(.Paste) }
+        provide { Clipboard.Busy(0) } { run_clip(mut full, .Paste) }
         assert full.ed.buf.len() == FULL && full.notice.starts_with("Not pasted")
         // Spaces that stay outside the link count too: this one would be a single letter too long.
         let tight = with_selected("tea")
         tight.ed.buf = bloodnote.editor.Buffer.new("tea  \n${"x".repeat(FULL - 22)}")
         tight.ed.buf.select(0, 5)
-        provide { Clipboard.Busy(0) } { tight.carry_out(.Paste) }
+        provide { Clipboard.Busy(0) } { run_clip(mut tight, .Paste) }
         assert tight.ed.buf.len() <= FULL && !tight.ed.buf.text.starts_with("[tea]")
+    }
+}
+
+test "pasting an image path or clipboard PNG saves it beside the note and inserts Markdown" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
+        let pixels: Vec<u8> = [255u8, 0, 0, 255]
+        let png = (try image.png_encode(image.Image { w: 1, h: 1, pixels: move pixels })).ok() ?? []
+        assert png.len() > 8
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.Fs.write("/tmp/loaf.png", png)?
+        let s = with_selected("")
+        s.ed.buf.move_to(0, false)
+        // Pasting a local image path copies it into the notes folder.
+        std.sys.write_text("/clipboard", "/tmp/loaf.png")?
+        provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
+        assert s.ed.buf.text == "![loaf](loaf.png)" && (std.sys.Fs.exists("/notes/loaf.png") ?? false)
+        // Pasting clipboard PNG bytes (when no text is on the clipboard) saves image.png.
+        std.sys.Fs.remove("/clipboard")?
+        std.sys.Fs.write("/clipboard.png", png)?
+        provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
+        assert s.ed.buf.text == "![loaf](loaf.png)![image](image.png)" && (std.sys.Fs.exists("/notes/image.png") ?? false)
+        // Async clipboard retry schedules via cmds.after without blocking.
+        let cmds = ui.Cmds.new<Msg>()
+        provide { Clipboard.Busy(100000) } { s.carry_out_async(.Copy("hi"), mut cmds) }
+        assert s.clip_pending is .Some(_)
     }
 }

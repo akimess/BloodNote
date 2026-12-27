@@ -102,7 +102,8 @@ test "each style counts with its own width" {
         assert l.caret(text, 4).x == 34.0
         assert l.caret(text, 6).x == 68.0
         assert l.caret(text, 9).x == 93.5
-        assert l.caret(text, 12).x == 93.5 + 12.75
+        // Inline code scales to 0.92x body size (`15.75` pt at `17` pt body -> `3 * 15.75 * 0.25`).
+        assert l.caret(text, 12).x == 93.5 + 3.0 * size_of(look(.Body, Typeset {}), CODE) * 0.25
         // Wider letters wrap sooner.
         assert Layout.new("aa bb cc", 70.0).paras[0].lines.len() == 1
         assert Layout.new("**aa bb cc**", 100.0).paras[0].lines.len() == 3

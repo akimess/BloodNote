@@ -75,6 +75,12 @@ pub fn face(lk: Look, style: u8) -> u8 {
     if bold { FACE_BOLD } else { lk.face }
 }
 
+/// The font size for text in `style` on a line set in `lk`. Inline code scales slightly down so
+/// monospace stays optically balanced beside serif and proportional faces.
+pub fn size_of(lk: Look, style: u8) -> f32 {
+    if style & CODE != 0 && lk.face != FACE_CODE { std.f32.round(lk.size * 0.92 * 4.0) / 4.0 } else { lk.size }
+}
+
 /// The side of a to-do's box, and the room it takes up in front of the text.
 pub fn box_side(lk: Look) -> f32 { std.f32.round(lk.size * 0.94) }
 fn box_room(lk: Look) -> f32 { std.f32.round(lk.size * 1.6) }
@@ -153,23 +159,23 @@ pub fn Para.piece(p: Para, at: u64, to: u64) -> (u64, u8) {
     (if p.spans[lo].end < to { p.spans[lo].end } else { to }, p.spans[lo].style)
 }
 
-/// How wide the text from byte `from` to `to` is. `width` measures a piece of it in one face.
-fn Para.across(p: Para, from: u64, to: u64, lk: Look, width: (u64, u64, u8) -> f32) -> f32 {
+/// How wide the text from byte `from` to `to` is. `width` measures a piece of it in one face and size.
+fn Para.across(p: Para, from: u64, to: u64, lk: Look, width: (u64, u64, u8, f32) -> f32) -> f32 {
     let x: f32 = 0.0
     let at = from
     while at < to {
         let (end, style) = p.piece(at, to)
-        x += width(at, end, face(lk, style))
+        x += width(at, end, face(lk, style), size_of(lk, style))
         at = end
     }
     x
 }
 
 /// How far byte `off` of the paragraph is from the left edge of the text, on line `i`.
-pub fn Para.x_at(p: Para, i: u64, off: u64, lk: Look, width: (u64, u64, u8) -> f32) -> f32 {
+pub fn Para.x_at(p: Para, i: u64, off: u64, lk: Look, width: (u64, u64, u8, f32) -> f32) -> f32 {
     if off < p.prefix {
         let to = if off < p.tick { off } else { p.tick }
-        return p.marker_x() + if to > 0 { width(0, to, lk.face) } else { 0.0 }
+        return p.marker_x() + if to > 0 { width(0, to, lk.face, lk.size) } else { 0.0 }
     }
     let start = p.lines[i].start
     p.indent() + p.across(if start < p.prefix { p.prefix } else { start }, off, lk, width)
@@ -409,7 +415,7 @@ fn wrap(line: str, width: f32, ty: Typeset, before: Block, frames: Vec<Frame>) -
 
 /// How wide the text from byte `from` to `to` of a paragraph is. `line` is all of the paragraph.
 fn Para.text_w(p: Para, line: str, from: u64, to: u64, lk: Look) -> f32 needs { Metrics } {
-    p.across(from, to, lk, { a, b, f => Metrics.width(std.bytes.of_str(line)[a..b], lk.size, f.to_u64()) })
+    p.across(from, to, lk, { a, b, f, sz => Metrics.width(std.bytes.of_str(line)[a..b], sz, f.to_u64()) })
 }
 
 fn run_w(s: str, from: u64, to: u64, lk: Look) -> f32 needs { Metrics } {
@@ -459,7 +465,7 @@ pub fn Layout.locate(l: Layout, off: u64) -> Spot {
 fn Layout.x_of(l: Layout, text: str, s: Spot, off: u64) -> f32 needs { Metrics } {
     let lk = l.look(s.para)
     let at = s.at
-    l.paras[s.para].x_at(s.line, off - at, lk, { a, b, f => Metrics.width(std.bytes.of_str(text)[at + a..at + b], lk.size, f.to_u64()) })
+    l.paras[s.para].x_at(s.line, off - at, lk, { a, b, f, sz => Metrics.width(std.bytes.of_str(text)[at + a..at + b], sz, f.to_u64()) })
 }
 
 /// `off`, or the side of a to-do's box if it is in one.

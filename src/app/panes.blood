@@ -6,34 +6,34 @@ pub enum Pane { Help, Settings }
 
 /// One thing to set.
 @derive(Copy, Eq, Show)
-pub enum Choice { Theme, Font, Size, Spacing, Width, Reset }
+pub enum Choice { Theme, Font, Size, Spacing, Width, Focus, Reset }
 
-pub const CHOICES: [Choice; 6] = [.Theme, .Font, .Size, .Spacing, .Width, .Reset]
+pub const CHOICES: [Choice; 7] = [.Theme, .Font, .Size, .Spacing, .Width, .Focus, .Reset]
 
 /// Every key worth knowing, and what it does. An empty one leaves a gap.
 pub const KEYS: [(str, str); 26] = [
-    ("Ctrl N", "New note"),
-    ("Ctrl Shift N", "New note in the same folder"),
+    ("Ctrl N / Shift N", "New note, or in this folder"),
+    ("Ctrl Shift L", "New folder"),
+    ("Ctrl Shift M", "Move note to a folder"),
     ("Ctrl P", "Find a note"),
-    ("Ctrl F", "Find in this note"),
+    ("Ctrl F / H", "Find, or find and replace"),
     ("Ctrl \\", "Show or hide the list"),
     ("Alt ↓ / ↑", "Next note, or the one above"),
     ("Ctrl Shift P", "Pin this note, or unpin it"),
-    ("Ctrl D", "Delete this note"),
-    ("Ctrl Shift D", "Bring back the note deleted last"),
+    ("Ctrl D / Shift D", "Delete note, or bring back"),
     ("Ctrl Shift W", "Count the words"),
+    ("Ctrl Shift R", "Reveal file and copy path"),
     ("", ""),
-    ("Ctrl B", "Bold"),
-    ("Ctrl I", "Italic"),
+    ("Ctrl B / I", "Bold, or italic"),
+    ("Ctrl E / Shift X", "Inline code, or strikethrough"),
     ("Ctrl Enter", "Make a to-do, or tick it"),
     ("Ctrl click", "Open a link or linked note"),
     ("Tab / Shift Tab", "Indent or outdent list items"),
     ("Ctrl Z / Y", "Undo, or redo"),
     ("Ctrl Home / End", "Top or bottom of the note"),
     ("", ""),
-    ("Ctrl T", "Night or paper"),
-    ("Ctrl + / −", "Larger or smaller text"),
-    ("Ctrl 0", "Usual text size"),
+    ("Ctrl T / Shift F", "Night or paper, or focus mode"),
+    ("Ctrl + / − / 0", "Larger, smaller or usual text"),
     ("Ctrl ,", "Settings"),
     ("F1", "This help"),
     ("Esc", "Close search, find or panels"),
@@ -42,11 +42,9 @@ pub const KEYS: [(str, str); 26] = [
 
 /// Opens a panel, or puts it away if it is the one that is open.
 pub fn State.show_pane(mut s: State, p: Pane) needs { Fonts } {
-    s.end_search()
-    if s.pane == .Some(p) {
-        s.pane = .None
-        return
-    }
+    let was = s.pane
+    s.close_overlays()
+    if was == .Some(p) { return }
     if p is .Settings { s.find_fonts() }
     s.pane = .Some(p)
     s.row = 0
@@ -74,6 +72,7 @@ pub fn State.name_of(s: State, c: Choice) -> str {
         .Size => "Text size"
         .Spacing => "Line spacing"
         .Width => "Line width"
+        .Focus => "Focus mode"
         .Reset => "Back to the usual font and text"
     }
 }
@@ -85,6 +84,7 @@ pub fn State.value_of(s: State, c: Choice) -> str {
         .Size => "${s.ty.size}"
         .Spacing => match s.ty.spacing { .Less => "Tight", .Normal => "Normal", .More => "Loose" }
         .Width => match s.ty.width { .Less => "Narrow", .Normal => "Normal", .More => "Wide" }
+        .Focus => if s.focus_mode { "On" } else { "Off" }
         .Reset => ""
     }
 }
@@ -104,7 +104,8 @@ pub fn State.can_turn(s: State, c: Choice, on: bool) -> bool {
         .Size => if on { s.ty.size < bloodnote.editor.LARGEST } else { s.ty.size > bloodnote.editor.SMALLEST }
         .Spacing => !(s.ty.spacing == if on { .More } else { .Less })
         .Width => !(s.ty.width == if on { .More } else { .Less })
-        .Reset => s.font != bloodnote.settings.OWN_FONT || s.ty != bloodnote.editor.Typeset { font: s.ty.font }
+        .Focus => s.focus_mode != on
+        .Reset => s.font != bloodnote.settings.OWN_FONT || s.focus_mode || s.ty != bloodnote.editor.Typeset { font: s.ty.font }
     }
 }
 
@@ -131,9 +132,11 @@ pub fn State.turn(mut s: State, c: Choice, on: bool) needs { std.sys.Fs, bloodno
         .Size => s.ty.size = if on { s.ty.size + 1 } else { s.ty.size - 1 }
         .Spacing => s.ty.spacing = stepped(s.ty.spacing, on)
         .Width => s.ty.width = stepped(s.ty.width, on)
+        .Focus => { s.flip_focus(); return }
         .Reset => {
             s.font = bloodnote.settings.OWN_FONT
             s.no_font = false
+            s.focus_mode = false
             s.ty = bloodnote.editor.Typeset { font: s.ty.font }
         }
     }

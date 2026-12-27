@@ -1,5 +1,6 @@
-/// Cutting, copying and pasting. Windows lets one program at a time use the clipboard, and clipboard
-/// managers and remote desktops look at it after every copy, so it can be busy for a moment.
+/// Cutting, copying and pasting (including pasting local image files or clipboard images).
+/// Windows lets one program at a time use the clipboard, and clipboard managers and remote desktops
+/// look at it after every copy, so it can be busy for a moment.
 namespace bloodnote
 
 /// The clipboard that all programs share.
@@ -9,6 +10,8 @@ pub service Clipboard {
     fn get() -> Option<str>
     /// Whether it holds text that `get` should give, even while another program is using it.
     fn has_text() -> bool
+    /// PNG bytes if the clipboard holds an image and no text, or nothing.
+    fn get_image() -> Option<Vec<u8>>
 }
 
 /// The one Windows call this takes. It works while the clipboard is busy.
@@ -18,10 +21,28 @@ pub extern service WinClipboard {
 
 const CF_UNICODETEXT: u32 = 13
 
-pub layer Clipboard.Window(host: u64): Clipboard needs { ui.WindowHost, WinClipboard } {
+pub layer Clipboard.Window(host: u64): Clipboard needs { ui.WindowHost, WinClipboard, std.sys.Process } {
     fn put(text: str) -> bool { ui.engine.host_clipboard_write(host, text) }
     fn get() -> Option<str> { ui.engine.host_clipboard_read(host) }
     fn has_text() -> bool { std.os.target() is .Windows && WinClipboard.has(CF_UNICODETEXT) != 0 }
+    fn get_image() -> Option<Vec<u8>> {
+        if std.os.target() is .Windows { return .None }
+        // Try Wayland (`wl-paste`) then X11 (`xclip`) for PNG clipboard images.
+        let cmds: Vec<std.sys.Command> = [
+            std.sys.Command { args: ["--no-newline", "--type", "image/png"], ..std.sys.command("wl-paste") },
+            std.sys.Command { args: ["-selection", "clipboard", "-t", "image/png", "-o"], ..std.sys.command("xclip") },
+        ]
+        for cmd in cmds {
+            let got: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+            if got is .Some(out) {
+                let bytes = std.bytes.of_str(out.stdout)
+                if bytes.len() > 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4e && bytes[3] == 0x47 {
+                    return .Some(bytes)
+                }
+            }
+        }
+        .None
+    }
 }
 
 /// How often to try a busy clipboard, and the wait in between in milliseconds. That is under 0.2 s in
@@ -29,14 +50,15 @@ pub layer Clipboard.Window(host: u64): Clipboard needs { ui.WindowHost, WinClipb
 const TRIES: u64 = 8
 const PAUSE_MS: i64 = 25
 
-fn put_patiently(text: str) -> bool needs { Clipboard, std.sys.Clock } {
+/// An in-flight async clipboard retry scheduled via `cmds.after` so the UI thread never sleeps.
+pub struct PendingClip {
+    want: bloodnote.editor.Want
+    tries: u64 = 0
+}
+
+fn clip_out(text: str) -> str {
     // Some Windows programs show text without CRLF as one long line.
-    let out: str = if std.os.target() is .Windows { bloodnote.editor.crlf(text) } else { text.clone() }
-    for i in 0..TRIES {
-        if i > 0 { std.time.sleep(std.time.millis(PAUSE_MS)) }
-        if Clipboard.put(out) { return true }
-    }
-    false
+    if std.os.target() is .Windows { bloodnote.editor.crlf(text) } else { text.clone() }
 }
 
 /// Pasting stops at this many bytes. It is half of what `library.blood` opens, so that a note can still
@@ -49,38 +71,99 @@ fn State.room(s: State) -> u64 {
     if stays < FULL { FULL - stays } else { 0 }
 }
 
-/// Does what the editor can't do by itself. Text is only cut once the clipboard has it.
-pub fn State.carry_out(mut s: State, want: bloodnote.editor.Want) needs { Clipboard, Browser, std.sys.Fs, bloodnote.editor.Metrics, std.sys.Clock } {
-    match want {
-        .Nothing => ()
-        .Follow(link) => s.follow(link)
-        .Copy(text) => if !put_patiently(text) { s.mention("Not copied: the clipboard didn't take it. Try again") }
-        .Cut(text) => if put_patiently(text) { s.ed.type_text("") } else { s.mention("Not cut: the clipboard didn't take it. Try again") }
-        .Paste => {
-            for i in 0..TRIES {
-                if i > 0 { std.time.sleep(std.time.millis(PAUSE_MS)) }
-                if Clipboard.get() is .Some(text) {
-                    if s.ed.linked(text) is .Some(link) && s.ed.buf.len() - link.out + link.with.len() <= FULL {
-                        s.ed.put_link(link)
-                    } else {
-                        let clean = bloodnote.editor.normalize(text)
-                        let room = s.room()
-                        // Also keep CRLF+BOM encoded size within `library.BIGGEST` so the saved file can always reopen.
-                        let extra = if s.note.crlf { std.bytes.count_byte(clean, '\n') } else { 0 }
-                        let base_extra = if s.note.crlf { std.bytes.count_byte(s.ed.buf.text, '\n') } else { 0 }
-                        let bom: u64 = if s.note.bom { 3 } else { 0 }
-                        if clean.len() > room || s.ed.buf.len() - (s.ed.buf.sel.hi() - s.ed.buf.sel.lo()) + clean.len() + base_extra + extra + bom > bloodnote.library.BIGGEST {
-                            s.mention("Not pasted: the note would be over 4 MB")
-                        } else {
-                            s.ed.type_text(clean)
-                        }
-                    }
-                    return
-                }
-                // Empty, or a picture.
-                if !Clipboard.has_text() { return }
-            }
-            s.mention("Not pasted: the clipboard didn't give any text. Try again")
+/// Recognizes a single-line local image path or `file://` URI, copies it beside the note, and inserts `![](...)`.
+fn State.try_paste_image_path(mut s: State, raw: str) -> bool needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    let trimmed = std.text.trim(raw)
+    if trimmed == "" || std.text.contains(trimmed, "\n") || std.text.contains(trimmed, "\r") { return false }
+    let path: str = if std.text.lower(trimmed).starts_with("file://") {
+        let tail: str = trimmed[7..trimmed.len()].clone()
+        let rest = unescaped(tail)
+        // Strip leading slash on Windows drive URIs like `file:///C:/a.png`.
+        if std.os.target() is .Windows && rest.len() > 2 && rest.byte(0) == '/' && rest.byte(2) == ':' { rest[1..rest.len()].clone() } else { rest }
+    } else if (trimmed.len() > 1 && trimmed.byte(0) == '/') || (trimmed.len() > 2 && std.text.is_ascii_alpha(trimmed.byte(0)) && trimmed.byte(1) == ':') {
+        trimmed.clone()
+    } else {
+        return false
+    }
+    let low = std.text.lower(path)
+    let ext: str = ""
+    for e in ["png", "jpg", "jpeg", "webp", "gif", "bmp"] { if low.ends_with(".${e}") { ext = e.clone(); break } }
+    if ext == "" { return false }
+    if std.os.target() is .Windows && !is_plain_windows(path) { return false }
+    let .Ok((bytes, len, _)) = try { read_start(path, PIC_FILE)? } else { return false }
+    if len == 0 || len > PIC_FILE || image.probe(bytes, image.Caps { max_pixels: PIC_PIXELS }) is .None { return false }
+    let leaf = bloodnote.library.leaf_of(std.text.replace(path, "\\", "/"))
+    let base = if leaf.len() > ext.len() + 1 { leaf[0..leaf.len() - ext.len() - 1].clone() } else { "image" }
+    let .Ok(saved) = try { bloodnote.library.save_asset(bloodnote.library.AssetSpec { dir: s.note.dir.clone(), folder: s.note.folder.clone(), stem: base.clone(), ext }, bytes)? } else { return false }
+    let md = if std.text.contains(saved, " ") { "![${base}](<${saved}>)" } else { "![${base}](${saved})" }
+    s.ed.type_text(md)
+    s.see_pictures(true)
+    true
+}
+
+fn State.apply_paste_text(mut s: State, text: str) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if s.try_paste_image_path(text) { return }
+    if s.ed.linked(text) is .Some(link) && s.ed.buf.len() - link.out + link.with.len() <= FULL {
+        s.ed.put_link(link)
+    } else {
+        let clean = bloodnote.editor.normalize(text)
+        let room = s.room()
+        // Also keep CRLF+BOM encoded size within `library.BIGGEST` so the saved file can always reopen.
+        let extra = if s.note.crlf { std.bytes.count_byte(clean, '\n') } else { 0 }
+        let base_extra = if s.note.crlf { std.bytes.count_byte(s.ed.buf.text, '\n') } else { 0 }
+        let bom: u64 = if s.note.bom { 3 } else { 0 }
+        if clean.len() > room || s.ed.buf.len() - (s.ed.buf.sel.hi() - s.ed.buf.sel.lo()) + clean.len() + base_extra + extra + bom > bloodnote.library.BIGGEST {
+            s.mention("Not pasted: the note would be over 4 MB")
+        } else {
+            s.ed.type_text(clean)
         }
+    }
+}
+
+fn State.try_paste_image_bytes(mut s: State) -> bool needs { Clipboard, std.sys.Fs, bloodnote.editor.Metrics } {
+    let .Some(bytes) = Clipboard.get_image() else { return false }
+    if bytes.len() == 0 || bytes.len() > PIC_FILE { return false }
+    if image.probe(bytes, image.Caps { max_pixels: PIC_PIXELS }) is .None { return false }
+    let .Ok(saved) = try { bloodnote.library.save_asset(bloodnote.library.AssetSpec { dir: s.note.dir.clone(), folder: s.note.folder.clone(), stem: "image", ext: "png" }, bytes)? } else { return false }
+    let md = if std.text.contains(saved, " ") { "![image](<${saved}>)" } else { "![image](${saved})" }
+    s.ed.type_text(md)
+    s.see_pictures(true)
+    true
+}
+
+/// Non-blocking clipboard execution for the UI event loop: tries once immediately, and schedules
+/// async retries via `cmds.after` instead of sleeping on the UI thread.
+pub fn State.carry_out_async(mut s: State, want: bloodnote.editor.Want, mut cmds: ui.Cmds<Msg>) needs { Clipboard, Browser, std.sys.Fs, bloodnote.editor.Metrics } {
+    if want is .Nothing { return }
+    if want is .Follow(link) { s.follow(link); return }
+    s.clip_pending = .Some(PendingClip { want: want.clone(), tries: 0 })
+    s.retry_clip(mut cmds)
+}
+
+pub fn State.retry_clip(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Clipboard, std.sys.Fs, bloodnote.editor.Metrics } {
+    let .Some(p) = std.mem.replace(mut s.clip_pending, .None) else { return }
+    let done = match p.want {
+        .Copy(text) => Clipboard.put(clip_out(text))
+        .Cut(text) => {
+            if Clipboard.put(clip_out(text)) { s.ed.type_text(""); true } else { false }
+        }
+        .Paste => {
+            if Clipboard.get() is .Some(text) { s.apply_paste_text(text); true }
+            else if !Clipboard.has_text() { let _ = s.try_paste_image_bytes(); true }
+            else { false }
+        }
+        _ => true
+    }
+    if done { return }
+    if p.tries + 1 < TRIES {
+        s.clip_pending = .Some(PendingClip { want: p.want, tries: p.tries + 1 })
+        cmds.after(std.time.millis(PAUSE_MS), .RetryClip)
+        return
+    }
+    match p.want {
+        .Copy(_) => s.mention("Not copied: the clipboard didn't take it. Try again")
+        .Cut(_) => s.mention("Not cut: the clipboard didn't take it. Try again")
+        .Paste => s.mention("Not pasted: the clipboard didn't give any text. Try again")
+        _ => ()
     }
 }

@@ -75,16 +75,15 @@ Notes/
 
 - **Names:** a note's file is renamed when its first line changes. Files you named yourself keep their
   names.
-- **New notes and folders:** use **+ Note** and **+ Folder** above the list. Write `Travel/Italy` to make a
+- **New notes and folders:** use **+ Note** and **+ Folder** above the list (or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd>). Write `Travel/Italy` to make a
   folder in a folder. To start a note in a folder, point at the folder and click its **+**.
-- **Changing folders:** an empty folder has a **×** that removes it. To rename a folder or move notes, use
-  your file manager, and the list follows when you come back to BloodNote. Hidden folders, links to
+- **Changing folders:** an empty folder has a **×** that removes it, and pointing at any folder shows a **✎** to rename it. Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> to move the open note to another folder (or create one on the fly). Hidden folders, links to
   folders, and folders that only hold other files, such as pictures, are left out.
 - **Trash:** <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> brings back what you deleted since starting the
   app. For older notes, move the file out of `.trash` yourself. It has the same folders as your notes.
-- **Another folder:** set `BLOODNOTE_DIR` to its path.
-- **Settings:** press <kbd>Ctrl</kbd> <kbd>,</kbd> for the theme, font, text size, line spacing and line
-  width. You see each change on your own note. They are kept outside your notes, in
+- **Another folder or file:** set `BLOODNOTE_DIR` to a folder's path, or pass a folder or `.md` file path on the command line (`bloodnote path/to/note.md`).
+- **Settings:** press <kbd>Ctrl</kbd> <kbd>,</kbd> for the theme, font, text size, line spacing, line
+  width and focus mode. You see each change on your own note. BloodNote also remembers your window size and last open note. Settings are kept outside your notes, in
   `~/.local/state/bloodnote` on Linux and `%LOCALAPPDATA%\bloodnote` on Windows. With `BLOODNOTE_DIR`
   set, they are kept in that folder instead, in a file called `.bloodnote`.
 - **Another font:** the settings offer well-known fonts that your computer has. For any other installed
@@ -197,28 +196,35 @@ blood build -o build/bloodnote
 |---|---|
 | <kbd>Ctrl</kbd> <kbd>N</kbd> | New note, like **+ Note** above the list |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> | New note in the same folder as the open one |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> | New folder, like **+ Folder** above the list |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> | Move the open note to another folder (or create one) |
 | <kbd>Ctrl</kbd> <kbd>P</kbd> | Find a note by any words in it |
 | <kbd>Ctrl</kbd> <kbd>F</kbd> | Find words in the open note. <kbd>Enter</kbd> / <kbd>↓</kbd> goes to the next place, <kbd>Shift</kbd> <kbd>Enter</kbd> / <kbd>↑</kbd> to the one before |
+| <kbd>Ctrl</kbd> <kbd>H</kbd> | Find and replace in the open note (<kbd>Enter</kbd> replaces one, <kbd>Ctrl</kbd> <kbd>Enter</kbd> replaces all) |
 | <kbd>Ctrl</kbd> <kbd>&#92;</kbd> | Show or hide the list of notes |
 | <kbd>Alt</kbd> <kbd>↓</kbd> &nbsp; <kbd>Alt</kbd> <kbd>↑</kbd> | Open the next note in the list, or the one above |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> | Pin the open note to the top of the list, or unpin it |
 | <kbd>Ctrl</kbd> <kbd>D</kbd> | Delete the open note, without asking |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> | Bring back the note deleted last |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd> | Count the words in the note, or in the selection. Markdown marks don't count |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd> | Reveal the open note's folder and copy its file path |
 | <kbd>Ctrl</kbd> <kbd>T</kbd> | Switch between night and paper |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> | Toggle focus mode (dims paragraphs other than the active one) |
 | <kbd>Ctrl</kbd> <kbd>+</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>−</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>0</kbd> | Larger, smaller or usual text size |
 | <kbd>Ctrl</kbd> <kbd>,</kbd> | Open the settings, like the **Aa** button |
 | <kbd>F1</kbd> | Show these keys, like the **?** button |
 | <kbd>Ctrl</kbd> <kbd>B</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>I</kbd> | Bold or italic, and back |
+| <kbd>Ctrl</kbd> <kbd>E</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>`</kbd> | Inline code, and back |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>X</kbd> | Strikethrough, and back |
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> | Make a to-do, or tick it. A click on its box does too |
 | <kbd>Ctrl</kbd> and a click | Open a web/mail link, or a relative `.md` note in your `Notes` folder |
 | <kbd>Tab</kbd> &nbsp; <kbd>Shift</kbd> <kbd>Tab</kbd> | Indent or outdent list items (single line or selection) |
 | <kbd>Ctrl</kbd> <kbd>Z</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>Y</kbd> | Undo or redo |
-| <kbd>Ctrl</kbd> <kbd>Home</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>End</kbd> | Jump to the top or bottom of the note |
-| <kbd>Esc</kbd> | Close search, find, the folder field, panels or the list |
+| <kbd>Ctrl</kbd> <kbd>Home</kbd> / <kbd>↑</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>End</kbd> / <kbd>↓</kbd> | Jump to the top or bottom of the note |
+| <kbd>Esc</kbd> | Close search, find, move, the folder field, panels or the list |
 | <kbd>Ctrl</kbd> <kbd>Q</kbd> | Quit |
 
-Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Enter</kbd> carries a list or a to-do on, and ends it from an empty line. Paste a web address over selected words to turn them into a link.
+Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Enter</kbd> carries a list or a to-do on, and ends it from an empty line. Paste a web address over selected words to turn them into a link, or paste an image or local image file path to save it beside the note and insert it.
 
 ## Markdown
 

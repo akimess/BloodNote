@@ -311,3 +311,38 @@ test "after a click in the list the page has the keyboard, or the field for a fo
         assert focused_by(mut s, .Window { w: 500.0, h: 680.0, scale: 1.0, focused: false }) == .Some(editor_id()) && !s.naming && !s.listing
     }
 }
+
+test "notes can be moved between folders, folders renamed, and deleted folders pruned" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        s.open_note("A.md")
+        s.flip_pin()
+        s.start_move()
+        assert s.moving && s.overlay() is .Move
+        // Create a new folder and move A.md into it, keeping its pin intact.
+        s.move_field.set("Archive")
+        let choices = s.move_choices()
+        assert choices.len() == 1 && choices[0].create && choices[0].folder == "Archive"
+        s.apply_move(0)
+        assert !s.moving && s.note.name == "Archive/A.md" && s.note.folder == "Archive"
+        assert s.pins == ["Archive/A.md"] && read("Archive/A.md") == "A\nbody"
+        // Move back to Notes root.
+        s.start_move()
+        s.move_field.set("root")
+        s.apply_move(0)
+        assert s.note.name == "A.md" && s.note.folder == "" && s.pins == ["A.md"]
+        // Rename a non-empty folder and verify pins, open note and unfolded follow.
+        s.fold("travel")
+        s.open_note("travel/Oslo.md")
+        s.flip_pin()
+        s.start_rename_folder("travel")
+        s.folder_field.set("Trips")
+        s.make_folder()
+        assert s.note.name == "Trips/Oslo.md" && s.note.folder == "Trips"
+        assert s.pins.contains("Trips/Oslo.md") && s.unfolded.contains("Trips")
+        // Externally deleted folders are pruned from unfolded on restock.
+        s.unfolded.push("Vanished")
+        s.restock()
+        assert !s.unfolded.contains("Vanished")
+    }
+}

@@ -12,7 +12,7 @@ const MARGIN: f32 = 64.0
 
 /// What a press started, and so what dragging extends.
 @derive(Copy, Eq)
-enum Grab { Off, Letters, Span { lo: u64, hi: u64 } }
+enum Grab { Off, Letters, Words { lo: u64, hi: u64 }, Paras { lo: u64, hi: u64 } }
 
 /// Something only the window can do for the editor.
 @derive(Eq)
@@ -169,6 +169,7 @@ fn meaning(key: ui.KeyIn, m: ui.Mods, selected: bool) -> ui.EditKey {
 
 fn takes_key(key: ui.KeyIn, m: ui.Mods) -> bool {
     if !(meaning(key, m, false) is .Pass) || !(chord(key, m) is .Off) { return true }
+    if m.cmd && !m.ctrl && !m.opt && (key is .Up | .Down) { return true }
     if m.cmd || m.ctrl || m.opt { return false }
     key is .Up | .Down | .PageUp | .PageDown | .Enter | .Tab | .Space
 }
@@ -206,18 +207,26 @@ fn Editor.press(mut e: Editor, x: f32, y: f32, clicks: u32, shift: bool) needs {
     e.goal = .None
     if clicks >= 3 {
         let s = e.lay.locate(at)
-        e.grab = .Span { lo: s.at, hi: s.at + e.lay.paras[s.para].len }
+        let lo = s.at
+        let hi = s.at + e.lay.paras[s.para].len
+        e.grab = .Paras { lo, hi }
+        e.buf.select(lo, hi)
+        e.leave_box()
+        e.reveal()
     } else if clicks == 2 {
         let s = e.lay.locate(at)
-        let (lo, hi) = ui.edit_run(e.buf.text, s.at, e.lay.paras[s.para].len, at - s.at)
-        e.grab = .Span { lo: s.at + lo, hi: s.at + hi }
+        let (rlo, rhi) = ui.edit_run(e.buf.text, s.at, e.lay.paras[s.para].len, at - s.at)
+        let lo = s.at + rlo
+        let hi = s.at + rhi
+        e.grab = .Words { lo, hi }
+        e.buf.select(lo, hi)
+        e.leave_box()
+        e.reveal()
     } else {
         e.grab = .Letters
         e.buf.move_to(at, shift)
         e.reveal()
-        return
     }
-    if e.grab is .Span { lo, hi } { e.buf.select(lo, hi); e.leave_box(); e.reveal() }
 }
 
 fn Editor.drag(mut e: Editor, x: f32, y: f32) needs { Metrics } {
@@ -225,7 +234,21 @@ fn Editor.drag(mut e: Editor, x: f32, y: f32) needs { Metrics } {
     match e.grab {
         .Off => return
         .Letters => e.buf.move_to(at, true)
-        .Span { lo, hi } => if at < lo { e.buf.select(hi, at) } else { e.buf.select(lo, if at > hi { at } else { hi }) }
+        .Words { lo, hi } => {
+            let s = e.lay.locate(at)
+            let (rlo, rhi) = ui.edit_run(e.buf.text, s.at, e.lay.paras[s.para].len, at - s.at)
+            let wlo = s.at + rlo
+            let whi = s.at + rhi
+            if wlo < lo { e.buf.select(hi, wlo) } else { e.buf.select(lo, if whi > hi { whi } else { hi }) }
+            e.leave_box()
+        }
+        .Paras { lo, hi } => {
+            let s = e.lay.locate(at)
+            let plo = s.at
+            let phi = s.at + e.lay.paras[s.para].len
+            if plo < lo { e.buf.select(hi, plo) } else { e.buf.select(lo, if phi > hi { phi } else { hi }) }
+            e.leave_box()
+        }
     }
     e.reveal()
 }
@@ -252,8 +275,8 @@ fn Editor.go(mut e: Editor, to: u64, extend: bool) {
 
 fn Editor.press_key(mut e: Editor, key: ui.KeyIn, m: ui.Mods) -> Want needs { Metrics } {
     let n = e.buf.len()
-    if m.cmd && key is .Home { e.go(0, m.shift); return .Nothing }
-    if m.cmd && key is .End { e.go(n, m.shift); return .Nothing }
+    if m.cmd && (key is .Home | .Up) { e.go(0, m.shift); return .Nothing }
+    if m.cmd && (key is .End | .Down) { e.go(n, m.shift); return .Nothing }
     match meaning(key, m, !e.buf.sel.is_empty()) {
         .Move { unit, right, extend } => e.step(unit, right, extend)
         .Delete { unit, right } => {

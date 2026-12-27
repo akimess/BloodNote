@@ -102,3 +102,20 @@ test "the word that quick search found is the first to look for" {
         assert s.tally() == "1 of 2"
     }
 }
+
+test "find and replace steps match by match or replaces all in one undo step" {
+    provide { bloodnote.editor.Metrics.Fixed } {
+        let s = note_with("tea, tea and Tea")
+        s.start_replace()
+        assert s.looking && s.replacing
+        look(mut s, "tea")
+        s.lookup.replace_field.set("coffee")
+        s.replace_one()
+        assert s.ed.buf.text == "coffee, tea and Tea" && s.tally() == "1 of 2"
+        s.replace_all()
+        assert s.ed.buf.text == "coffee, coffee and coffee" && s.notice == "Replaced 2 matches"
+        // Replace All is a single undo step.
+        let _ = s.ed.buf.undo()
+        assert s.ed.buf.text == "coffee, tea and Tea"
+    }
+}

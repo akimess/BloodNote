@@ -204,13 +204,14 @@ fn pair(b: [u8], at: u64, big: bool) -> u64 {
     if big { b[at].to_u64() * 256 + b[at + 1].to_u64() } else { b[at + 1].to_u64() * 256 + b[at].to_u64() }
 }
 
-/// Turns pixels the right way up.
+/// Turns pixels the right way up using direct indexed writes.
 fn upright(move src: image.Image, turn: u8) -> image.Image {
     if turn <= 1 || turn > 8 { return src }
     let sw = src.w.to_u64()
     let sh = src.h.to_u64()
     let (w, h) = if turn > 4 { (sh, sw) } else { (sw, sh) }
-    let out: Vec<u8> = Vec.with_capacity(w * h * 4)
+    let out: Vec<u8> = Vec.filled(w * h * 4, 0u8)
+    let dst: u64 = 0
     for y in 0..h {
         for x in 0..w {
             let (sx, sy) = match turn {
@@ -223,7 +224,11 @@ fn upright(move src: image.Image, turn: u8) -> image.Image {
                 _ => (sw - 1 - y, x)
             }
             let at = (sy * sw + sx) * 4
-            for k in 0..4 { out.push(src.pixels[at + k]) }
+            out[dst] = src.pixels[at]
+            out[dst + 1] = src.pixels[at + 1]
+            out[dst + 2] = src.pixels[at + 2]
+            out[dst + 3] = src.pixels[at + 3]
+            dst += 4
         }
     }
     image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move out }

@@ -44,6 +44,8 @@ pub struct Entry {
     folder: bool = false
     open: bool = false
     empty: bool = false
+    /// First top-level folder below loose notes, for a quiet visual divider.
+    first_folder: bool = false
     depth: u64 = 0
 }
 
@@ -79,11 +81,18 @@ pub fn State.choose_list(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.e
     s.remember()
 }
 
-/// Reads the notes folder again. If that fails, the list stays as it was.
+/// Reads the notes folder again, pruning any externally deleted folders from `unfolded`.
+/// If reading fails, the list stays as it was.
 pub fn State.restock(mut s: State) needs { std.sys.Fs } {
     if try { bloodnote.library.survey(s.note.dir)? } is .Ok(found) {
         s.names = pinned_first(found.names, s.pins)
         s.hollow = found.hollow.clone()
+        // Prune deleted folders from remembered `unfolded` state (keeping the open blank note's folder).
+        let live = s.all_folders()
+        if s.note.folder != "" { add_folder_ancestors(s.note.folder, mut live) }
+        let before = s.unfolded.len()
+        s.unfolded.retain { f => live.contains(f) }
+        if s.unfolded.len() != before { s.remember() }
     }
     s.relist()
 }
@@ -181,7 +190,8 @@ pub fn State.entry(s: State, row: u64) -> Entry {
         let open = s.unfolded.contains(name)
         // A pinned note has its own row at the top.
         let here = !open && is_in(s.note.folder, name) && !s.pins.contains(s.note.name)
-        return Entry { label: bloodnote.library.leaf_of(name), name: name.clone(), here, folder: true, open, empty: s.lines[row].empty, depth }
+        let first_folder = depth == 0 && row > 0 && !s.lines[row - 1].folder && row > s.held()
+        return Entry { label: bloodnote.library.leaf_of(name), name: name.clone(), here, folder: true, open, empty: s.lines[row].empty, first_folder, depth }
     }
     if name == "" {
         let text = s.ed.buf.text

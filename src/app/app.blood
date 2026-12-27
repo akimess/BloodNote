@@ -25,12 +25,23 @@ pub enum Msg {
     NewIn(str)
     /// Ask for the name of a new folder, or put that away.
     NameFolder
+    /// Keyboard shortcut: open list if hidden and start naming a new folder.
+    NewFolderKey
+    /// Start renaming an existing folder.
+    RenameFolder(str)
     EndFolder
     /// The new folder's name was edited.
     FolderName(ui.FieldChange)
     MakeFolder
     /// Remove this folder, which has nothing in it.
     DropFolder(str)
+    /// Move the open note to another folder.
+    MoveNote
+    EndMove
+    MoveQuery(ui.FieldChange)
+    PickMove { down: bool }
+    DoMove
+    DoMoveAt(u64)
     /// Open or close this folder in the list.
     Fold(str)
     /// Open the next note down the list, or up.
@@ -54,19 +65,28 @@ pub enum Msg {
     /// Open the picked match.
     OpenPick
     OpenHit(u64)
-    /// Find words in the open note, or put that away.
+    /// Find words in the open note, or find & replace, or put that away.
     Lookup
+    Replace
     EndLookup
-    /// The words to find were edited.
+    /// The words to find or replace with were edited.
     LookFor(ui.FieldChange)
+    ReplaceWith(ui.FieldChange)
     NextMatch { down: bool }
+    ReplaceOne
+    ReplaceAll
     /// Pin the open note to the top of the list, or let it go.
     Pin
     /// Say how many words the note or the selection has.
     CountWords
+    /// Copy the open note's path and reveal its folder.
+    RevealNote
+    /// Retry an async clipboard operation.
+    RetryClip
     /// The notice with this number has been up long enough.
     Hush(u64)
     FlipTheme
+    FlipFocus
     /// Open the keys or the settings, or put them away.
     Show(Pane)
     HidePane
@@ -78,6 +98,10 @@ pub enum Msg {
     UsualSize
     Quit
 }
+
+/// The active full-window modal/panel overlay (mutually exclusive).
+@derive(Copy, Eq, Show)
+pub enum Overlay { None, Search, Move, Help, Settings }
 
 pub struct State {
     /// The native window, for the clipboard and for measuring text.
@@ -118,9 +142,14 @@ pub struct State {
     unfolded: Vec<str> = []
     /// The folders with nothing in them.
     hollow: Vec<str> = []
-    /// The field for a new folder's name is up.
+    /// The field for a new or renamed folder's name is up.
     naming: bool = false
+    renaming_folder: str = ""
     folder_field: ui.TextField = ui.TextField {}
+    /// Move-note modal state.
+    moving: bool = false
+    move_field: ui.TextField = ui.TextField {}
+    move_pick: u64 = 0
     /// The files of the pinned notes, also of those that are away.
     pins: Vec<str> = []
     parked: Vec<Parked> = []
@@ -130,11 +159,17 @@ pub struct State {
     finding: bool = false
     find: Search = Search {}
     doc_cache: Vec<CachedDoc> = []
-    /// The bar for finding words in the open note is up, whether it owns focus, and the words it had last.
+    /// The bar for finding/replacing words in the open note, focus state, and last search term.
     looking: bool = false
+    replacing: bool = false
     lookup_focused: bool = false
+    lookup_on_replace: bool = false
     lookup: Lookup = Lookup {}
     sought: str = ""
+    /// Paragraph Focus Mode: dims non-active paragraphs while writing.
+    focus_mode: bool = false
+    /// Async clipboard retry in flight.
+    clip_pending: Option<PendingClip> = .None
     /// How the page is set.
     ty: bloodnote.editor.Typeset = bloodnote.editor.Typeset {}
     /// The font the writer chose, and whether this computer lacks it.
@@ -159,6 +194,22 @@ pub struct State {
 }
 
 pub fn State.unsaved(s: State) -> bool { s.ed.buf.rev != s.kept }
+
+/// The active mutually-exclusive overlay, if any.
+pub fn State.overlay(s: State) -> Overlay {
+    if s.finding { .Search }
+    else if s.moving { .Move }
+    else if s.pane == .Some(.Help) { .Help }
+    else if s.pane == .Some(.Settings) { .Settings }
+    else { .None }
+}
+
+/// Closes any open modal/panel overlay (Quick Search, Move Note, Help, Settings).
+pub fn State.close_overlays(mut s: State) {
+    if s.finding { s.end_search() }
+    if s.moving { s.end_move() }
+    s.pane = .None
+}
 
 /// The window's title: the note's file name, or the app's name before it has one.
 pub fn State.title(s: State) -> str {
@@ -232,7 +283,10 @@ pub fn State.tick(mut s: State) needs { std.sys.Fs } {
 
 /// Leaving the window saves. Coming back picks up what another program wrote meanwhile.
 pub fn State.focus(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.Metrics } {
-    if s.focused && !on { let _ = s.keep(true) }
+    if s.focused && !on {
+        let _ = s.keep(true)
+        if s.win_w != W || s.win_h != H || s.note.name != "" { s.remember() }
+    }
     if on && !s.focused && !s.unsaved() {
         if s.note.changed() is .Some(now) {
             s.ed.reload(now.saved)
@@ -243,7 +297,7 @@ pub fn State.focus(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.
         }
     }
     if on && !s.focused {
-        s.restock()
+        if s.listing { s.restock() }
         s.see_pictures(true)
     }
     s.focused = on
@@ -260,11 +314,28 @@ pub fn State.flip_theme(mut s: State) needs { std.sys.Fs } {
     s.remember()
 }
 
+pub fn State.flip_focus(mut s: State) needs { std.sys.Fs } {
+    s.focus_mode = !s.focus_mode
+    s.remember()
+}
+
 /// Keeps the settings for next time. If that fails it is worth one remark, but never
 /// at the cost of a warning about a note.
 fn State.remember(mut s: State) needs { std.sys.Fs } {
     if s.settings == "" { return }
-    let now = bloodnote.settings.Settings { paper: !s.theme.dark, list: s.wants_list, font: s.font.clone(), ty: s.ty, pins: s.pins.clone(), unfolded: s.unfolded.clone() }
+    let custom_size = s.win_w != W || s.win_h != H
+    let now = bloodnote.settings.Settings {
+        paper: !s.theme.dark
+        list: s.wants_list
+        focus: s.focus_mode
+        font: s.font.clone()
+        ty: s.ty
+        win_w: if custom_size { std.f32.round(s.win_w).to_u64() } else { 0 }
+        win_h: if custom_size { std.f32.round(s.win_h).to_u64() } else { 0 }
+        last: s.note.name.clone()
+        pins: s.pins.clone()
+        unfolded: s.unfolded.clone()
+    }
     if try { bloodnote.settings.write(s.settings, now)? } is .Err(e) && !s.forgetful && !s.alarm {
         s.forgetful = true
         s.tell("Can't remember this for next time: ${e.kind.message()}", false)
@@ -283,7 +354,10 @@ const APART_MS: u64 = 600
 pub fn State.may_quit(mut s: State, now: u64) -> bool needs { std.sys.Fs } {
     let warned = s.refused is .Some(rev) && rev == s.ed.buf.rev
     let meant = warned && now >= s.warned_at && now - s.warned_at >= WARNED_MS && now >= s.asked_at && now - s.asked_at >= APART_MS
-    if s.keep(true) || meant { return true }
+    if s.keep(true) || meant {
+        if s.win_w != W || s.win_h != H || s.note.name != "" { s.remember() }
+        return true
+    }
     s.asked_at = now
     // The warning is up already, and trying to save has just renewed it.
     if warned { return false }
@@ -308,22 +382,22 @@ fn past_first_line(text: str, caret: u64) -> bool {
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, Clipboard, Browser, Fonts, Easel, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
     let told = s.notices
     // The bar belongs to the note on the page, and makes way for the other panels.
-    if s.looking && (msg is .New | .NewBeside | .NewIn(_) | .NameFolder | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Show(_)) {
+    if s.looking && (msg is .New | .NewBeside | .NewIn(_) | .NameFolder | .NewFolderKey | .RenameFolder(_) | .MoveNote | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Show(_)) {
         s.end_lookup()
         cmds.focus(editor_id())
     }
     // A folder's name that is still being written is dropped for anything else but a look around.
     let naming = s.naming
-    if s.naming && (msg is .New | .NewBeside | .NewIn(_) | .DropFolder(_) | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Lookup | .Show(_)) { s.end_folder() }
+    if s.naming && (msg is .New | .NewBeside | .NewIn(_) | .DropFolder(_) | .MoveNote | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Lookup | .Replace | .Show(_)) { s.end_folder() }
     match msg {
         .Start => cmds.focus(editor_id())
         .Editor(ev) => {
             // A click on the page puts away a list that covers it.
             if ev.kind is .Down { .. } && s.listing && s.covers() { s.show_list(false) }
-            if ev.kind is .Down { .. } && s.looking { s.lookup_focused = false; cmds.focus(editor_id()) }
+            if ev.kind is .Down { .. } && s.looking { s.lookup_focused = false; s.lookup_on_replace = false; cmds.focus(editor_id()) }
             if ev.kind is .Down { .. } && s.naming { s.end_folder() }
             let want = s.ed.input(ev)
-            s.carry_out(want)
+            s.carry_out_async(want, mut cmds)
             if s.looking { s.look_on() }
         }
         .Window { w, h, scale, focused } => {
@@ -338,8 +412,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         .Tick => s.tick()
         .New | .NewBeside => {
             let beside = msg is .NewBeside
-            s.end_search()
-            s.pane = .None
+            s.close_overlays()
             s.fresh(beside)
             cmds.focus(editor_id())
         }
@@ -355,12 +428,44 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             s.name_folder()
             if s.naming { cmds.focus(folder_id()) }
         }
+        .NewFolderKey => {
+            s.close_overlays()
+            if !s.listing { s.show_list(true) }
+            s.end_folder()
+            s.naming = true
+            cmds.focus(folder_id())
+        }
+        .RenameFolder(folder) => {
+            s.start_rename_folder(folder)
+            cmds.focus(folder_id())
+        }
         .EndFolder => s.end_folder()
         .FolderName(change) => { let _ = s.folder_field.apply_change(change) }
         .MakeFolder => s.make_folder()
         .DropFolder(folder) => {
             s.drop_folder(folder)
             cmds.focus(editor_id())
+        }
+        .MoveNote => {
+            if s.moving { s.end_move() } else { s.start_move() }
+            cmds.focus(if s.moving { move_id() } else { editor_id() })
+        }
+        .EndMove => {
+            s.end_move()
+            cmds.focus(editor_id())
+        }
+        .MoveQuery(change) => {
+            if s.move_field.apply_change(change) is .Changed | .Cut { s.move_pick = 0 }
+        }
+        .PickMove { down } => s.pick_move(down)
+        .DoMove => {
+            let i = s.move_pick
+            s.apply_move(i)
+            if !s.moving { cmds.focus(editor_id()) }
+        }
+        .DoMoveAt(i) => {
+            s.apply_move(i)
+            if !s.moving { cmds.focus(editor_id()) }
         }
         // The row must not keep the keyboard: typing would get lost, and a space would click it again.
         .Fold(folder) => {
@@ -381,7 +486,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         .HideList => if s.listing { s.choose_list(false) }
         .Rest => {
             if s.looking && !s.naming { s.lookup_focused = true }
-            cmds.focus(if s.naming { folder_id() } else if s.looking { lookup_id() } else { editor_id() })
+            cmds.focus(if s.naming { folder_id() } else if s.looking { if s.lookup_on_replace { replace_id() } else { lookup_id() } } else { editor_id() })
         }
         .ScrollList(by) => s.scroll_list(by)
         .Find => {
@@ -406,23 +511,41 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         }
         .Lookup => {
             s.start_lookup()
+            s.replacing = false
             s.lookup_focused = true
+            s.lookup_on_replace = false
             cmds.focus(lookup_id())
+        }
+        .Replace => {
+            s.start_replace()
+            s.lookup_focused = true
+            s.lookup_on_replace = s.lookup.field.value != ""
+            cmds.focus(if s.lookup_on_replace { replace_id() } else { lookup_id() })
         }
         .EndLookup => {
             s.end_lookup()
-            s.lookup_focused = false
             cmds.focus(editor_id())
         }
         .LookFor(change) => {
             s.lookup_focused = true
+            s.lookup_on_replace = false
             if s.lookup.field.apply_change(change) is .Changed | .Cut { s.look_again() }
         }
+        .ReplaceWith(change) => {
+            s.lookup_focused = true
+            s.lookup_on_replace = true
+            let _ = s.lookup.replace_field.apply_change(change)
+        }
         .NextMatch { down } => s.next_match(down)
+        .ReplaceOne => s.replace_one()
+        .ReplaceAll => s.replace_all()
         .Pin => s.flip_pin()
         .CountWords => s.count_words()
+        .RevealNote => s.reveal_note()
+        .RetryClip => s.retry_clip(mut cmds)
         .Hush(n) => if n == s.notices && !s.alarm { s.notice = "" }
         .FlipTheme => s.flip_theme()
+        .FlipFocus => s.flip_focus()
         .Show(p) => {
             s.show_pane(p)
             cmds.focus(if s.pane is .None { editor_id() } else { pane_id() })
@@ -439,7 +562,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         .Quit => if s.may_quit(std.sys.Clock.now() / 1000000) { cmds.quit() }
     }
     // With its field gone, the page has the keyboard again, unless something else asked for it.
-    if naming && !s.naming && !s.finding && !s.looking && s.pane is .None { cmds.focus(editor_id()) }
+    if naming && !s.naming && s.overlay() is .None && !s.looking { cmds.focus(editor_id()) }
     s.tend_pictures(mut cmds)
     // A failed save stays on screen until it works. Anything else goes away by itself.
     if s.notices != told && !s.alarm && s.notice != "" { cmds.after(std.time.millis(NOTICE_MS), .Hush(s.notices)) }

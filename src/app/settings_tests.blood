@@ -72,6 +72,10 @@ test "a missing or spoiled settings file is a first start" {
         write("/link-settings.txt", Settings { paper: true })?
         assert std.sys.Fs.stat("/link-settings.txt")?.kind is .Symlink
         assert read("/real-settings.txt") == Settings { paper: true }
+        // Focus mode, window dimensions, and last-opened note round-trip cleanly.
+        let rich = Settings { paper: true, focus: true, win_w: 1200, win_h: 800, last: "Travel/Rome.md" }
+        write("/rich.txt", rich)?
+        assert read("/rich.txt") == rich
     }
 }
 

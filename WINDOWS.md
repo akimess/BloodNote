@@ -36,6 +36,7 @@ What is known so far:
   yet.
 - Checks 25 to 31, 101 to 109, 113 to 119 and 136 to 140 and the tests worked in that VM on 27 December 2026,
   with the new look of the list in. Not tried on a real screen yet.
+- With Blood 0.0.25, the tests and the build worked in that VM on the same day.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -70,9 +71,9 @@ winget install LLVM.LLVM --version 21.1.8
 # Microsoft's C++ tools and Windows SDK (several GB)
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 
-# Blood 0.0.24 (no administrator rights needed)
-Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.24/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
-powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.24
+# Blood 0.0.25 (no administrator rights needed)
+Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.25
 ```
 
 If another version of Clang is already installed, try it first and note the version. Run `doctor`

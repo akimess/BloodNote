@@ -1,7 +1,7 @@
 # BloodNote
 
 A minimal, good-looking Markdown notes app for Linux and Windows, written in
-[Blood](https://github.com/anomalyco/blood) 0.0.24. Using Blood is a deliberate choice, so don't
+[Blood](https://github.com/anomalyco/blood) 0.0.25. Using Blood is a deliberate choice, so don't
 propose another language or toolkit.
 
 **On Windows, read `WINDOWS.md` first.** It covers setup, building, testing and what to report.
@@ -80,7 +80,7 @@ A new or changed key also belongs in `KEYS` in `src/app/panes.blood` and in the 
 
 ## Rules
 
-- Stay on Blood 0.0.24 and leave `package.lock` alone unless the user asks for an upgrade.
+- Stay on Blood 0.0.25 and leave `package.lock` alone unless the user asks for an upgrade.
 - Don't switch off or trick Blood's safety checks to get a build through.
 - Ask the user before committing, pushing, or posting anything to Blood's repository.
 - Never overwrite a file whose contents the app has not seen, and never drop a failed save silently.
@@ -90,7 +90,7 @@ A new or changed key also belongs in `KEYS` in `src/app/panes.blood` and in the 
 
 Blood is new, so don't guess its syntax. For the matching version, read
 `skills/blood/references/language.md`, `docs/guide/ui.md` and `pkg/ui/examples/` in
-https://github.com/anomalyco/blood/tree/v0.0.24. `blood map --sig FILE` lists a file's functions.
+https://github.com/anomalyco/blood/tree/v0.0.25. `blood map --sig FILE` lists a file's functions.
 
 A `view_escapes` error usually means a slice such as `s[a..b]` was passed straight to a function that
 keeps it. Copy it first: `let x: str = s[a..b].clone()`.

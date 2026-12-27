@@ -158,7 +158,7 @@ pub fn Editor.takes(e: Editor, ev: ui.InputEvent) -> bool {
 
 /// What a key does to text. Blood knows the usual keys; this adds the older ones for the clipboard,
 /// which some people and programs still use: Ctrl+Insert, Shift+Insert, and Shift+Delete to cut.
-/// On Linux, Blood 0.0.24 doesn't report Insert yet (anomalyco/blood#5361).
+/// On Linux, Blood 0.0.25 doesn't report Insert yet (anomalyco/blood#5361).
 fn meaning(key: ui.KeyIn, m: ui.Mods, selected: bool) -> ui.EditKey {
     if !m.ctrl && !m.opt && m.cmd != m.shift {
         if key is .Insert { return if m.cmd { .Copy } else { .Paste } }

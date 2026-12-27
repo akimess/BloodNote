@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/bloodnote.png" width="900" alt="BloodNote with a bread recipe open and the list of notes beside it. The list has a pinned note on top and two folders below. The recipe has headings, a picture of a loaf, to-dos with boxes to tick, a link, code, and bold, italic and struck out words. The left half shows the dark theme, the right half the light one. Two small buttons, Aa and a question mark, sit in the bottom right corner.">
+  <img src="assets/readme/bloodnote.png" width="900" alt="BloodNote with a bread recipe open and the list of notes beside it. The list is a tree: a pinned note on top, then folders, one of them with another folder in it, then the other notes. The recipe has headings, a picture of a loaf, to-dos with boxes to tick, a link, code, and bold, italic and struck out words. The left half shows the dark theme, the right half the light one. Two small buttons, Aa and a question mark, sit in the bottom right corner.">
 </p>
 
 <table>
@@ -125,11 +125,11 @@ replace the folder. Your notes and settings are kept elsewhere.
 
    Clang 21.1.8 is the version Blood's interface library has been reported to work with on Windows.
 
-2. Install Blood 0.0.24. Its installer needs no administrator rights:
+2. Install Blood 0.0.25. Its installer needs no administrator rights:
 
    ```powershell
-   Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.24/tools/install/install.ps1 -OutFile install-blood.ps1
-   powershell -ExecutionPolicy Bypass -File install-blood.ps1 -Version 0.0.24
+   Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.ps1 -OutFile install-blood.ps1
+   powershell -ExecutionPolicy Bypass -File install-blood.ps1 -Version 0.0.25
    ```
 
 3. In a new PowerShell window, get the code, build it and add it to your Start menu:
@@ -172,7 +172,7 @@ It installs for you alone, in `~/.local`, so you can delete the unpacked folder 
 same with the new version. `BloodNote/install.sh remove` takes the app away and leaves your notes and settings.
 To try it without installing, run `BloodNote/bloodnote`.
 
-**Or build it yourself** on Arch Linux or Omarchy. Install [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24), then:
+**Or build it yourself** on Arch Linux or Omarchy. Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), then:
 
 ```sh
 git clone https://github.com/akimess/BloodNote.git

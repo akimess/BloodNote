@@ -33,7 +33,7 @@ pub layer Fonts.Window(host: u64): Fonts needs { ui.WindowHost, std.sys.Process 
             for face in italic_names(name, bold) { if is_font(host, face) { return .Some(face.clone()) } }
             return .None
         }
-        // On Linux, Blood 0.0.24 finds a face by its own name only in the system's usual font.
+        // On Linux, Blood 0.0.25 finds a face by its own name only in the system's usual font.
         let asked: Option<std.sys.Output> = try std.sys.Process.run(std.sys.Command { args: italic_question(name, bold), ..std.sys.command("fc-match") })
         let .Some(out) = asked else { return .None }
         let .Some(file) = italic_file(out.stdout, name, bold) else { return .None }

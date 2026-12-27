@@ -18,6 +18,7 @@ priv fn send(mut w: ui.Scene<Msg>, mut s: State, ev: ui.Input) {
                 .New => s.notice = "new"
                 .NewIn(folder) => s.notice = "new in ${folder}"
                 .DropFolder(folder) => s.notice = "drop ${folder}"
+                .RenameFolder(folder) => s.notice = "rename ${folder}"
                 .Fold(folder) => s.notice = "fold ${folder}"
                 .NameFolder => s.name_folder()
                 .EndFolder => s.end_folder()
@@ -348,9 +349,10 @@ test "a folder's row has signs with clicks of their own" {
     let full = s.rows() - 1
     let bare = full - 1
     assert s.entry(full).label == "Full" && s.entry(bare).empty
+    let third = SIGN_THIRD + SIGN * 0.5
     let first = SIGN_FIRST + SIGN * 0.5
     let last = SIGN_LAST + SIGN * 0.5
-    for (row, x, want) in [(full, 60.0f32, "fold Full"), (full, first, "new in Full"), (full, last, "fold Full"), (bare, 60.0, "new in Bare"), (bare, first, "drop Bare"), (bare, last, "new in Bare")] {
+    for (row, x, want) in [(full, 60.0f32, "fold Full"), (full, third, "rename Full"), (full, first, "new in Full"), (full, last, "fold Full"), (bare, 60.0, "new in Bare"), (bare, third, "rename Bare"), (bare, first, "drop Bare"), (bare, last, "new in Bare")] {
         s.notice = ""
         let y = LIST_ABOVE + (row.to_f32() + 0.5) * ROW_H - s.list_scroll
         // Some signs only show, and only take clicks, once the pointer is on their row.

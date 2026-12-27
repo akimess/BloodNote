@@ -458,11 +458,11 @@ fn draw_entry(e: Entry, row: u64, last: bool, t: bloodnote.theme.Theme, mut v: u
         if e.empty {
             draw_sign("add", "+", SIGN_LAST, false, .NewIn(e.name.clone()), t, mut v)
             draw_sign("drop", "×", SIGN_FIRST, true, .DropFolder(e.name.clone()), t, mut v)
-            draw_sign("ren", "✎", SIGN_THIRD, true, .RenameFolder(e.name.clone()), t, mut v)
+            draw_pencil("ren", SIGN_THIRD, .RenameFolder(e.name.clone()), t, mut v)
         } else if e.folder {
             draw_fold(e.open, if e.here { t.text } else { t.dim }, mut v)
             draw_sign("add", "+", SIGN_FIRST, true, .NewIn(e.name.clone()), t, mut v)
-            draw_sign("ren", "✎", SIGN_THIRD, true, .RenameFolder(e.name.clone()), t, mut v)
+            draw_pencil("ren", SIGN_THIRD, .RenameFolder(e.name.clone()), t, mut v)
         }
         if e.pinned { draw_pin(PANEL - 26.0, if e.here { t.text } else { t.dim }, mut v) }
         if last { block("under", LIST_LEFT, ROW_H - 1.0, PANEL - LIST_LEFT - 16.0, 1.0, ui.Style { bg: .Some(t.edge) }, mut v) }
@@ -488,6 +488,34 @@ fn draw_sign(key: str, sign: str, x: f32, shy: bool, move does: Msg, t: bloodnot
             v.on_click(move does)
             let font = app_font(17.0)
             line_of("t", sign, std.f32.round((SIGN - v.measure_text(sign, font)) * 0.5), SIGN, ROW_H, ui.Style { font, color: .Some(t.dim), hover_color: .Some(t.text), inherit_hover: true }, mut v)
+        }
+    }
+}
+
+/// A small pencil icon in a folder's row for renaming it. Drawn on a canvas so it never depends on
+/// Unicode dingbat glyphs missing from the bundled font.
+fn draw_pencil(key: str, x: f32, move does: Msg, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let look = ui.Style { opacity: 0.0, hover_opacity: .Some(1.0), inherit_hover: true }
+    v.row(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: 0.0, right: 0.0, bottom: 0.0 }, style: v.style(look) }) { mut v =>
+        let btn = ui.Style { opacity: 0.72, hover_opacity: .Some(1.0) }
+        v.stack("b", ui.Box { w: .Fixed(SIGN), h: .Fixed(ROW_H), style: v.style(btn) }) { mut v =>
+            v.on_click(move does)
+            v.row("p", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 6.0, top: 12.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.canvas("c", ui.Size { w: 12.0, h: 12.0 }) { mut c, _ =>
+                    let st = ui.canvas.StrokeStyle { width: 1.3, ink: t.text }
+                    let p0 = ui.canvas.Pt { x: 8.2, y: 1.8 }
+                    let p1 = ui.canvas.Pt { x: 10.2, y: 3.8 }
+                    let p2 = ui.canvas.Pt { x: 5.0, y: 9.0 }
+                    let p3 = ui.canvas.Pt { x: 3.0, y: 7.0 }
+                    let tip = ui.canvas.Pt { x: 1.8, y: 10.2 }
+                    c.line(p0, p1, st)
+                    c.line(p0, p3, st)
+                    c.line(p1, p2, st)
+                    c.line(p3, p2, st)
+                    c.line(p3, tip, st)
+                    c.line(p2, tip, st)
+                }
+            }
         }
     }
 }

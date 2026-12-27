@@ -77,7 +77,7 @@ Notes/
   names.
 - **New notes and folders:** use **+ Note** and **+ Folder** above the list (or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd>). Write `Travel/Italy` to make a
   folder in a folder. To start a note in a folder, point at the folder and click its **+**.
-- **Changing folders:** an empty folder has a **×** that removes it, and pointing at any folder shows a **✎** to rename it. Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> to move the open note to another folder (or create one on the fly). Hidden folders, links to
+- **Changing folders:** an empty folder has a **×** that removes it, and pointing at any folder shows a pencil icon to rename it. Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> to move the open note to another folder (or create one on the fly). Hidden folders, links to
   folders, and folders that only hold other files, such as pictures, are left out.
 - **Trash:** <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> brings back what you deleted since starting the
   app. For older notes, move the file out of `.trash` yourself. It has the same folders as your notes.

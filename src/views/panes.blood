@@ -4,12 +4,13 @@ namespace bloodnote
 /// The buttons sit in the page's margin, where there is never any text.
 const BUTTON: f32 = 32.0
 const CORNER: f32 = 14.0
-const PANE_W: f32 = 400.0
+const PANE_W: f32 = 424.0
 const PANE_PAD: f32 = 12.0
 const CHOICE_H: f32 = 38.0
-pub const KEY_H: f32 = 24.0
+pub const KEY_H: f32 = 22.0
 /// Where the values of the settings and the meanings of the keys start.
 const VALUE_X: f32 = 138.0
+const KEY_VALUE_X: f32 = 160.0
 const ARROW: f32 = 32.0
 
 /// The open panel's node, for giving it the keyboard.
@@ -100,7 +101,7 @@ fn draw_keys(s: State, w: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                 v.stack_ix(i, ui.Box { w: .Fill, h: .Fixed(KEY_H) }) { mut v =>
                     if key != "" {
                         words("key", key, 20.0, KEY_H, font, t.dim, mut v)
-                        words("does", fit(does, w - VALUE_X - 16.0, font, mut v), VALUE_X, KEY_H, font, t.text, mut v)
+                        words("does", fit(does, w - KEY_VALUE_X - 16.0, font, mut v), KEY_VALUE_X, KEY_H, font, t.text, mut v)
                     }
                 }
             }

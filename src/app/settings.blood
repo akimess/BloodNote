@@ -89,13 +89,15 @@ fn single_line(s: str) -> bool { !std.text.contains(s, "\n") && !std.text.contai
 
 /// Keeps the settings. A file marked read-only stays as it is, like a note would.
 pub fn write(path: str, now: Settings) needs { std.sys.Fs } fails { std.sys.IoError } {
+    // Create parent directories before resolving symlinks: on Windows, `Fs.resolve` returns a
+    // `\\?\` verbatim path that `make_dir_all` cannot walk.
+    if try { std.path.parent(path)? } is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
     // Follow a symlink so atomic replacement updates the target instead of replacing the link.
     let target = match try { std.sys.Fs.resolve(path)? } {
         .Ok(p) => move p
         .Err(e) => if e.kind is .NotFound { path.clone() } else { fail e }
     }
     if bloodnote.library.is_protected(target) { fail std.sys.IoError { kind: .Denied, path: target.clone() } }
-    if try { std.path.parent(target)? } is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
     let theme = if now.paper { "paper" } else { "night" }
     let list = if now.list { "open" } else { "hidden" }
     let spacing = match now.ty.spacing { .Less => "tight", .Normal => "normal", .More => "loose" }

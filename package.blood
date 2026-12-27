@@ -7,8 +7,11 @@ Package {
     // `Process` is for opening links in the browser.
     caps: [.Fs, .Env, .Clock, .Stdio, .Process]
     // No C of its own: this lets `Metrics.Window` measure text through the `ui` package, and
-    // `titlebar.blood`, `clipboard.blood` and `main.blood` make a few calls to Windows.
-    ffi: Ffi { symbols: ["GetModuleFileNameW", "GetCurrentThreadId", "FindWindowExW", "GetWindowThreadProcessId", "IsClipboardFormatAvailable", "DwmSetWindowAttribute", "ShellExecuteW"] }
+    // `titlebar.blood`, `clipboard.blood`, `browser.blood` and `main.blood` make a few calls to Windows.
+    ffi: Ffi {
+        symbols: ["GetModuleFileNameW", "GetCurrentThreadId", "FindWindowExW", "GetWindowThreadProcessId", "IsClipboardFormatAvailable", "DwmSetWindowAttribute", "ShellExecuteW"]
+        windows: Link { libs: ["shell32"] }
+    }
     // Linux takes the icon from the menu entry instead.
     windows: Windows { icon: "assets/icon/bloodnote.ico", product: "BloodNote", description: "BloodNote" }
     deps: [

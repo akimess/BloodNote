@@ -36,7 +36,7 @@ function Import-Msvc {
         $name, $value = $_ -split '=', 2
         if ($name -and $null -ne $value) { Set-Item -LiteralPath "env:$name" -Value $value }
     }
-    if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64' -or -not $env:VCToolsInstallDir) {
+    if ($LASTEXITCODE -ne 0 -or $env:VSCMD_ARG_TGT_ARCH -ne 'x64' -or -not $env:VCToolsInstallDir) {
         throw 'Could not load the 64-bit C++ tools. Use a normal PowerShell window, not a Developer one.'
     }
 }
@@ -53,7 +53,7 @@ function Show-Tool([string]$Name) {
 function Add-Runtime([string]$Dir) {
     $file = $null
     if ($env:VCToolsRedistDir) {
-        $file = Get-ChildItem (Join-Path $env:VCToolsRedistDir 'x64\Microsoft.VC*.CRT\vcruntime140.dll') -ErrorAction SilentlyContinue | Select-Object -First 1
+        $file = Get-ChildItem (Join-Path $env:VCToolsRedistDir 'x64\Microsoft.VC*.CRT\vcruntime140.dll') -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
     }
     if (-not $file) { throw "The C++ tools don't have vcruntime140.dll, which BloodNote needs beside it. Repair them in the Visual Studio Installer." }
     Copy-Item -LiteralPath $file.FullName $Dir -Force
@@ -71,13 +71,14 @@ function Get-StartMenuEntry {
 function Assert-Closed {
     $program = "$Installed\BloodNote.exe"
     if (-not (Test-Path -LiteralPath $program)) { return }
-    try { [IO.File]::Open($program, 'Open', 'ReadWrite', 'None').Dispose() } catch {
+    try { [IO.File]::Open($program, 'Open', 'ReadWrite', 'None').Dispose() } catch [System.IO.IOException] {
         throw 'BloodNote is open. Close it, and then run this again.'
     }
 }
 
 function Install-App {
     $link = Get-StartMenuEntry
+    if (Test-Path -LiteralPath "$Installed\fonts") { Remove-Item -LiteralPath "$Installed\fonts" -Recurse -Force }
     New-Item -ItemType Directory -Force "$Installed\fonts" | Out-Null
     Copy-Item 'build\BloodNote.exe' "$Installed\BloodNote.exe" -Force
     Copy-Item 'build\vcruntime140.dll' $Installed -Force

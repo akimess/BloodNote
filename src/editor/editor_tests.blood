@@ -108,10 +108,11 @@ test "the page follows the caret and never scrolls past its ends" {
         for i in 0..100u64 { text.push("line ${i}\n") }
         let e = Editor.open(text, 900.0, 600.0)
         let _ = e.input(key(.End, CTRL))
+        let line_h = e.lay.look(0).height
         let y = e.top() + e.lay.caret(e.buf.text, e.buf.len()).y
-        assert y > 0.0 && y + 30.0 <= 600.0
+        assert y > 0.0 && y + line_h <= 600.0
         let _ = e.input(mouse(.Wheel { dx: 0.0, dy: 99999.0, precise: true }, 0.0, 0.0))
-        assert e.scroll == ABOVE + 101.0 * 30.0 + BELOW - 600.0
+        assert e.scroll == ABOVE + 101.0 * line_h + BELOW - 600.0
         let _ = e.input(key(.Home, CTRL))
         assert e.scroll == 0.0
         let _ = e.input(mouse(.Wheel { dx: 0.0, dy: -99999.0, precise: true }, 0.0, 0.0))
@@ -119,7 +120,7 @@ test "the page follows the caret and never scrolls past its ends" {
     }
 }
 
-test "tab indents and outdents a list item" {
+test "tab indents and outdents single and multi-line list items, and code auto-indents" {
     provide { Metrics.Fixed } {
         let e = Editor.open("- a", 900.0, 600.0)
         e.go(3, false)
@@ -129,6 +130,28 @@ test "tab indents and outdents a list item" {
         assert e.buf.text == "- a" && e.buf.sel.caret == 3
         let _ = e.input(key(.Tab, SHIFT))
         assert e.buf.text == "- a"
+        // 1-space indent outdents cleanly.
+        let one = Editor.open(" - a", 900.0, 600.0)
+        one.go(4, false)
+        let _ = one.input(key(.Tab, SHIFT))
+        assert one.buf.text == "- a"
+        // Multi-line selection indents and outdents all selected list items.
+        let multi = Editor.open("- one\n- two", 900.0, 600.0)
+        multi.buf.select(0, multi.buf.len())
+        let _ = multi.input(key(.Tab, PLAIN))
+        assert multi.buf.text == "  - one\n  - two"
+        let _ = multi.input(key(.Tab, SHIFT))
+        assert multi.buf.text == "- one\n- two"
+        // Whitespace-padded empty list item ends on Enter.
+        let ws = Editor.open("-   ", 900.0, 600.0)
+        ws.go(4, false)
+        let _ = ws.input(key(.Enter, PLAIN))
+        assert ws.buf.text == ""
+        // Fenced code blocks auto-indent on Enter.
+        let code = Editor.open("```\n    let x = 1", 900.0, 600.0)
+        code.go(code.buf.len(), false)
+        let _ = code.input(key(.Enter, PLAIN))
+        assert code.buf.text == "```\n    let x = 1\n    "
     }
 }
 

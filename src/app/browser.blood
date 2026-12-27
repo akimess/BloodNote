@@ -1,4 +1,4 @@
-/// Opening links, in whatever this computer uses for web pages and mail.
+/// Opening links, in whatever this computer uses for web pages and mail, and local links to other notes.
 namespace bloodnote
 
 pub service Browser {
@@ -8,7 +8,7 @@ pub service Browser {
 
 /// The address is handed over by itself as "$1", so nothing in it is ever run. The browser can stay
 /// open for hours, so nobody waits for it.
-const OPEN_LINUX: str = "command -v xdg-open > /dev/null || exit 1; xdg-open \"$1\" > /dev/null 2>&1 &"
+const OPEN_LINUX: str = "command -v xdg-open > /dev/null || exit 1; xdg-open \"$1\" < /dev/null > /dev/null 2>&1 &"
 
 pub layer Browser.System: Browser needs { std.sys.Process } {
     fn open(address: str) -> bool {
@@ -22,11 +22,45 @@ pub layer Browser.System: Browser needs { std.sys.Process } {
     }
 }
 
-/// Opens a link as it is written in a note. Only web pages and mail open; see `address`.
-fn State.follow(mut s: State, link: str) needs { Browser } {
-    let .Some(address) = bloodnote.editor.address(link) else {
-        s.mention("Only links to web pages and mail addresses open")
+/// Resolves a relative `.md` link inside the notes folder, preventing path traversal outside `dir`.
+fn local_note(dir: str, folder: str, raw: str) -> Option<str> needs { std.sys.Fs } {
+    let clean = unescaped(raw)
+    let low = std.text.lower(clean)
+    if !low.ends_with(".md") || std.text.contains(clean, "://") || low.starts_with("file:") || low.starts_with("data:") { return .None }
+    if clean.len() == 0 || is_slash(clean.byte(0)) { return .None }
+    if std.os.target() is .Windows && !is_plain_windows(clean) { return .None }
+    // Try relative to the current note's folder first, then relative to the notes root.
+    for base in [folder.clone(), ""] {
+        let parts: Vec<str> = []
+        if base != "" { for p in base.split("/") { parts.push(p.clone()) } }
+        let escaped = for seg in std.text.replace(clean, "\\", "/").split("/") {
+            if seg == "" || seg == "." { continue }
+            if seg == ".." {
+                if parts.len() == 0 { break true }
+                parts.truncate(parts.len() - 1)
+                continue
+            }
+            if seg.starts_with(".") { break true }
+            parts.push(seg.clone())
+        } else { false }
+        if escaped || parts.len() == 0 { continue }
+        let name = std.text.join(parts, "/")
+        let path = bloodnote.library.path_of(dir, name)
+        if try { std.sys.Fs.stat(path)? } is .Ok(st) && st.kind is .File { return .Some(name) }
+    }
+    .None
+}
+
+/// Opens a link as it is written in a note. Web pages and mail open in the browser; relative `.md`
+/// links inside the notes folder open that note directly.
+fn State.follow(mut s: State, link: str) needs { Browser, std.sys.Fs, bloodnote.editor.Metrics } {
+    if bloodnote.editor.address(link) is .Some(address) {
+        if !Browser.open(address) { s.mention("Not opened: no browser took the link") }
         return
     }
-    if !Browser.open(address) { s.mention("Not opened: no browser took the link") }
+    if local_note(s.note.dir, s.note.folder, link) is .Some(target) {
+        s.open_note(target)
+        return
+    }
+    s.mention("Only links to web pages, mail addresses and notes open")
 }

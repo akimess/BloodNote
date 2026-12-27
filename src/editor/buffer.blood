@@ -20,11 +20,14 @@ struct Change {
     removed: str
     inserted: str
     before: Selection
-    /// Typing may still extend this change.
+    after: Selection
+    /// Typing or deleting may still extend this change.
     open: bool
 }
 
 const MAX_UNDO: u64 = 1000
+/// Keep undo memory bounded even on multi-megabyte notes (at least one step is always kept).
+const MAX_UNDO_BYTES: u64 = 33554432
 
 pub struct Buffer {
     text: str = ""
@@ -33,6 +36,7 @@ pub struct Buffer {
     rev: u64 = 0
     priv undo: Vec<Change> = []
     priv redo: Vec<Change> = []
+    priv undo_bytes: u64 = 0
 }
 
 pub fn Buffer.new(text: str) -> Buffer { Buffer { text: text.clone() } }
@@ -53,6 +57,12 @@ pub fn Buffer.select(mut b: Buffer, anchor: u64, caret: u64) {
     b.seal()
 }
 
+/// Records the final selection on the latest undo step so Redo restores it too.
+pub fn Buffer.record_after(mut b: Buffer) {
+    let n = b.undo.len()
+    if n > 0 { b.undo[n - 1].after = b.sel }
+}
+
 /// Stops later typing from joining the last undo step.
 pub fn Buffer.seal(mut b: Buffer) {
     let n = b.undo.len()
@@ -71,22 +81,49 @@ pub fn Buffer.replace(mut b: Buffer, lo: u64, hi: u64, with: str) -> Option<Spli
     let removed = b.text[lo..hi].clone()
     let before = b.sel
     let out = b.splice(lo, hi, with)
+    let after = Selection.at(snap(b.text, lo + with.len()))
     b.redo.clear()
     let n = b.undo.len()
     if n > 0 && removed.is_empty() && joins(b.undo[n - 1], lo, with) {
         b.undo[n - 1].inserted.push(with)
+        b.undo[n - 1].after = after
+        b.undo_bytes += with.len()
+    } else if n > 0 && with.is_empty() && joins_delete(b.undo[n - 1], lo, hi, removed) {
+        if hi == b.undo[n - 1].at {
+            let merged: str = removed.clone()
+            merged.push(b.undo[n - 1].removed)
+            b.undo[n - 1].removed = move merged
+            b.undo[n - 1].at = lo
+        } else {
+            b.undo[n - 1].removed.push(removed)
+        }
+        b.undo[n - 1].after = after
+        b.undo_bytes += removed.len()
     } else {
-        let open = removed.is_empty() && !has_newline(with)
-        b.undo.push(Change { at: lo, removed: move removed, inserted: with.clone(), before, open })
-        if b.undo.len() > MAX_UNDO { b.undo.drop_front(b.undo.len() - MAX_UNDO) }
+        let single_insert = removed.is_empty() && !has_newline(with) && std.text.next_grapheme(with, 0) == with.len()
+        let single_delete = with.is_empty() && !has_newline(removed) && std.text.next_grapheme(removed, 0) == removed.len()
+        let open = single_insert || single_delete
+        b.undo_bytes += removed.len() + with.len()
+        b.undo.push(Change { at: lo, removed: move removed, inserted: with.clone(), before, after, open })
     }
-    b.sel = Selection.at(lo + with.len())
+    b.trim_undo()
+    b.sel = after
     .Some(out)
+}
+
+fn Buffer.trim_undo(mut b: Buffer) {
+    let drop: u64 = 0
+    while b.undo.len() - drop > MAX_UNDO || (b.undo.len() - drop > 1 && b.undo_bytes > MAX_UNDO_BYTES) {
+        b.undo_bytes -= b.undo[drop].removed.len() + b.undo[drop].inserted.len()
+        drop += 1
+    }
+    if drop > 0 { b.undo.drop_front(drop) }
 }
 
 /// Takes back the last step and restores the selection it started from.
 pub fn Buffer.undo(mut b: Buffer) -> Option<Splice> {
     let .Some(c) = (try b.undo.pop()).ok() else { return .None }
+    b.undo_bytes -= c.removed.len() + c.inserted.len()
     let out = b.splice(c.at, c.at + c.inserted.len(), c.removed)
     b.sel = c.before
     b.redo.push(move c)
@@ -97,18 +134,21 @@ pub fn Buffer.undo(mut b: Buffer) -> Option<Splice> {
 pub fn Buffer.redo(mut b: Buffer) -> Option<Splice> {
     let .Some(c) = (try b.redo.pop()).ok() else { return .None }
     let out = b.splice(c.at, c.at + c.removed.len(), c.inserted)
-    b.sel = Selection.at(c.at + c.inserted.len())
+    b.sel = Selection { anchor: snap(b.text, c.after.anchor), caret: snap(b.text, c.after.caret) }
+    b.undo_bytes += c.removed.len() + c.inserted.len()
     b.undo.push(move c)
     b.seal()
+    b.trim_undo()
     .Some(out)
 }
 
 fn Buffer.splice(mut b: Buffer, lo: u64, hi: u64, with: str) -> Splice {
-    let next: str = ""
-    next.push(b.text[0..lo])
-    next.push(with)
-    next.push(b.text[hi..b.text.len()])
-    b.text = move next
+    let need = b.text.len() - (hi - lo) + with.len()
+    let buf = std.bytes.Bytes.with_capacity(need)
+    buf.push_str(b.text[0..lo])
+    buf.push_str(with)
+    buf.push_str(b.text[hi..b.text.len()])
+    b.text = buf.to_str() ?? ""
     b.rev += 1
     Splice { at: lo, removed: hi - lo, inserted: with.len() }
 }
@@ -117,10 +157,27 @@ fn Buffer.splice(mut b: Buffer, lo: u64, hi: u64, with: str) -> Splice {
 /// next word: "hello world" undoes as " world", then "hello".
 fn joins(last: Change, at: u64, with: str) -> bool {
     if !last.open || !last.removed.is_empty() || has_newline(with) || with.is_empty() { return false }
+    if std.text.next_grapheme(with, 0) != with.len() { return false }
     if last.at + last.inserted.len() != at { return false }
     let n = last.inserted.len()
     let after_space = n > 0 && last.inserted.byte(n - 1) == ' '
     !(with.byte(0) == ' ' && !after_space)
+}
+
+/// Consecutive single-character Backspace or Delete presses join until a word boundary.
+fn joins_delete(last: Change, lo: u64, hi: u64, removed: str) -> bool {
+    if !last.open || !last.inserted.is_empty() || has_newline(removed) || removed.is_empty() { return false }
+    if std.text.next_grapheme(removed, 0) != removed.len() { return false }
+    if hi == last.at {
+        // Backspace: stop when deleting a non-space right after spaces (word boundary).
+        let starts_space = last.removed.len() > 0 && last.removed.byte(0) == ' '
+        return !(starts_space && removed.byte(0) != ' ')
+    }
+    if lo == last.at {
+        let ends_space = last.removed.len() > 0 && last.removed.byte(last.removed.len() - 1) == ' '
+        return !(ends_space && removed.byte(0) != ' ')
+    }
+    false
 }
 
 fn has_newline(s: str) -> bool { std.bytes.count_byte(s, '\n') > 0 }
@@ -133,6 +190,7 @@ pub fn snap(text: str, pos: u64) -> u64 {
 
 /// Pasted and loaded text uses `\n` only.
 pub fn normalize(text: str) -> str {
+    if std.bytes.count_byte(text, '\r') == 0 { return text.clone() }
     let out: str = ""
     let from: u64 = 0
     let n = text.len()

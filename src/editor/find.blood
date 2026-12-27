@@ -16,28 +16,43 @@ pub fn matches(text: str, query: str) -> Vec<(u64, u64)> {
     while try { std.text.find_from(low, want, from)? } is .Ok(lo) {
         from = lo + want.len()
         if plain { out.push((lo, from)); continue }
-        let (start, seen_start) = along(text, at, seen, lo)
-        let (end, seen_end) = along(text, start, seen_start, from)
-        at = end
-        seen = seen_end
-        // An e is not a match for the first half of an é that is written as two signs.
-        if is_whole(text, start) && is_whole(text, end) { out.push((start, end)) }
+        let (start, seen_start, prev_at, prev_seen) = along(text, at, seen, lo)
+        if seen_start != lo {
+            at = prev_at
+            seen = prev_seen
+            continue
+        }
+        let (end, seen_end, _, _) = along(text, start, seen_start, from)
+        at = start
+        seen = seen_start
+        // An e is not a match for the first half of an é that is written as two signs, and a match
+        // must line up with whole characters on both ends (e.g. 'İ' lowers to two codepoints).
+        if seen_end == from && end > start && is_whole(text, start) && is_whole(text, end) {
+            out.push((start, end))
+            at = end
+            seen = seen_end
+        }
     }
     out
 }
 
 /// From byte `at` of a text, which is byte `seen` of its small-letter copy, on to byte `to` of the copy.
-fn along(text: str, at: u64, seen: u64, to: u64) -> (u64, u64) {
+/// Also returns the last position with `low <= to` so callers can stay in sync if a character expands.
+fn along(text: str, at: u64, seen: u64, to: u64) -> (u64, u64, u64, u64) {
     let i = at
     let low = seen
+    let prev_i = at
+    let prev_low = seen
     while low < to && i < text.len() {
+        prev_i = i
+        prev_low = low
         if text.byte(i) < 0x80 { i += 1; low += 1; continue }
         let end = i + 1
         while end < text.len() && text.byte(end) & 0xc0 == 0x80 { end += 1 }
         low += std.text.lower(text[i..end]).len()
         i = end
     }
-    (i, low)
+    (i, low, prev_i, prev_low)
 }
 
 fn is_whole(text: str, at: u64) -> bool { at >= text.len() || text.byte(at) < 0x80 || snap(text, at) == at }

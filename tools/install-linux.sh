@@ -17,7 +17,7 @@ fi
 
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 app=$HOME/.local/lib/bloodnote
-command=$HOME/.local/bin/bloodnote
+command=${XDG_BIN_HOME:-$HOME/.local/bin}/bloodnote
 entry=$data/applications/bloodnote.desktop
 icon=$data/icons/hicolor/scalable/apps/bloodnote.svg
 
@@ -43,9 +43,9 @@ case ${1:-install} in
   *) echo "Usage: $0 [remove]" >&2; exit 2 ;;
 esac
 
-if [ $ready = no ]; then
-  # The Blood installer puts it here, but not on everyone's PATH.
-  export PATH="$PATH:$HOME/.blood/bin"
+if [ "$ready" = no ]; then
+  # The Blood installer puts it here, so prepend it ahead of older copies on PATH.
+  export PATH="$HOME/.blood/bin:$PATH"
   command -v blood > /dev/null || { echo "Blood 0.0.24 is missing. README.md says where to get it." >&2; exit 1; }
   if ! command -v clang > /dev/null || ! command -v ld.lld > /dev/null || [ ! -f /usr/local/lib/libwgpu_native.so ]; then
     echo "Something to build with is missing. Run tools/setup-linux.sh first." >&2
@@ -57,20 +57,33 @@ if [ $ready = no ]; then
   blood build -o build/bloodnote
 fi
 
-if [ $ready = yes ]; then install -Dm755 -t "$app/lib" lib/*; fi
+shopt -s nullglob
+rm -rf -- "$app/lib" "$app/fonts"
+if [ "$ready" = yes ]; then
+  libs=(lib/*)
+  if [ ${#libs[@]} -gt 0 ]; then install -Dm755 -t "$app/lib" "${libs[@]}"; fi
+fi
 install -Dm755 "$built" "$app/bloodnote"
-install -Dm644 -t "$app/fonts" "$fonts"/*
+font_files=("$fonts"/*)
+if [ ${#font_files[@]} -gt 0 ]; then install -Dm644 -t "$app/fonts" "${font_files[@]}"; fi
 mkdir -p "$(dirname "$command")"
 ln -sfn "$app/bloodnote" "$command"
 install -Dm644 "$picture" "$icon"
 mkdir -p "$(dirname "$entry")"
+# Escape special characters for Desktop Entry Exec quoting.
+exec_path=$app/bloodnote
+exec_path=${exec_path//\\/\\\\}
+exec_path=${exec_path//\"/\\\"}
+exec_path=${exec_path//\$/\\\$}
+exec_path=${exec_path//\`/\\\`}
+exec_path=${exec_path//%/%%}
 cat > "$entry" <<END
 [Desktop Entry]
 Type=Application
 Name=BloodNote
 GenericName=Notes
 Comment=Write notes in plain Markdown
-Exec="$app/bloodnote"
+Exec="$exec_path"
 Icon=bloodnote
 Terminal=false
 Categories=Utility;TextEditor;

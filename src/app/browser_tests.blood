@@ -19,5 +19,13 @@ test "web links open, and a link that can't says so" {
         s.tell("", false)
         s.follow("www.a.b")
         assert opened() == "https://www.a.b" && s.notice == ""
+        // Relative `.md` links inside the notes folder open directly; traversal outside is blocked.
+        std.sys.Fs.make_dir_all("/notes/Travel")?
+        std.sys.write_text("/notes/Travel/Rome.md", "# Rome\nhello")?
+        std.sys.write_text("/outside.md", "# Secret")?
+        s.follow("Travel/Rome.md")
+        assert s.note.name == "Travel/Rome.md" && s.ed.buf.text == "# Rome\nhello"
+        s.follow("../../outside.md")
+        assert s.note.name == "Travel/Rome.md" && s.notice.starts_with("Only links")
     }
 }

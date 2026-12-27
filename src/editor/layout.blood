@@ -55,13 +55,13 @@ pub struct Look { size: f32, face: u8, height: f32 }
 
 pub fn look(k: Kind, ty: Typeset) -> Look {
     let (size, face, height): (f32, u8, f32) = match k {
-        .Heading(1) => (27.0, FACE_BOLD, 42.0)
-        .Heading(2) => (21.0, FACE_BOLD, 36.0)
-        .Heading(_) => (17.0, FACE_BOLD, 30.0)
-        .Code | .Fence => (15.0, FACE_CODE, 26.0)
-        _ => (17.0, FACE_TEXT, 30.0)
+        .Heading(1) => (27.0, FACE_BOLD, 40.0)
+        .Heading(2) => (21.0, FACE_BOLD, 32.0)
+        .Heading(_) => (17.0, FACE_BOLD, 29.0)
+        .Code | .Fence => (15.0, FACE_CODE, 25.0)
+        _ => (17.0, FACE_TEXT, 29.0)
     }
-    let apart: f32 = match ty.spacing { .Less => 0.87, .Normal => 1.0, .More => 1.2 }
+    let apart: f32 = match ty.spacing { .Less => 0.89, .Normal => 1.0, .More => 1.18 }
     let zoom = ty.zoom()
     // Text is drawn in quarter points, and lines start on whole ones.
     Look { size: std.f32.round(size * zoom * 4.0) / 4.0, face, height: std.f32.round(height * zoom * apart) }
@@ -149,6 +149,7 @@ pub fn Para.piece(p: Para, at: u64, to: u64) -> (u64, u8) {
         if p.spans[mid].end <= at { lo = mid + 1 } else { hi = mid }
     }
     if lo == p.spans.len() { return (to, 0) }
+    if at < p.spans[lo].start { return (if p.spans[lo].start < to { p.spans[lo].start } else { to }, 0) }
     (if p.spans[lo].end < to { p.spans[lo].end } else { to }, p.spans[lo].style)
 }
 
@@ -215,23 +216,30 @@ pub struct Layout {
     width: f32
     ty: Typeset
     paras: Vec<Para>
+    /// Cached sum of paragraph heights so scrolling and hit-testing are O(1).
+    total_h: f32 = 0.0
     /// The pictures known so far.
     frames: Vec<Frame> = []
 }
 
 pub fn Layout.new(text: str, width: f32, ty: Typeset = Typeset {}, move frames: Vec<Frame> = []) -> Layout needs { Metrics } {
     let paras = wrap_all(text, width, ty, Block {}, frames)
-    Layout { width, ty, paras: move paras, frames: move frames }
+    let total_h: f32 = 0.0
+    for p in paras { total_h += p.height(ty) }
+    Layout { width, ty, paras: move paras, total_h, frames: move frames }
 }
 
 /// Makes room for these pictures, in place of the ones before.
 pub fn Layout.hang(mut l: Layout, text: str, move frames: Vec<Frame>) {
     let at: u64 = 0
+    let total_h: f32 = 0.0
     for i in 0..l.paras.len() {
         let len = l.paras[i].len
         if l.paras[i].pics.len() > 0 { l.paras[i].place(text[at..at + len], l.width, l.ty, frames) }
+        total_h += l.paras[i].height(l.ty)
         at += len + 1
     }
+    l.total_h = total_h
     l.frames = move frames
 }
 
@@ -252,11 +260,7 @@ pub fn Layout.addresses(l: Layout, text: str) -> Vec<str> {
 /// The type of paragraph `i`.
 pub fn Layout.look(l: Layout, i: u64) -> Look { look(l.paras[i].kind, l.ty) }
 
-pub fn Layout.height(l: Layout) -> f32 {
-    let h: f32 = 0.0
-    for p in l.paras { h += p.height(l.ty) }
-    h
-}
+pub fn Layout.height(l: Layout) -> f32 { l.total_h }
 
 /// Brings the layout in line with `text`, which `s` has just produced.
 pub fn Layout.edit(mut l: Layout, text: str, s: Splice) needs { Metrics } {
@@ -274,7 +278,11 @@ pub fn Layout.edit(mut l: Layout, text: str, s: Splice) needs { Metrics } {
     }
     let before = if first > 0 { l.paras[first - 1].after } else { Block {} }
     let was = l.paras[last].after
+    let removed_h: f32 = 0.0
+    for i in first..last + 1 { removed_h += l.paras[i].height(l.ty) }
     let fresh = wrap_all(text[at..end + s.inserted - s.removed], l.width, l.ty, before, l.frames)
+    let added_h: f32 = 0.0
+    for p in fresh { added_h += p.height(l.ty) }
     let below = first + fresh.len()
     if fresh.len() == 1 && first == last {
         for p in move fresh { l.paras[first] = move p }
@@ -290,6 +298,7 @@ pub fn Layout.edit(mut l: Layout, text: str, s: Splice) needs { Metrics } {
         }
         l.paras = move next
     }
+    l.total_h = l.total_h - removed_h + added_h
     l.reread(text, below, end + s.inserted - s.removed + 1, was)
 }
 
@@ -302,8 +311,10 @@ fn Layout.reread(mut l: Layout, text: str, below: u64, start: u64, was: Block) n
     let old = was
     while i < l.paras.len() && l.paras[i - 1].after != old {
         old = l.paras[i].after
+        let old_h = l.paras[i].height(l.ty)
         let end = at + l.paras[i].len
         l.paras[i] = wrap(text[at..end], l.width, l.ty, l.paras[i - 1].after, l.frames)
+        l.total_h = l.total_h - old_h + l.paras[i].height(l.ty)
         at = end + 1
         i += 1
     }
@@ -333,8 +344,9 @@ fn wrap(line: str, width: f32, ty: Typeset, before: Block, frames: Vec<Frame>) -
     let tick = if boxed { box_of(line, prefix) } else { prefix }
     let prefix_w = run_w(line, 0, tick, lk) + if boxed { box_room(lk) } else { 0.0 }
     let plain = kind is .Code | .Fence | .Rule
-    let p = Para { len: n, kind, prefix, tick, prefix_w, after, spans: if plain { [] } else { spans(line, prefix) }, lines: [] }
-    if !plain { for (from, to) in pictures(line, prefix) { p.pics.push(Pic { from, to }) } }
+    let (sp, pic_ranges): (Vec<Span>, Vec<(u64, u64)>) = if plain { ([], []) } else { inline_parts(line, prefix) }
+    let p = Para { len: n, kind, prefix, tick, prefix_w, after, spans: move sp, lines: [] }
+    for (pfrom, pto) in pic_ranges { p.pics.push(Pic { from: pfrom, to: pto }) }
     if p.pics.len() > 0 { p.place(line, width, ty, frames) }
     let room = p.room(width)
     let from: u64 = 0
@@ -360,7 +372,35 @@ fn wrap(line: str, width: f32, ty: Typeset, before: Block, frames: Vec<Frame>) -
                 continue
             }
         }
-        x += w + p.text_w(line, word, next, lk)
+        x += w
+        if next > word {
+            let sw = p.text_w(line, word, next, lk)
+            if x + sw > room {
+                // Keep trailing spaces up to `room` on this line, then wrap the rest.
+                let s_at = word
+                if x >= room && s_at > from {
+                    p.lines.push(Line { start: from, end: s_at })
+                    from = s_at
+                    x = 0.0
+                }
+                while s_at < next {
+                    let rem = room - x
+                    let cut = if rem > 0.0 { p.fit(line, s_at, next, rem, lk) } else { s_at }
+                    if cut <= s_at { cut = s_at + 1 }
+                    if cut < next {
+                        p.lines.push(Line { start: from, end: cut })
+                        from = cut
+                        s_at = cut
+                        x = 0.0
+                    } else {
+                        x += p.text_w(line, s_at, next, lk)
+                        s_at = next
+                    }
+                }
+            } else {
+                x += sw
+            }
+        }
         at = next
     }
     p.lines.push(Line { start: from, end: n })
@@ -496,6 +536,7 @@ pub fn Layout.link_at(l: Layout, text: str, x: f32, y: f32) -> Option<str> needs
     let .Some(s) = l.line_at(y) else { return .None }
     // A picture below the text is not part of the link.
     if l.paras[s.para].spans.len() == 0 || y >= s.y + l.look(s.para).height { return .None }
+    if x < l.paras[s.para].indent() { return .None }
     let line = l.paras[s.para].lines[s.line]
     if x > l.x_of(text, s, s.at + line.end) { return .None }
     let off = l.hit(text, x, y) - s.at

@@ -60,10 +60,17 @@ fn picture_file(address: str) -> Option<str> {
 
 fn is_slash(c: u8) -> bool { c == '/' || c == '\\' }
 
-/// Whether a path has no question marks, which can lead anywhere, and none of the names that
-/// Windows keeps for devices.
+/// Whether a path has no question marks, no NTFS alternate data streams (`:`), and none of the
+/// names that Windows keeps for devices.
 fn is_plain_windows(path: str) -> bool {
     if std.text.contains(path, "?") { return false }
+    // Allow a drive letter prefix (`C:\...` or `C:/...`), but reject any other colon (NTFS ADS or drive-relative `C:foo`).
+    for i in 0..path.len() {
+        if path.byte(i) == ':' {
+            let is_drive = i == 1 && std.text.is_ascii_alpha(path.byte(0)) && path.len() > 2 && is_slash(path.byte(2))
+            if !is_drive { return false }
+        }
+    }
     for part in std.text.replace(path, "\\", "/").split("/") { if part != "" && bloodnote.library.is_reserved(part) { return false } }
     true
 }
@@ -134,9 +141,11 @@ fn learn(address: str, path: str) -> Picture needs { std.sys.Fs } {
     }
     let caps = image.Caps { max_pixels: PIC_PIXELS }
     let known = image.probe(head, caps)
+    let turn_from: Vec<u8> = []
     if known is .None && len > head.len() {
         let .Ok((all, _, _)) = try { read_start(path, PIC_FILE)? } else { return p }
         known = image.probe(all, caps)
+        turn_from = move all
     }
     let .Some(h) = known else { return p }
     if h.w.to_u64() * h.h.to_u64() > PIC_HALVE && !(h.format is .Jpeg) {
@@ -144,7 +153,9 @@ fn learn(address: str, path: str) -> Picture needs { std.sys.Fs } {
         return p
     }
     p.trouble = ""
-    p.turn = if h.format is .Jpeg { orientation(head) } else { 1 }
+    p.turn = if h.format is .Jpeg {
+        if turn_from.len() > 0 { orientation(turn_from) } else { orientation(head) }
+    } else { 1 }
     p.w = if p.turn > 4 { h.h } else { h.w }.to_u64()
     p.h = if p.turn > 4 { h.w } else { h.h }.to_u64()
     p
@@ -154,9 +165,18 @@ fn learn(address: str, path: str) -> Picture needs { std.sys.Fs } {
 /// picture.
 fn orientation(b: [u8]) -> u8 {
     let at: u64 = 2
-    while at + 10 < b.len && b[at] == 0xff && b[at + 1] != 0xda {
+    while at + 1 < b.len && b[at] == 0xff {
+        // Valid JPEGs may insert 0xFF fill bytes before a marker.
+        while at + 1 < b.len && b[at + 1] == 0xff { at += 1 }
+        if at + 1 >= b.len { break }
+        let marker = b[at + 1]
+        if marker == 0xda || marker == 0xd9 { break }
+        // Standalone markers with no length field.
+        if (marker >= 0xd0 && marker <= 0xd8) || marker == 0x01 { at += 2; continue }
+        if at + 4 > b.len { break }
         let size = pair(b, at + 2, true)
-        if b[at + 1] != 0xe1 || !b[at + 4..at + 10].eq(b"Exif\0\0") {
+        if size < 2 || at + 2 + size > b.len { break }
+        if marker != 0xe1 || at + 10 > b.len || !b[at + 4..at + 10].eq(b"Exif\0\0") {
             at += 2 + size
             continue
         }
@@ -243,8 +263,16 @@ pub fn State.see_pictures(mut s: State, again: bool) needs { std.sys.Fs } {
             old[i].image = 0
             continue
         }
-        news = true
         let path = picture_path(s.note.dir, s.note.folder, file)
+        // Stat first on Alt+Tab/recheck so unchanged images don't re-read 128 KB from disk.
+        if k is .Some(i) && old[i].path == path && old[i].changed != 0 {
+            if try { std.sys.Fs.stat(path)? } is .Ok(st) && st.kind is .File && st.modified.ns == old[i].changed {
+                now.push(old[i].clone())
+                old[i].image = 0
+                continue
+            }
+        }
+        news = true
         let p = learn(address, path)
         if k is .Some(i) && old[i].path == path && old[i].changed == p.changed && p.changed != 0 {
             // It is still the same file, and may be on the page already.
@@ -293,17 +321,23 @@ fn State.next_picture(s: State, mut near: Vec<u64>) -> Option<(u64, u64, u64)> {
     best
 }
 
-/// Gets the next picture ready, if there is one, and lets go of what isn't needed.
+/// Gets the next picture ready, if there is one, and lets go of what isn't needed (farthest first).
 pub fn State.show_picture(mut s: State) needs { std.sys.Fs, Easel } {
     s.clear_easel()
     let near: Vec<u64> = []
     let .Some((k, w, h)) = s.next_picture(mut near) else { return }
     let id: u64 = 0
-    if develop(s.pictures[k], w, h) is .Some(img) { id = Easel.put(img.pixels, img.w.to_u64(), img.h.to_u64()) }
+    let aw = w
+    let ah = h
+    if develop(s.pictures[k], w, h) is .Some(img) {
+        aw = img.w.to_u64()
+        ah = img.h.to_u64()
+        id = Easel.put(img.pixels, aw, ah)
+    }
     if s.pictures[k].image != 0 { Easel.drop(s.pictures[k].image) }
     s.pictures[k].image = id
-    s.pictures[k].wide = w
-    s.pictures[k].high = h
+    s.pictures[k].wide = aw
+    s.pictures[k].high = ah
     if id == 0 {
         // The file is damaged further in, so all it needs is room to say so.
         s.pictures[k].trouble = "Can't show ${s.pictures[k].address}"
@@ -315,11 +349,36 @@ pub fn State.show_picture(mut s: State) needs { std.sys.Fs, Easel } {
     let used: u64 = 0
     for p in s.pictures { if p.image != 0 { used += p.wide * p.high * 4 } }
     if used <= PIC_ROOM { return }
+    // Collect loaded non-near pictures with their distance from the viewport and evict farthest first.
+    let victims: Vec<(f32, u64)> = []
     for i in 0..s.pictures.len() {
         if s.pictures[i].image == 0 || near.contains(i) { continue }
+        victims.push((s.picture_away(i), i))
+    }
+    victims.sort_by { a, b => b.0.cmp(a.0) }
+    for (_, i) in victims {
+        if used <= PIC_ROOM { break }
+        used -= s.pictures[i].wide * s.pictures[i].high * 4
         Easel.drop(s.pictures[i].image)
         s.pictures[i].image = 0
     }
+}
+
+/// Shortest vertical distance from the viewport to any occurrence of picture `idx`.
+fn State.picture_away(s: State, idx: u64) -> f32 {
+    let best: f32 = 1000000000.0
+    let y = s.ed.top()
+    for p in s.ed.lay.paras {
+        let h = p.height(s.ed.lay.ty)
+        for pic in p.pics {
+            if pic.frame != .Some(idx) { continue }
+            let top = y + h - p.below + pic.y
+            let away = if top > s.ed.view_h { top - s.ed.view_h } else if top + pic.h < 0.0 { 0.0 - top - pic.h } else { 0.0 }
+            if away < best { best = away }
+        }
+        y += h
+    }
+    best
 }
 
 /// Lets go of pictures that are no longer in the note.

@@ -99,6 +99,8 @@ pub fn recent(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError
 pub fn survey(dir: str) -> Shelf needs { std.sys.Fs } fails { std.sys.IoError } {
     let found: Vec<(i64, str)> = []
     let hollow: Vec<str> = []
+    let visited: Vec<str> = []
+    if try { std.sys.Fs.resolve(dir)? } is .Ok(root) { visited.push(move root) }
     let level: Vec<str> = [""]
     let depth: u64 = 0
     while level.len() > 0 && depth <= DEEPEST {
@@ -111,18 +113,28 @@ pub fn survey(dir: str) -> Shelf needs { std.sys.Fs } fails { std.sys.IoError } 
             }
             let empty = true
             for e in all {
-                if e.name.starts_with(".") { continue }
+                if e.name.starts_with(".") { empty = false; continue }
                 if !e.hidden { empty = false }
                 let path = std.path.join(here, e.name)
                 // Folders that a cloud service keeps in step don't say here what they are.
-                if e.kind is .Dir || (e.kind is .Other && try { std.sys.Fs.stat(path)? } is .Ok(st) && st.kind is .Dir) {
-                    if !e.hidden { below.push(within(folder, e.name)) }
+                let is_dir = e.kind is .Dir || (e.kind is .Other && try { std.sys.Fs.stat(path)? } is .Ok(st) && st.kind is .Dir)
+                if is_dir {
+                    if !e.hidden {
+                        let real = if try { std.sys.Fs.resolve(path)? } is .Ok(r) { move r } else { path.clone() }
+                        if !visited.contains(real) {
+                            visited.push(move real)
+                            below.push(within(folder, e.name))
+                        }
+                    }
                     continue
                 }
                 if !std.text.lower(e.name).ends_with(".md") { continue }
                 empty = false
-                // A file that goes away while we look is not a note any more.
-                if try { std.sys.Fs.stat(path)? } is .Ok(st) { found.push((st.modified.ns, within(folder, e.name))) }
+                // A file that goes away while we look (or is not a plain file, e.g. a FIFO) is not a note.
+                if try { std.sys.Fs.stat(path)? } is .Ok(st) {
+                    let regular = st.kind is .File || (st.kind is .Symlink && try { std.sys.Fs.resolve(path)? } is .Ok(r) && try { std.sys.Fs.stat(r)? } is .Ok(rst) && rst.kind is .File)
+                    if regular { found.push((st.modified.ns, within(folder, e.name))) }
+                }
             }
             if empty && folder != "" { hollow.push(folder.clone()) }
         }
@@ -139,7 +151,10 @@ pub fn survey(dir: str) -> Shelf needs { std.sys.Fs } fails { std.sys.IoError } 
 /// folder that is there already will do, also when its capitals differ.
 pub fn make_folder(dir: str, want: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: str = ""
+    let depth: u64 = 0
     for part in want.split("/") {
+        depth += 1
+        if depth > DEEPEST { fail std.sys.io(.Invalid, path_of(dir, want)) }
         let leaf: str = part.clone()
         let fits = true
         // There may be no notes folder yet, and so nothing in it.
@@ -174,10 +189,21 @@ pub fn latest(dir: str) -> Option<Note> needs { std.sys.Fs } fails { std.sys.IoE
     .None
 }
 
+/// Reads a regular file up to `most` bytes without blocking on pipes/devices or loading huge files.
+fn read_bounded(path: str, most: u64) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlock)?
+    let got = try {
+        let st = std.sys.Fs.stat_fd(fd)?
+        if !(st.kind is .File) || st.len > most { fail std.sys.io(.Invalid, path) }
+        std.sys.Fs.read_exact_at(fd, 0, st.len)?
+    }
+    std.sys.Fs.close_quiet(move fd)
+    match got { .Ok(bytes) => move bytes, .Err(e) => fail e }
+}
+
 /// Reads one note. Answers nothing for a file that is missing, too big or not UTF-8 text.
 pub fn open(dir: str, name: str) -> Option<Note> needs { std.sys.Fs } {
-    let bytes = try { std.sys.Fs.read(path_of(dir, name))? } catch { std.sys.IoError { .. } => return .None }
-    if bytes.len() > BIGGEST { return .None }
+    let bytes = try { read_bounded(path_of(dir, name), BIGGEST)? } catch { std.sys.IoError { .. } => return .None }
     let .Some(d) = decode(bytes) else { return .None }
     let follows = named_after(label_of(name), stem(d.text))
     .Some(Note { dir: dir.clone(), name: name.clone(), folder: folder_of(name), saved: d.text.clone(), crlf: d.crlf, bom: d.bom, follows })
@@ -210,7 +236,14 @@ fn Note.path(n: Note) -> str { path_of(n.dir, n.name) }
 fn Note.home(n: Note) -> str { path_of(n.dir, n.folder) }
 
 fn Note.disk(n: Note) -> Disk needs { std.sys.Fs } fails { std.sys.IoError } {
-    let bytes = try { std.sys.Fs.read(n.path())? } catch { e => if e.kind is .NotFound { return .Gone } else { fail e } }
+    let target = match try { std.sys.Fs.resolve(n.path())? } {
+        .Ok(p) => move p
+        .Err(e) => if e.kind is .NotFound { return .Gone } else { fail e }
+    }
+    let st = try { std.sys.Fs.stat(target)? } catch { e => if e.kind is .NotFound { return .Gone } else { fail e } }
+    if !(st.kind is .File) { fail std.sys.io(.Invalid, n.path()) }
+    if st.len > BIGGEST { return .Other }
+    let bytes = read_bounded(target, BIGGEST)?
     if decode(bytes) is .Some(d) && d.text == n.saved { .Same } else { .Other }
 }
 
@@ -233,12 +266,16 @@ pub fn Note.save(mut n: Note, text: str, settled: bool) -> Saved needs { std.sys
             if std.text.trim(text) == "" { return .Done }
             n.write_new(text)?
         } else if n.disk()? is .Other {
-            n.write_new(text)?
+            // Preserve a manually chosen filename when saving a conflict copy.
+            if n.follows { n.write_new(text)? } else { n.write_new_as(text, label_of(n.name), false)? }
             how = .Apart(n.name.clone())
         } else {
             // Writing swaps in a new file, so go through a link to the file it points at.
             std.sys.Fs.make_dir_all(n.home())?
-            let path = std.sys.Fs.resolve(n.path())?
+            let path = match try { std.sys.Fs.resolve(n.path())? } {
+                .Ok(p) => move p
+                .Err(e) => if e.kind is .NotFound { n.path() } else { fail e }
+            }
             // Swapping would quietly get past a read-only mark, so look for one first.
             if is_protected(path) { return .Protected }
             std.sys.write_text(path, n.encode(text))?
@@ -265,7 +302,10 @@ pub fn Note.discard(n: Note) -> str needs { std.sys.Fs } fails { std.sys.IoError
     try { std.sys.Fs.rename(n.path(), to)? } catch { e => {
         if e.kind is .NotFound {
             // Another program removed the file, so this is the last copy of the text.
-            std.sys.write_text(to, n.encode(n.saved))?
+            try { std.sys.write_text(to, n.encode(n.saved))? } catch { we => {
+                let _ = try { std.sys.Fs.remove(to)? }
+                fail we
+            } }
         } else {
             let _ = try { std.sys.Fs.remove(to)? }
             fail e
@@ -290,18 +330,22 @@ pub fn bring_back(dir: str, kept: str, name: str) -> str needs { std.sys.Fs } fa
 
 /// Whether someone marked the file read-only. Without permission bits, as in tests, nothing is.
 pub fn is_protected(path: str) -> bool needs { std.sys.Fs } {
-    try { std.sys.Fs.stat(path)? } is .Ok(st) && st.mode != 0 && st.mode & 0o222 == 0
+    try { std.sys.Fs.stat(path)? } is .Ok(st) && st.mode != 0 && (st.mode & 0o200 == 0 || st.mode & 0o222 == 0)
 }
 
 fn Note.write_new(mut n: Note, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let leaf = claim(n.home(), stem(text))?
+    n.write_new_as(text, stem(text), true)?
+}
+
+fn Note.write_new_as(mut n: Note, text: str, base: str, follows: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let leaf = claim(n.home(), base)?
     let path = std.path.join(n.home(), leaf)
     try { std.sys.write_text(path, n.encode(text))? } catch { e => {
         let _ = try { std.sys.Fs.remove(path)? }
         fail e
     } }
     n.name = within(n.folder, leaf)
-    n.follows = true
+    n.follows = follows
 }
 
 fn Note.rename(mut n: Note, want: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -371,9 +415,14 @@ pub fn stem(text: str) -> str {
 /// name. A slash of either kind stands before a folder inside the one before it.
 pub fn folder_path(text: str) -> str {
     let out: str = ""
+    let depth: u64 = 0
     for part in std.text.replace(text, "\\", "/").split("/") {
         let name = shorten(plain(part))
-        if name != "" { out = within(out, if is_reserved(name) { "Folder ${name}" } else { name }) }
+        if name != "" {
+            depth += 1
+            if depth > DEEPEST { break }
+            out = within(out, if is_reserved(name) { "Folder ${name}" } else { name })
+        }
     }
     out
 }
@@ -405,6 +454,6 @@ pub fn is_reserved(title: str) -> bool {
     let n: u64 = 0
     while n < title.len() && title.byte(n) != '.' { n += 1 }
     let head = std.text.lower(std.text.trim(title[0..n]))
-    if head == "con" || head == "prn" || head == "aux" || head == "nul" { return true }
+    if head == "con" || head == "prn" || head == "aux" || head == "nul" || head == "conin$" || head == "conout$" { return true }
     head.len() == 4 && (head.starts_with("com") || head.starts_with("lpt")) && head.byte(3) >= '0' && head.byte(3) <= '9'
 }

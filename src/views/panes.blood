@@ -36,7 +36,8 @@ fn draw_buttons(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
 
 fn draw_button(key: str, label: str, opens: Pane, s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let font = app_font(15.0)
-    v.stack(key, ui.Box { w: .Fixed(BUTTON), h: .Fixed(BUTTON) }) { mut v =>
+    let box_look = ui.Style { hover_bg: .Some(t.code), radius: 6.0 }
+    v.stack(key, ui.Box { w: .Fixed(BUTTON), h: .Fixed(BUTTON), style: v.style(box_look) }) { mut v =>
         v.on_click(.Show(opens))
         let w = v.measure_text(label, font)
         let ink = if s.pane == .Some(opens) { t.text } else { t.dim }
@@ -59,6 +60,10 @@ fn draw_pane(s: State, p: Pane, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
             v.key(.Left, ui.Mods {}, .Turn { what: c, on: false })
             v.key(.Right, ui.Mods {}, .Turn { what: c, on: true })
             if c is .Reset { v.key(.Enter, ui.Mods {}, .Turn { what: c, on: true }) }
+            if c is .Theme {
+                v.key(.Enter, ui.Mods {}, .FlipTheme)
+                v.key(.Space, ui.Mods {}, .FlipTheme)
+            }
         }
         v.rect("behind", ui.Box { w: .Fill, h: .Fill })
         v.on_click(.HidePane)
@@ -119,9 +124,18 @@ fn draw_choice(s: State, i: u64, w: f32, t: bloodnote.theme.Theme, mut v: ui.Vie
         line_of("name", s.name_of(c), 20.0, w - 28.0, CHOICE_H, look, mut v)
         if c is .Reset { return }
         let room = w - VALUE_X - ARROW * 2.0 - 8.0
-        let value = fit(s.value_of(c), room, font, mut v)
-        let x = VALUE_X + ARROW + std.f32.round((room - v.measure_text(value, font)) * 0.5)
-        words("value", value, x, CHOICE_H, font, t.text, mut v)
+        let (value, val_w) = fit_measured(s.value_of(c), room, font, mut v)
+        let x = VALUE_X + ARROW + std.f32.round((room - val_w) * 0.5)
+        if c is .Theme {
+            v.row("val", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: VALUE_X + ARROW, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.stack("b", ui.Box { w: .Fixed(room), h: .Fixed(CHOICE_H) }) { mut v =>
+                    v.on_click(.FlipTheme)
+                    line_of("t", value, std.f32.round((room - val_w) * 0.5), val_w + 12.0, CHOICE_H, ui.Style { font, color: .Some(t.text) }, mut v)
+                }
+            }
+        } else {
+            line_of("value", value, x, val_w + 24.0, CHOICE_H, ui.Style { font, color: .Some(t.text) }, mut v)
+        }
         draw_arrow("back", "‹", VALUE_X, c, false, s, t, mut v)
         draw_arrow("on", "›", w - 8.0 - ARROW, c, true, s, t, mut v)
     }

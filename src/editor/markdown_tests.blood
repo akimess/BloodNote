@@ -95,7 +95,12 @@ test "code keeps everything in it as it is" {
 
 test "links show their text, and the rest is marks" {
     assert styles("[a b](https://x.y)") == ".lll.............."
-    assert styles("![a](p.png)") == "..l........"
+    // Image alt text is not underlined as a clickable link; an image inside a link still is.
+    assert styles("![a](p.png)") == "..-........"
+    assert styles("[![a](p.png)](https://x.y)") == "...l......................"
+    assert link_at("![a](p.png)", 0, 2) is .None
+    assert link_at("[![a](p.png)](https://x.y)", 0, 3) == .Some("https://x.y")
+    assert link_at("see [a](x_y_z) now", 0, 14) is .None
     assert styles("[a](u \"t\") b") == ".l........--"
     assert styles("[a] (u)") == ""
     assert styles("[a](u v)") == ""
@@ -137,10 +142,28 @@ test "a line can be read without its marks" {
 }
 
 test "a line full of marks is read quickly" {
-    for bit in ["*a ", "a* ", "[", "[a](", "`a``", "**a*b_", "<", "https://", "_a* "] {
+    for bit in ["*a ", "a* ", "[", "[a](", "[](<", "`a``", "**a*b_", "<", "https://", "_a* "] {
         let line: str = ""
         while line.len() < 60000 { line.push(bit) }
         for s in spans(line, 0) { assert s.end > s.start && s.end <= line.len() }
+    }
+}
+
+test "emphasis respects link boundaries and Unicode punctuation" {
+    // Emphasis inside a link cannot pair with delimiters outside it.
+    assert styles("[a *b](https://x.y) c*") == ".llll..............---"
+    assert styles("[a *b*](https://x.y)") == ".ll.i..............."
+    // Curly quotes, em-dashes and CJK brackets act as punctuation around emphasis.
+    assert styles("“_hi_”") == "---.ii.---"
+    assert styles("—_hi_—") == "---.ii.---"
+    assert styles("**hi!**”") == "..bbb..---"
+    // Non-breaking space prevents flanking just like ASCII space.
+    assert styles("**\u{00a0}hi\u{00a0}**") == ""
+}
+
+test "hardened address validation rejects malformed hosts and emails" {
+    for bad in ["https:///", "http://\\server\\share", "www.foo", "www..", "a@.", "a@b@c.com", "a@b;c.d", "mailto:bad"] {
+        assert address(bad) == .None
     }
 }
 

@@ -227,3 +227,14 @@ test "the window opens under the app's name, and then shows the note's" {
         assert s.window_title() == "Trip"
     }
 }
+
+test "a clock step backwards never traps or discards unsaved changes" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        std.sys.write_text(NOTES, "in the way")?
+        let s = blank()
+        s.ed.type_text("precious")
+        assert !s.may_quit(5000)
+        assert !s.may_quit(1000)
+        assert s.may_quit(7000)
+    }
+}

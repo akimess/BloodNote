@@ -126,11 +126,13 @@ pub struct State {
     parked: Vec<Parked> = []
     /// Notes deleted since the app started, oldest first.
     trashed: Vec<Trashed> = []
-    /// Quick search is open.
+    /// Quick search is open, plus a `(mtime, len)` cache of indexed docs across Ctrl+P opens.
     finding: bool = false
     find: Search = Search {}
-    /// The bar for finding words in the open note is up, and the words it had last.
+    doc_cache: Vec<CachedDoc> = []
+    /// The bar for finding words in the open note is up, whether it owns focus, and the words it had last.
     looking: bool = false
+    lookup_focused: bool = false
     lookup: Lookup = Lookup {}
     sought: str = ""
     /// How the page is set.
@@ -173,13 +175,16 @@ fn State.tell(mut s: State, text: str, alarm: bool) {
     s.notices += 1
 }
 
+/// Says something, unless a failed save is on screen. That matters more.
+fn State.mention(mut s: State, text: str) { if !s.alarm { s.tell(text, false) } }
+
 /// Saves the note if it needs it. `leaving` means the writer is done with it for now, so its file
 /// can take its final name. Answers whether the text is safe.
 pub fn State.keep(mut s: State, leaving: bool) -> bool needs { std.sys.Fs } {
     let settled = leaving || past_first_line(s.ed.buf.text, s.ed.buf.sel.caret)
     s.waited = 0
     let before = s.note.name.clone()
-    let written = s.unsaved()
+    let written = s.ed.buf.text != s.note.saved
     match try { s.note.save(s.ed.buf.text, settled)? } {
         .Ok(.Protected) => {
             s.warn("Not saved: ${s.title()} is read-only")
@@ -233,6 +238,7 @@ pub fn State.focus(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.
             s.ed.reload(now.saved)
             s.note = move now
             s.kept = s.ed.buf.rev
+            s.looked = s.kept
             if s.looking { s.recount() }
         }
     }
@@ -276,7 +282,7 @@ const APART_MS: u64 = 600
 /// Whether the app may close at `now`: the note is safe, or the writer has been warned and asks again.
 pub fn State.may_quit(mut s: State, now: u64) -> bool needs { std.sys.Fs } {
     let warned = s.refused is .Some(rev) && rev == s.ed.buf.rev
-    let meant = warned && now - s.warned_at >= WARNED_MS && now - s.asked_at >= APART_MS
+    let meant = warned && now >= s.warned_at && now - s.warned_at >= WARNED_MS && now >= s.asked_at && now - s.asked_at >= APART_MS
     if s.keep(true) || meant { return true }
     s.asked_at = now
     // The warning is up already, and trying to save has just renewed it.
@@ -314,7 +320,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         .Editor(ev) => {
             // A click on the page puts away a list that covers it.
             if ev.kind is .Down { .. } && s.listing && s.covers() { s.show_list(false) }
-            if ev.kind is .Down { .. } && s.looking { cmds.focus(editor_id()) }
+            if ev.kind is .Down { .. } && s.looking { s.lookup_focused = false; cmds.focus(editor_id()) }
             if ev.kind is .Down { .. } && s.naming { s.end_folder() }
             let want = s.ed.input(ev)
             s.carry_out(want)
@@ -373,7 +379,10 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             cmds.focus(editor_id())
         }
         .HideList => if s.listing { s.choose_list(false) }
-        .Rest => cmds.focus(if s.naming { folder_id() } else if s.looking { lookup_id() } else { editor_id() })
+        .Rest => {
+            if s.looking && !s.naming { s.lookup_focused = true }
+            cmds.focus(if s.naming { folder_id() } else if s.looking { lookup_id() } else { editor_id() })
+        }
         .ScrollList(by) => s.scroll_list(by)
         .Find => {
             if s.finding { s.end_search() } else { s.start_search() }
@@ -397,13 +406,18 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         }
         .Lookup => {
             s.start_lookup()
+            s.lookup_focused = true
             cmds.focus(lookup_id())
         }
         .EndLookup => {
             s.end_lookup()
+            s.lookup_focused = false
             cmds.focus(editor_id())
         }
-        .LookFor(change) => if s.lookup.field.apply_change(change) is .Changed | .Cut { s.look_again() }
+        .LookFor(change) => {
+            s.lookup_focused = true
+            if s.lookup.field.apply_change(change) is .Changed | .Cut { s.look_again() }
+        }
         .NextMatch { down } => s.next_match(down)
         .Pin => s.flip_pin()
         .CountWords => s.count_words()

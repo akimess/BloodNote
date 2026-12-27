@@ -159,6 +159,9 @@ test "the bar for finding words leaves the page open, and clicks on it stay off 
         send(mut w, mut s, .Up { x, y: 36.0 })
         assert s.looking && s.ed.buf.sel.caret == 0
     }
+    // Clicking the next match button (`›`) steps to the first match.
+    click(mut w, mut s, 960.0 - LOOKUP_GAP - 6.0 - LOOKUP_BTN * 0.5, 36.0)
+    assert s.looking && s.ed.buf.sel.caret > 0
     // The wheel scrolls the page, also from over the bar.
     send(mut w, mut s, .Wheel { x: 900.0, y: 36.0, dy: 100.0 })
     assert s.ed.scroll == 300.0

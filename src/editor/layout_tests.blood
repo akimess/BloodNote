@@ -174,10 +174,25 @@ test "pictures take room below their line, and the caret goes past them" {
         // Down and up go from line to line, whatever is in between.
         let end = text.len() - 3
         assert l.above_or_below(text, 4, true, 0.0) == end && l.above_or_below(text, end, false, 0.0) == 4
-        // A click on a picture goes to its line, and never opens it as a link.
+        // A click on a picture or its standalone Markdown syntax never opens it as a link.
         let y = l.locate(4).y
-        assert l.hit(text, 0.0, y + 60.0) == 4 && l.link_at(text, 20.0, y + 5.0) is .Some(_) && l.link_at(text, 20.0, y + 60.0) is .None
+        assert l.hit(text, 0.0, y + 60.0) == 4 && l.link_at(text, 20.0, y + 5.0) is .None && l.link_at(text, 20.0, y + 60.0) is .None
         assert l.addresses(text) == ["a.png", "gone.png"]
+    }
+}
+
+test "left margin clicks do not trigger links and runs of spaces wrap" {
+    provide { Metrics.Fixed } {
+        let text = "[click](https://a.b) after"
+        let l = Layout.new(text, 400.0)
+        assert l.link_at(text, -20.0, 5.0) is .None
+        assert l.link_at(text, 10.0, 5.0) == .Some("https://a.b")
+        // Clicking the space after the link does not trigger it.
+        assert l.link_at(text, l.caret(text, 20).x + 2.0, 5.0) is .None
+        // A long run of spaces wraps instead of overflowing horizontally.
+        let spaces = "                    "
+        let ls = Layout.new(spaces, 85.0)
+        assert ls.paras[0].lines.len() >= 2
     }
 }
 

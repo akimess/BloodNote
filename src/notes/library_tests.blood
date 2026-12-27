@@ -102,6 +102,23 @@ test "a file named by hand keeps its name" {
         let .Some(n) = open(DIR, "2026-12 log.md") else { fail std.sys.io(.NotFound, "2026-12 log.md") }
         let _ = n.save("# January\n", true)?
         assert n.name == "2026-12 log.md" && names()? == "2026-12 log.md"
+        // A conflict copy on a manually named file preserves its base name too.
+        std.sys.write_text(at("2026-12 log.md"), "# External\n")?
+        assert n.save("# Mine\n", true)? == Saved.Apart("2026-12 log 2.md")
+        assert !n.follows
+    }
+}
+
+test "folder depth is capped at DEEPEST and dotfile folders are not hollow" {
+    provide { std.sys.MemFs } {
+        let deep: str = "a"
+        for i in 1..25u64 { deep.push("/d${i}") }
+        let capped = folder_path(deep)
+        assert capped.split("/").len() == DEEPEST
+        assert try { make_folder(DIR, deep)? } is .Err(e) && e.kind is .Invalid
+        std.sys.Fs.make_dir_all(at("DotOnly"))?
+        std.sys.write_text(at("DotOnly/.gitkeep"), "")?
+        assert !survey(DIR)?.hollow.contains("DotOnly")
     }
 }
 

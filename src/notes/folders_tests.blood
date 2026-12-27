@@ -114,6 +114,13 @@ test "deleting stays in the folder while it has other notes, and undoing it puts
         s.undelete()
         s.undelete()
         assert s.note.name == "travel/Oslo.md" && drawn(s).contains("travel/") && s.trashed.len() == 0
+        // Restoring a note into a closed folder unfolds that folder.
+        s.open_note("travel/Italy/Rome.md")
+        s.delete()
+        s.fold("travel")
+        assert !s.unfolded.contains("travel")
+        s.undelete()
+        assert s.note.name == "travel/Italy/Rome.md" && s.unfolded.contains("travel") && s.unfolded.contains("travel/Italy")
         // With nothing else in view, a note in a closed folder is still better than a blank page.
         s.fold("travel")
         for name in ["A.md", "B.md"] { s.open_note(name); s.delete() }

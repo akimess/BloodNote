@@ -198,7 +198,7 @@ blood build -o build/bloodnote
 | <kbd>Ctrl</kbd> <kbd>N</kbd> | New note, like **+ Note** above the list |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> | New note in the same folder as the open one |
 | <kbd>Ctrl</kbd> <kbd>P</kbd> | Find a note by any words in it |
-| <kbd>Ctrl</kbd> <kbd>F</kbd> | Find words in the open note. <kbd>Enter</kbd> goes to the next place, <kbd>Shift</kbd> <kbd>Enter</kbd> to the one before |
+| <kbd>Ctrl</kbd> <kbd>F</kbd> | Find words in the open note. <kbd>Enter</kbd> / <kbd>↓</kbd> goes to the next place, <kbd>Shift</kbd> <kbd>Enter</kbd> / <kbd>↑</kbd> to the one before |
 | <kbd>Ctrl</kbd> <kbd>&#92;</kbd> | Show or hide the list of notes |
 | <kbd>Alt</kbd> <kbd>↓</kbd> &nbsp; <kbd>Alt</kbd> <kbd>↑</kbd> | Open the next note in the list, or the one above |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> | Pin the open note to the top of the list, or unpin it |
@@ -211,8 +211,11 @@ blood build -o build/bloodnote
 | <kbd>F1</kbd> | Show these keys, like the **?** button |
 | <kbd>Ctrl</kbd> <kbd>B</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>I</kbd> | Bold or italic, and back |
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> | Make a to-do, or tick it. A click on its box does too |
-| <kbd>Ctrl</kbd> and a click | Open a link |
-| <kbd>Tab</kbd> &nbsp; <kbd>Shift</kbd> <kbd>Tab</kbd> | Indent or outdent a list item |
+| <kbd>Ctrl</kbd> and a click | Open a web/mail link, or a relative `.md` note in your `Notes` folder |
+| <kbd>Tab</kbd> &nbsp; <kbd>Shift</kbd> <kbd>Tab</kbd> | Indent or outdent list items (single line or selection) |
+| <kbd>Ctrl</kbd> <kbd>Z</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>Y</kbd> | Undo or redo |
+| <kbd>Ctrl</kbd> <kbd>Home</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>End</kbd> | Jump to the top or bottom of the note |
+| <kbd>Esc</kbd> | Close search, find, the folder field, panels or the list |
 | <kbd>Ctrl</kbd> <kbd>Q</kbd> | Quit |
 
 Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Enter</kbd> carries a list or a to-do on, and ends it from an empty line. Paste a web address over selected words to turn them into a link.
@@ -234,7 +237,7 @@ The marks stay where you type them, only fainter, so what you see is what is in 
 
 Pictures can be PNG, JPEG, WebP, GIF or BMP files. Write where the file is, seen from the note or from the `Notes` folder. BloodNote never goes online, so pictures on the web stay links, and moving GIFs stand still.
 
-Tables aren't drawn yet and show as you wrote them. Only links to web pages and mail addresses open.
+Tables aren't drawn yet and show as you wrote them. Only links to web pages, mail addresses, and relative `.md` notes inside `Notes` open.
 
 ## Good to know
 
@@ -243,7 +246,7 @@ Tables aren't drawn yet and show as you wrote them. Only links to web pages and 
   Debian 13, Fedora 43 and Arch Linux. Windows 10 should work, but nobody has tried it yet.
 - **On Linux**, Japanese and Chinese characters and emoji show as empty boxes for now. The file keeps them
   as they are.
-- **Notes over 8 MB** aren't opened, and are left as they are.
+- **Notes over 8 MB** aren't opened, and are left as they are. Pasting stops at **4 MB** per note.
 
 ## Made with
 

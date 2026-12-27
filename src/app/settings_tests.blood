@@ -61,6 +61,17 @@ test "a missing or spoiled settings file is a first start" {
         assert read("/spoiled.txt") == Settings {}
         std.sys.write_text("/edited.txt", "\r\n  list = open \r\ncolour = blue\r\ntheme = PAPER")?
         assert read("/edited.txt") == Settings { list: true }
+        // UTF-8 BOM is stripped and `\r` is not allowed to split settings on write.
+        std.sys.write_text("/bom.txt", "\u{feff}theme = paper\r\nfolder = Trips \r\n")?
+        assert read("/bom.txt") == Settings { paper: true, unfolded: ["Trips "] }
+        write("/cr.txt", Settings { pins: ["a\rtheme = paper", "ok.md"], unfolded: ["b\rlist = open", "Work"] })?
+        assert read("/cr.txt") == Settings { pins: ["ok.md"], unfolded: ["Work"] }
+        // Writing through a symlink updates the target rather than replacing the link.
+        std.sys.write_text("/real-settings.txt", "")?
+        std.sys.Fs.symlink("/real-settings.txt", "/link-settings.txt")?
+        write("/link-settings.txt", Settings { paper: true })?
+        assert std.sys.Fs.stat("/link-settings.txt")?.kind is .Symlink
+        assert read("/real-settings.txt") == Settings { paper: true }
     }
 }
 

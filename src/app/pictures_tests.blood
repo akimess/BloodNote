@@ -47,6 +47,7 @@ test "addresses of pictures on this computer are found, and no others" {
     }
     assert is_plain_windows("C:\\Pictures\\a.png") && is_plain_windows("img/console.png")
     assert !is_plain_windows("\\??\\UNC\\server\\a.png") && !is_plain_windows("img/con.png") && !is_plain_windows("aux\\a.png")
+    assert !is_plain_windows("img/a:stream.png") && !is_plain_windows("C:rel.png") && !is_plain_windows("conin$.png")
 }
 
 test "a note's pictures get their room when it opens, and are drawn after that" {
@@ -162,6 +163,9 @@ test "cameras' notes on which way up a picture goes are followed" {
     assert orientation(head) == 6
     let small: [u8] = b"\xff\xd8\xff\xe1\x00\x22Exif\x00\x00II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00"
     assert orientation(small) == 8
+    // Valid JPEGs may pad markers with extra 0xFF fill bytes.
+    let padded: [u8] = b"\xff\xd8\xff\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00"
+    assert orientation(padded) == 6
     // However it is cut off, it reads nothing it shouldn't.
     for n in 0..small.len { let _ = orientation(small[0..n]) }
 }

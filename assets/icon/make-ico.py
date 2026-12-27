@@ -3,7 +3,7 @@
 
 Small sizes are drawn on whole pixels, because scaling the large drawing down blurs them.
 """
-import pathlib, struct, subprocess
+import os, pathlib, shutil, struct, subprocess, sys, zlib
 
 HERE = pathlib.Path(__file__).parent
 # Size: page inset and corner, cursor (x, y, w, h), first line, second line.
@@ -30,19 +30,29 @@ def drawing(size):
 
 
 def render(size, form):
+    if not shutil.which("rsvg-convert"):
+        sys.exit("rsvg-convert is required (install librsvg).")
     return subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), "-f", form],
                           input=drawing(size), stdout=subprocess.PIPE, check=True).stdout
 
 
 def bitmap(size):
     """The picture as Windows keeps it in an icon: BGRA from the bottom up, then an unused mask."""
-    import zlib
     png, at, data = render(size, "png"), 8, b""
+    ihdr_ok = False
     while at < len(png):
         n, kind = struct.unpack(">I4s", png[at:at + 8])
-        if kind == b"IDAT":
-            data += png[at + 8:at + 8 + n]
+        chunk = png[at + 8:at + 8 + n]
+        if kind == b"IHDR":
+            w, h, depth, ctype, comp, flt, interlace = struct.unpack(">IIBBBBB", chunk)
+            if (w, h, depth, ctype, comp, flt, interlace) != (size, size, 8, 6, 0, 0, 0):
+                raise ValueError(f"Expected {size}x{size} 8-bit non-interlaced RGBA PNG, got {(w, h, depth, ctype, interlace)}")
+            ihdr_ok = True
+        elif kind == b"IDAT":
+            data += chunk
         at += n + 12
+    if not ihdr_ok:
+        raise ValueError("Missing PNG IHDR chunk")
     raw, wide, rows, last = zlib.decompress(data), size * 4, [], bytearray(size * 4)
     for y in range(size):
         how, row = raw[y * (wide + 1)], bytearray(raw[y * (wide + 1) + 1:(y + 1) * (wide + 1)])
@@ -63,4 +73,7 @@ head, at = struct.pack("<HHH", 0, 1, len(sizes)), 6 + 16 * len(sizes)
 for s, p in zip(sizes, pictures):
     head += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32, len(p), at)
     at += len(p)
-(HERE / "bloodnote.ico").write_bytes(head + b"".join(pictures))
+out = HERE / "bloodnote.ico"
+tmp = HERE / ".bloodnote.ico.tmp"
+tmp.write_bytes(head + b"".join(pictures))
+os.replace(tmp, out)

@@ -4,12 +4,18 @@ namespace bloodnote.editor
 priv fn opened(text: str) -> Editor needs { Metrics } {
     let plain: str = ""
     let sel = Selection {}
-    for i in 0..text.len() {
+    let i: u64 = 0
+    while i < text.len() {
         let c = text.byte(i)
-        if c == '|' { sel = Selection.at(plain.len()) }
-        else if c == '{' { sel.anchor = plain.len() }
-        else if c == '}' { sel.caret = plain.len() }
-        else { plain.push(text[i..i + 1]) }
+        if c == '|' { sel = Selection.at(plain.len()); i += 1 }
+        else if c == '{' { sel.anchor = plain.len(); i += 1 }
+        else if c == '}' { sel.caret = plain.len(); i += 1 }
+        else {
+            let next = i + 1
+            while next < text.len() && text.byte(next) & 0xc0 == 0x80 { next += 1 }
+            plain.push(text[i..next])
+            i = next
+        }
     }
     let e = Editor.open(plain, 900.0, 600.0)
     e.buf.select(sel.anchor, sel.caret)
@@ -59,9 +65,20 @@ test "Ctrl+B and Ctrl+I put the selection in a style and take it out again" {
         assert after("a}word{ b", b) == "a**}word{** b"
         assert after("a{ word }b", b) == "a **{word}** b"
         assert after("a{  }b", b) == "a{  }b"
-        // Text that is partly bold becomes all bold.
+        // Text that is partly bold becomes all bold; sub-selection inside bold splits cleanly.
         assert after("{one **two** three}", b) == "**{one two three}**"
         assert after("**one {two** three}", b) == "**{one two three}**"
+        assert after("**{hello} world**", b) == "{hello} **world**"
+        // Multi-byte UTF-8 right after a space never slices mid-codepoint.
+        assert after("a |é", i) == "a *|*é"
+        assert after("a |—", b) == "a **|**—"
+        // Caret between two bold runs does not merge them.
+        assert after("**a** |**b**", b) == "**a** **|****b**"
+        // Ctrl+Enter keeps caret out of to-do box and ignores trailing-newline line.
+        assert after("-| milk", .Enter) == "- [ ] |milk"
+        assert after("{one\n}two", .Enter) == "- [ ] {one\n}two"
+        // Pasting a URL over an image creates a linked image.
+        assert linking("{![logo](logo.png)}", "https://a.b") == "[![logo](logo.png)](https://a.b)|"
     }
 }
 

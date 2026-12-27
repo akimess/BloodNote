@@ -23,30 +23,36 @@ pub fn Editor.count(e: Editor, lo: u64, hi: u64) -> Count {
         if from < lo { from = lo }
         let to = if end < hi { end } else { hi }
         if from >= to { continue }
-        let line: str = e.buf.text[start..end].clone()
-        let read = unmarked(line, e.lay.paras[i].spans, from - start, to - start)
+        let read = unmarked(e.buf.text[start..end], e.lay.paras[i].spans, from - start, to - start)
         out.words += words_in(read)
         out.letters += std.text.grapheme_count(read)
     }
     out
 }
 
-/// Words stand between spaces and hold a letter or a digit, so a dash by itself is none. Chinese and
-/// Japanese have no spaces, so there each sign counts, as in other programs.
+/// Words stand between spaces or word-splitting punctuation (such as dashes and slashes) and hold a
+/// letter or a digit, so a dash by itself is none. Chinese and Japanese have no spaces, so there
+/// each sign counts, as in other programs.
 pub fn words_in(text: str) -> u64 {
     let n: u64 = 0
     let inside = false
     for c in text.chars() {
         let ch = std.text.Char(c)
-        if std.text.is_whitespace(ch) { inside = false }
+        if std.text.is_whitespace(ch) || splits_word(c) { inside = false }
         else if stands_alone(c) { n += 1; inside = false }
         else if !inside && std.text.is_alphanumeric(ch) { n += 1; inside = true }
     }
     n
 }
 
+fn splits_word(c: u32) -> bool {
+    c == '|' || c == ',' || c == ';' || c == 0x2013 || c == 0x2014
+}
+
 fn stands_alone(c: u32) -> bool {
-    (c >= 0x3041 && c <= 0x30ff && c != 0x30fb) || c == 0x3005 || (c >= 0x3400 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0x9fff) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0x20000 && c <= 0x3ffff)
+    let kana = c >= 0x3041 && c <= 0x30ff && c != 0x30fb && c != 0x30a0 && c != 0x30fc && !(c >= 0x3099 && c <= 0x309c)
+    let half_kana = c >= 0xff66 && c <= 0xff9f
+    kana || half_kana || c == 0x3005 || (c >= 0x3400 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0x9fff) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0x20000 && c <= 0x3ffff)
 }
 
 /// A number with a comma between its thousands.

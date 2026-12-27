@@ -84,6 +84,7 @@ pub fn State.undelete(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics
         .Ok(now) => {
             s.trashed.truncate(last)
             if pin is .Some(i) { s.pin_at(i, now) }
+            s.unfold_path(bloodnote.library.folder_of(now))
             s.restock()
             s.tell("", false)
             s.open_note(now)

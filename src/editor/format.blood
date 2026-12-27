@@ -51,6 +51,8 @@ fn Editor.make(mut e: Editor, fixes: Vec<Fix>, anchor: u64, caret: u64) needs { 
     let done = e.buf.replace(lo, hi, with)
     if done is .Some(s) { e.lay.edit(e.buf.text, s) }
     e.buf.select(anchor, caret)
+    e.leave_box()
+    e.buf.record_after()
     e.goal = .None
     e.scroll_to(e.scroll)
     e.reveal()
@@ -74,7 +76,20 @@ fn styled(line: str, from: u64, style: u8) -> Vec<(u64, u64)> {
 }
 
 /// The selected text `lo..hi` of one line, and the parts in a style that it touches.
-struct Stretch { lo: u64, hi: u64, parts: Vec<(u64, u64)> }
+struct Stretch { start: u64, end: u64, prefix: u64, lo: u64, hi: u64, parts: Vec<(u64, u64)> }
+
+/// Whether `from..to` (file byte offsets inside paragraph `start..end`) contains any non-MARK bytes.
+fn has_plain_bytes(text: str, start: u64, end: u64, prefix: u64, from: u64, to: u64) -> bool {
+    if from >= to { return false }
+    let rel_from = from - start
+    let rel_to = to - start
+    for sp in spans(text[start..end], prefix) {
+        if sp.end <= rel_from { continue }
+        if sp.start >= rel_to { break }
+        if sp.style & MARK == 0 { return true }
+    }
+    false
+}
 
 /// Whether all of it is in the style already.
 fn Stretch.has(s: Stretch, text: str, k: u64) -> bool {
@@ -109,7 +124,7 @@ fn Editor.stretches(e: Editor, style: u8) -> Vec<Stretch> {
         for p in styled(e.buf.text[start..end], prefix, style) {
             if start + p.1 + k > lo && start + p.0 < hi + k { parts.push((start + p.0, start + p.1)) }
         }
-        out.push(Stretch { lo, hi, parts })
+        out.push(Stretch { start, end, prefix, lo, hi, parts })
     }
     out
 }
@@ -140,8 +155,21 @@ fn Editor.mark(mut e: Editor, style: u8) needs { Metrics } {
             fixes.push(Fix { at: lo, out: 0, with: mark.clone() })
         }
         for p in s.parts {
-            fixes.push(Fix { at: p.0 - k, out: k, with: "" })
-            fixes.push(Fix { at: p.1, out: k, with: "" })
+            let before = s.lo
+            while before > p.0 && e.buf.text.byte(before - 1) == ' ' { before -= 1 }
+            let after = s.hi
+            while after < p.1 && e.buf.text.byte(after) == ' ' { after += 1 }
+            let has_before = all && has_plain_bytes(e.buf.text, s.start, s.end, s.prefix, p.0, before)
+            let has_after = all && has_plain_bytes(e.buf.text, s.start, s.end, s.prefix, after, p.1)
+            if has_before || has_after {
+                if has_before { fixes.push(Fix { at: before, out: 0, with: mark.clone() }) }
+                else { fixes.push(Fix { at: p.0 - k, out: k, with: "" }) }
+                if has_after { fixes.push(Fix { at: after, out: 0, with: mark.clone() }) }
+                else { fixes.push(Fix { at: p.1, out: k, with: "" }) }
+            } else {
+                fixes.push(Fix { at: p.0 - k, out: k, with: "" })
+                fixes.push(Fix { at: p.1, out: k, with: "" })
+            }
         }
         if !all { fixes.push(Fix { at: hi, out: 0, with: mark.clone() }) }
     }
@@ -177,16 +205,17 @@ fn Editor.mark_here(mut e: Editor, style: u8) needs { Metrics } {
             return
         }
     }
-    // Pressed twice, with nothing typed in between.
+    // Pressed twice, with nothing typed in between (but not between two separate styled runs like `**a**|**b**`).
     let around = marks_around(line, at)
-    if if k == 2 { around >= 2 } else { around % 2 == 1 } {
+    let between_styled = (at > from && is_styled_at(line, from, at - 1, style)) || (at < line.len() && is_styled_at(line, from, at, style))
+    if !between_styled && (if k == 2 { around >= 2 } else { around % 2 == 1 }) {
         e.make([Fix { at: caret - k, out: k * 2, with: "" }], caret - k, caret - k)
         return
     }
     // Text in a style can't end in a space, so one typed at the end goes behind the marks.
     let word = at
     while word > from && line.byte(word - 1) == ' ' { word -= 1 }
-    if word < at && at + k <= line.len() {
+    if word < at && at + k <= line.len() && same_marks(line, at, k) {
         let swapped: str = "${line[at..at + k]}${line[word..at]}"
         let would: str = "${line[0..word]}${swapped}${line[at + k..line.len()]}"
         for (_, hi) in styled(would, from, style) {
@@ -197,7 +226,7 @@ fn Editor.mark_here(mut e: Editor, style: u8) needs { Metrics } {
         }
     }
     let mark: str = if k == 2 { "**" } else { "*" }
-    if at > from && at < line.len() && in_word(line.byte(at - 1)) && in_word(line.byte(at)) {
+    if at > from && at < line.len() && is_word_before(line, at) && is_word_at(line, at) {
         let (lo, hi) = ui.edit_run(line, 0, line.len(), at)
         e.make([Fix { at: s.at + lo, out: 0, with: mark.clone() }, Fix { at: s.at + hi, out: 0, with: mark }], caret + k, caret + k)
         return
@@ -205,13 +234,34 @@ fn Editor.mark_here(mut e: Editor, style: u8) needs { Metrics } {
     e.make([Fix { at: caret, out: 0, with: "${mark}${mark}" }], caret + k, caret + k)
 }
 
-fn in_word(c: u8) -> bool { std.text.is_ascii_alnum(c) || c >= 128 }
+fn same_marks(line: str, at: u64, k: u64) -> bool {
+    let ch = line.byte(at)
+    if ch != '*' && ch != '_' { return false }
+    for i in 1..k { if line.byte(at + i) != ch { return false } }
+    true
+}
+
+fn is_styled_at(line: str, from: u64, off: u64, style: u8) -> bool {
+    for s in spans(line, from) { if off >= s.start && off < s.end { return s.style & style != 0 || s.style & MARK != 0 } }
+    false
+}
+
+fn is_word_before(line: str, at: u64) -> bool {
+    let (ws, punct) = neighbor_class(line, at, true)
+    !ws && !punct
+}
+
+fn is_word_at(line: str, at: u64) -> bool {
+    let (ws, punct) = neighbor_class(line, at, false)
+    !ws && !punct
+}
 
 /// Makes the selected lines to-dos. If they all are, it ticks them, or unticks them if that is done too.
 fn Editor.todo(mut e: Editor) needs { Metrics } {
     let sel = e.buf.sel
     let first = e.lay.locate(sel.lo())
-    let last = e.lay.locate(sel.hi()).para
+    let end_spot = e.lay.locate(sel.hi())
+    let last = if !sel.is_empty() && end_spot.para > first.para && sel.hi() == end_spot.at { end_spot.para - 1 } else { end_spot.para }
     let single = first.para == last
     let make: Vec<Fix> = []
     let tick: Vec<Fix> = []
@@ -223,7 +273,7 @@ fn Editor.todo(mut e: Editor) needs { Metrics } {
         let text = past_spaces(e.buf.text, at)
         match e.lay.paras[i].kind {
             .Todo(done) => {
-                let fix = Fix { at: at + prefix - 3, out: 1, with: if done { " " } else { "x" } }
+                let fix = Fix { at: at + todo_tick_at(prefix), out: 1, with: if done { " " } else { "x" } }
                 if done { untick.push(move fix) } else { tick.push(move fix) }
             }
             .Item => make.push(Fix { at: at + prefix, out: 0, with: "[ ] " })
@@ -241,11 +291,12 @@ fn Editor.todo(mut e: Editor) needs { Metrics } {
 /// Ticks or unticks the box of the to-do at `s`. The cursor and the page stay where they are.
 fn Editor.flip_box(mut e: Editor, s: Spot) needs { Metrics } {
     let done = e.lay.paras[s.para].kind == .Todo(true)
-    let at = s.at + e.lay.paras[s.para].prefix - 3
+    let at = s.at + todo_tick_at(e.lay.paras[s.para].prefix)
     let sel = e.buf.sel
     let changed = e.buf.replace(at, at + 1, if done { " " } else { "x" })
     if changed is .Some(c) { e.lay.edit(e.buf.text, c) }
     e.buf.select(sel.anchor, sel.caret)
+    e.buf.record_after()
 }
 
 /// How the selected text becomes a link to `raw`. Nothing if `raw` is no address, or if a link makes no
@@ -265,7 +316,7 @@ pub fn Editor.linked(e: Editor, raw: str) -> Option<Fix> {
     if lo >= hi || lo < prefix { return .None }
     let text: str = line[lo..hi].clone()
     if address(text) is .Some(_) { return .None }
-    for l in read_inline(line, prefix).links { if l.start < hi && l.end > lo { return .None } }
+    for l in read_inline(line, prefix).links { if !l.picture && l.start < hi && l.end > lo { return .None } }
     // Points keep an address together that brackets would break. If the line still doesn't read as a
     // link after that, this is a paste like any other.
     for there in ["(${to})", "(<${to}>)"] {

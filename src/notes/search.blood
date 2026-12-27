@@ -14,6 +14,14 @@ const LEAD: u64 = 24
 /// The longest piece of a line worth showing.
 const SNIPPET: u64 = 160
 
+/// A cached search document keyed by file metadata so Ctrl+P avoids re-reading unchanged notes.
+pub struct CachedDoc {
+    name: str
+    modified_ns: i64
+    len: u64
+    doc: Doc
+}
+
 /// A note as search sees it, with small-letter copies to compare against.
 pub struct Doc {
     /// The file's name.
@@ -215,13 +223,41 @@ pub fn State.start_search(mut s: State) needs { std.sys.Fs } {
     // Here the pinned notes have no special place, so the first match is the note you just left.
     let order = if try { bloodnote.library.recent(s.note.dir)? } is .Ok(names) { names.clone() } else { s.names.clone() }
     s.names = pinned_first(order, s.pins)
+    let old_cache = std.mem.replace(mut s.doc_cache, [])
+    let next_cache: Vec<CachedDoc> = []
     let docs: Vec<Doc> = []
     for name in order {
-        if name == s.note.name { docs.push(Doc.new(name, s.ed.buf.text)) }
-        else if bloodnote.library.open(s.note.dir, name) is .Some(n) { docs.push(Doc.new(name, n.saved)) }
-        // Even a file that cannot be read has a name to go by.
-        else { docs.push(Doc.new(name, "")) }
+        if name == s.note.name {
+            docs.push(Doc.new(name, s.ed.buf.text))
+            continue
+        }
+        let path = bloodnote.library.path_of(s.note.dir, name)
+        let st = try { std.sys.Fs.stat(path)? }
+        if st is .Ok(info) && info.modified.ns != 0 {
+            let hit: Option<u64> = .None
+            for i in 0..old_cache.len() {
+                if old_cache[i].name == name && old_cache[i].modified_ns == info.modified.ns && old_cache[i].len == info.len {
+                    hit = .Some(i)
+                    break
+                }
+            }
+            if hit is .Some(i) {
+                let d = old_cache[i].doc.clone()
+                next_cache.push(CachedDoc { name: name.clone(), modified_ns: info.modified.ns, len: info.len, doc: d.clone() })
+                docs.push(move d)
+                continue
+            }
+            let d = if bloodnote.library.open(s.note.dir, name) is .Some(n) { Doc.new(name, n.saved) } else { Doc.new(name, "") }
+            next_cache.push(CachedDoc { name: name.clone(), modified_ns: info.modified.ns, len: info.len, doc: d.clone() })
+            docs.push(move d)
+        } else if bloodnote.library.open(s.note.dir, name) is .Some(n) {
+            docs.push(Doc.new(name, n.saved))
+        } else {
+            // Even a file that cannot be read has a name to go by.
+            docs.push(Doc.new(name, ""))
+        }
     }
+    s.doc_cache = move next_cache
     s.find = Search { docs }
     s.finding = true
     s.seek()

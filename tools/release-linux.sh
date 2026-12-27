@@ -1,17 +1,21 @@
 #!/bin/bash
 # Makes the Linux download for a release: build/BloodNote-VERSION-linux-x64.tar.gz
 #
-#   tools/release-linux.sh 0.1.0
+#   tools/release-linux.sh 0.1.5
 #
 # Run tools/setup-linux.sh once before this. The same code and tools give the same file.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 version=${1:?Usage: tools/release-linux.sh VERSION}
+if [[ ! "$version" =~ ^[0-9A-Za-z._-]+$ ]]; then
+  echo "Invalid version: $version" >&2
+  exit 2
+fi
 name=BloodNote-$version-linux-x64
 wgpu=/usr/local/lib/libwgpu_native.so
-export PATH="$PATH:$HOME/.blood/bin"
-blood=$HOME/.blood/toolchains/v0.0.24
+export PATH="$HOME/.blood/bin:$PATH"
+blood=${BLOOD_HOME:-$HOME/.blood}/toolchains/v0.0.24
 
 if ! grep -qF "version: \"$version\"" package.blood; then
   echo "package.blood has another version. Change it to $version first: Windows shows it to people." >&2
@@ -41,7 +45,7 @@ blood pkg fetch
 # Blood 0.0.24's ready-made library needs glibc 2.42 (anomalyco/blood#7041). Naming a processor makes Blood
 # compile that code itself, which avoids it. BloodNote needs AVX2 either way, and haswell is the first with it.
 BLOOD_CPU=haswell BLOOD_CC="$tmp/cc" blood build -o "$out/bloodnote"
-if ! readelf -d "$out/bloodnote" | grep -qF 'runpath: [$ORIGIN/lib]'; then
+if ! readelf -d "$out/bloodnote" | grep -qiE 'runpath:.*\[\$ORIGIN/lib\]'; then
   echo "The app doesn't look for wgpu beside itself, so it would only start on this computer." >&2
   exit 1
 fi
@@ -56,7 +60,7 @@ install -Dm755 -t "$out/lib" "$wgpu"
 install -Dm644 -t "$out/fonts" assets/fonts/*
 install -Dm644 assets/icon/bloodnote.svg "$out/bloodnote.svg"
 install -Dm755 tools/install-linux.sh "$out/install.sh"
-sed "s/VERSION/$version/" assets/linux/README.txt > "$out/README.txt"
+sed "s|VERSION|$version|g" assets/linux/README.txt > "$out/README.txt"
 install -Dm644 LICENSE "$out/licences/BloodNote.txt"
 install -Dm644 "$blood/LICENSE" "$out/licences/Blood.txt"
 install -Dm644 "$blood/THIRD-PARTY-NOTICES.md" "$out/licences/Blood-third-party-notices.md"

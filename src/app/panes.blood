@@ -11,31 +11,32 @@ pub enum Choice { Theme, Font, Size, Spacing, Width, Reset }
 pub const CHOICES: [Choice; 6] = [.Theme, .Font, .Size, .Spacing, .Width, .Reset]
 
 /// Every key worth knowing, and what it does. An empty one leaves a gap.
-pub const KEYS: [(str, str); 25] = [
+pub const KEYS: [(str, str); 26] = [
     ("Ctrl N", "New note"),
     ("Ctrl Shift N", "New note in the same folder"),
     ("Ctrl P", "Find a note"),
     ("Ctrl F", "Find in this note"),
     ("Ctrl \\", "Show or hide the list"),
-    ("Alt ↓ ↑", "Next note, or the one above"),
+    ("Alt ↓ / ↑", "Next note, or the one above"),
     ("Ctrl Shift P", "Pin this note, or unpin it"),
     ("Ctrl D", "Delete this note"),
-    ("Ctrl Shift D", "Bring back a deleted note"),
+    ("Ctrl Shift D", "Bring back the note deleted last"),
     ("Ctrl Shift W", "Count the words"),
     ("", ""),
     ("Ctrl B", "Bold"),
     ("Ctrl I", "Italic"),
     ("Ctrl Enter", "Make a to-do, or tick it"),
-    ("Ctrl click", "Open a link"),
-    ("Tab", "Indent a list item"),
-    ("Shift Tab", "Outdent it"),
-    ("Ctrl Z Y", "Undo, or redo"),
+    ("Ctrl click", "Open a link or linked note"),
+    ("Tab / Shift Tab", "Indent or outdent list items"),
+    ("Ctrl Z / Y", "Undo, or redo"),
+    ("Ctrl Home / End", "Top or bottom of the note"),
     ("", ""),
     ("Ctrl T", "Night or paper"),
-    ("Ctrl + −", "Larger or smaller text"),
+    ("Ctrl + / −", "Larger or smaller text"),
     ("Ctrl 0", "Usual text size"),
     ("Ctrl ,", "Settings"),
     ("F1", "This help"),
+    ("Esc", "Close search, find or panels"),
     ("Ctrl Q", "Quit"),
 ]
 

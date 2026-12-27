@@ -50,7 +50,7 @@ fn State.room(s: State) -> u64 {
 }
 
 /// Does what the editor can't do by itself. Text is only cut once the clipboard has it.
-pub fn State.carry_out(mut s: State, want: bloodnote.editor.Want) needs { Clipboard, Browser, bloodnote.editor.Metrics, std.sys.Clock } {
+pub fn State.carry_out(mut s: State, want: bloodnote.editor.Want) needs { Clipboard, Browser, std.sys.Fs, bloodnote.editor.Metrics, std.sys.Clock } {
     match want {
         .Nothing => ()
         .Follow(link) => s.follow(link)
@@ -62,10 +62,18 @@ pub fn State.carry_out(mut s: State, want: bloodnote.editor.Want) needs { Clipbo
                 if Clipboard.get() is .Some(text) {
                     if s.ed.linked(text) is .Some(link) && s.ed.buf.len() - link.out + link.with.len() <= FULL {
                         s.ed.put_link(link)
-                    } else if bloodnote.editor.normalize(text).len() > s.room() {
-                        s.mention("Not pasted: the note would be over 4 MB")
                     } else {
-                        s.ed.type_text(text)
+                        let clean = bloodnote.editor.normalize(text)
+                        let room = s.room()
+                        // Also keep CRLF+BOM encoded size within `library.BIGGEST` so the saved file can always reopen.
+                        let extra = if s.note.crlf { std.bytes.count_byte(clean, '\n') } else { 0 }
+                        let base_extra = if s.note.crlf { std.bytes.count_byte(s.ed.buf.text, '\n') } else { 0 }
+                        let bom: u64 = if s.note.bom { 3 } else { 0 }
+                        if clean.len() > room || s.ed.buf.len() - (s.ed.buf.sel.hi() - s.ed.buf.sel.lo()) + clean.len() + base_extra + extra + bom > bloodnote.library.BIGGEST {
+                            s.mention("Not pasted: the note would be over 4 MB")
+                        } else {
+                            s.ed.type_text(clean)
+                        }
                     }
                     return
                 }
@@ -76,6 +84,3 @@ pub fn State.carry_out(mut s: State, want: bloodnote.editor.Want) needs { Clipbo
         }
     }
 }
-
-/// Says something, unless a failed save is on screen. That matters more.
-fn State.mention(mut s: State, text: str) { if !s.alarm { s.tell(text, false) } }

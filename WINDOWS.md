@@ -366,8 +366,7 @@ Then measure, with the app open and untouched:
 - **Memory**, from `$app.WorkingSet64`. It is about 80 MB on Linux.
 
 Already known, so no need to report: a console window opens beside the app (build with `-NoConsole`
-to stop it), the `.exe` shows Blood's name in its properties, and the app freezes while its window is
-being dragged.
+to stop it), and the app freezes while its window is being dragged.
 
 Close the app with Ctrl+Q when you finish. If it hangs, stop only the process you started:
 `Stop-Process -Id $app.Id`.

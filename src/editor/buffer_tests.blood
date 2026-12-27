@@ -71,3 +71,22 @@ test "copied text gets Windows line endings, and pasting takes them off again" {
     assert crlf("one line") == "one line"
     assert normalize(crlf("* one\ncafé 日本 👋\n")) == "* one\ncafé 日本 👋\n"
 }
+
+test "consecutive backspaces coalesce by word and paste gets its own undo step" {
+    let b = Buffer.new("hello world")
+    b.move_to(11, false)
+    // Backspace "world" one character at a time -> one undo step.
+    for _ in 0..5u64 {
+        let _ = b.replace(b.sel.caret - 1, b.sel.caret, "")
+    }
+    assert b.text == "hello "
+    let _ = b.undo()
+    assert b.text == "hello world"
+    // Typing then pasting a multi-char string keeps the paste as a separate undo step.
+    let p = Buffer.new("")
+    typed(mut p, "hi ")
+    let _ = p.insert("pasted text")
+    assert p.text == "hi pasted text"
+    let _ = p.undo()
+    assert p.text == "hi "
+}

@@ -19,6 +19,11 @@ test "matches are found in small and capital letters, in order" {
 test "letters that change length or belong together don't shift the matches" {
     // Two of these get shorter in small letters and one gets longer, so the lengths even out.
     assert found("İ Ⱥ needle \u{212a} Needle", "needle") == "6:needle 17:Needle"
+    // Substring matching inside a case-expanding character never emits empty or shifted spans.
+    assert found("İ", "\u{0307}") == ""
+    assert found("İa", "\u{0307}a") == ""
+    assert found("İabc", "i") == "0:İ"
+    assert found("İabc", "abc") == "2:abc"
     // é as an e with an accent after it, and as one sign.
     assert found("cafe\u{301} cafe café", "cafe") == "7:cafe"
     assert found("cafe\u{301}", "cafe\u{301}") == "0:cafe\u{301}"

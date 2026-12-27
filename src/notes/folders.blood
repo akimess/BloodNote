@@ -13,6 +13,19 @@ pub fn State.end_folder(mut s: State) {
     s.folder_field = ui.TextField {}
 }
 
+/// Unfolds `folder` and all of its ancestors in the list, remembering if anything changed.
+pub fn State.unfold_path(mut s: State, folder: str) needs { std.sys.Fs } {
+    if folder == "" { return }
+    let was = s.unfolded.len()
+    let path: str = ""
+    for part in folder.split("/") {
+        if path != "" { path.push("/") }
+        path.push(part)
+        if !s.unfolded.contains(path) { s.unfolded.push(path.clone()) }
+    }
+    if s.unfolded.len() != was { s.remember() }
+}
+
 /// Makes the folder with the name in the field, and starts a note in it. If the folder is there
 /// already, the note starts in that one.
 pub fn State.make_folder(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
@@ -25,8 +38,11 @@ pub fn State.make_folder(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metr
     match try { bloodnote.library.make_folder(s.note.dir, want)? } {
         .Ok(folder) => {
             s.end_folder()
+            s.unfold_path(folder)
+            s.turn_to_blank(folder)
             s.restock()
-            s.fresh_in(folder)
+            if s.listing && s.covers() { s.show_list(false) }
+            s.show_place()
         }
         // The name stays in the field, for another try.
         .Err(e) => s.mention("Can't make this folder: ${if e.kind is .Exists { "the name is taken" } else { e.kind.message() }}")
@@ -36,15 +52,10 @@ pub fn State.make_folder(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metr
 /// A blank page for a note in `folder`, which opens in the list to show where that is.
 pub fn State.fresh_in(mut s: State, folder: str) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     if !s.keep(true) { return }
-    let was = s.unfolded.len()
-    let path: str = ""
-    for part in folder.split("/") {
-        if path != "" { path.push("/") }
-        path.push(part)
-        if !s.unfolded.contains(path) { s.unfolded.push(path.clone()) }
-    }
-    if s.unfolded.len() != was { s.remember() }
-    s.start_page(folder)
+    s.unfold_path(folder)
+    s.turn_to_blank(folder)
+    if s.listing && s.covers() { s.show_list(false) }
+    s.show_place()
 }
 
 /// Removes a folder with nothing in it.

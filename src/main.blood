@@ -71,6 +71,11 @@ fn fonts_beside(exe: str, flavor: std.path.PathFlavor) -> str {
     std.path.join_in(flavor, std.path.parent_in(flavor, exe) ?? ".", "fonts")
 }
 
+/// Runs one message through `update` with the window's platform layers wired in.
+fn dispatch(host: u64, mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { ui.WindowHost, WinClipboard, std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Browser.System, Fonts.Window(host), Easel.Window(host) } { update(mut s, move m, mut c) }
+}
+
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
     let fonts = provide { WinProgram } { font_dir() }
     provide { ui.WindowHost, WinClipboard, bloodnote.titlebar.Win } {
@@ -92,8 +97,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
         let ed = provide { bloodnote.editor.Metrics.Window(0) } { bloodnote.editor.Editor.open(note.saved, W, H, was.ty) }
         let theme = if was.paper { bloodnote.theme.paper() } else { bloodnote.theme.night() }
         let s = State { theme, ed: move ed, note: move note, settings: place.clone(), wants_list: was.list, font: was.font.clone(), ty: was.ty, pins: was.pins.clone(), unfolded: was.unfolded.clone() }
-        s.restock()
-        if was.list { provide { bloodnote.editor.Metrics.Window(0) } { s.show_list(true) } }
+        if was.list { provide { bloodnote.editor.Metrics.Window(0) } { s.show_list(true) } } else { s.restock() }
         if trouble != "" { s.tell(trouble, true) }
         let painted: Option<bloodnote.theme.Theme> = .None
         while r.next(
@@ -108,10 +112,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
                 if s.unsaved() { sh.every("save", std.time.millis(TICK_MS), .Tick) }
             },
             { _w, s, mut v => draw(s, mut v) },
-            { mut s, move m, mut c =>
-                let host = s.host
-                provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Browser.System, Fonts.Window(host), Easel.Window(host) } { update(mut s, move m, mut c) }
-            },
+            { mut s, move m, mut c => dispatch(s.host, mut s, move m, mut c) },
         ) {
             if s.host == 0 {
                 s.host = r.window_handle(ui.app.MAIN)
@@ -121,7 +122,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
                 provide { bloodnote.editor.Metrics.Window(host) } { s.ed = bloodnote.editor.Editor.open(s.note.saved, s.ed.view_w, s.ed.view_h, s.ty) }
                 s.see_pictures(true)
                 provide { Fonts.Window(host) } { s.check_font() }
-                let _ = r.send(mut s, ui.app.MAIN, .Start, { mut s, move m, mut c => provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Browser.System, Fonts.Window(host), Easel.Window(host) } { update(mut s, move m, mut c) } })
+                let _ = r.send(mut s, ui.app.MAIN, .Start, { mut s, move m, mut c => dispatch(host, mut s, move m, mut c) })
                 r.invalidate_all()
             }
             let font = s.page_font()

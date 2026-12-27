@@ -34,12 +34,12 @@ pub fn blend(dark: bool, bg: u32, fg: u32, accent: u32) -> Theme {
         code: ui.Color.mix_srgb(b, f, 0.055)
         edge: ui.Color.mix_srgb(b, f, 0.12)
         text: f
-        // Dark on light needs more ink for the same contrast.
-        dim: ui.Color.mix_srgb(b, f, if dark { 0.60 } else { 0.68 })
+        // Keep perceptual parity across Night and Paper (APCA) and WCAG AA on selections.
+        dim: ui.Color.mix_srgb(b, f, 0.68)
         faint: ui.Color.mix_srgb(b, f, 0.32)
         accent: a
         select: ui.Color.mix_srgb(b, a, if dark { 0.30 } else { 0.18 })
-        found: ui.Color.mix_srgb(b, f, 0.18)
+        found: ui.Color.mix_srgb(b, f, 0.15)
     }
 }
 

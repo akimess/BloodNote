@@ -21,6 +21,16 @@ pub enum Msg {
     NewBeside
     /// Open the note in this file.
     Open(str)
+    /// A new note in this folder.
+    NewIn(str)
+    /// Ask for the name of a new folder, or put that away.
+    NameFolder
+    EndFolder
+    /// The new folder's name was edited.
+    FolderName(ui.FieldChange)
+    MakeFolder
+    /// Remove this folder, which has nothing in it.
+    DropFolder(str)
     /// Open or close this folder in the list.
     Fold(str)
     /// Open the next note down the list, or up.
@@ -31,6 +41,8 @@ pub enum Msg {
     Undelete
     ToggleList
     HideList
+    /// A click beside everything there is to click: the keyboard goes back to where it was needed.
+    Rest
     ScrollList(f32)
     /// Open quick search, or put it away.
     Find
@@ -104,6 +116,11 @@ pub struct State {
     /// The rows of the list, and the folders that are open in it.
     lines: Vec<Row> = []
     unfolded: Vec<str> = []
+    /// The folders with nothing in them.
+    hollow: Vec<str> = []
+    /// The field for a new folder's name is up.
+    naming: bool = false
+    folder_field: ui.TextField = ui.TextField {}
     /// The files of the pinned notes, also of those that are away.
     pins: Vec<str> = []
     parked: Vec<Parked> = []
@@ -285,16 +302,20 @@ fn past_first_line(text: str, caret: u64) -> bool {
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost, Clipboard, Browser, Fonts, Easel, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
     let told = s.notices
     // The bar belongs to the note on the page, and makes way for the other panels.
-    if s.looking && (msg is .New | .NewBeside | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Show(_)) {
+    if s.looking && (msg is .New | .NewBeside | .NewIn(_) | .NameFolder | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Show(_)) {
         s.end_lookup()
         cmds.focus(editor_id())
     }
+    // A folder's name that is still being written is dropped for anything else but a look around.
+    let naming = s.naming
+    if s.naming && (msg is .New | .NewBeside | .NewIn(_) | .DropFolder(_) | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Lookup | .Show(_)) { s.end_folder() }
     match msg {
         .Start => cmds.focus(editor_id())
         .Editor(ev) => {
             // A click on the page puts away a list that covers it.
             if ev.kind is .Down { .. } && s.listing && s.covers() { s.show_list(false) }
             if ev.kind is .Down { .. } && s.looking { cmds.focus(editor_id()) }
+            if ev.kind is .Down { .. } && s.naming { s.end_folder() }
             let want = s.ed.input(ev)
             s.carry_out(want)
             if s.looking { s.look_on() }
@@ -320,7 +341,26 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             s.open_note(name)
             cmds.focus(editor_id())
         }
-        .Fold(folder) => s.fold(folder)
+        .NewIn(folder) => {
+            s.fresh_in(folder)
+            cmds.focus(editor_id())
+        }
+        .NameFolder => {
+            s.name_folder()
+            if s.naming { cmds.focus(folder_id()) }
+        }
+        .EndFolder => s.end_folder()
+        .FolderName(change) => { let _ = s.folder_field.apply_change(change) }
+        .MakeFolder => s.make_folder()
+        .DropFolder(folder) => {
+            s.drop_folder(folder)
+            cmds.focus(editor_id())
+        }
+        // The row must not keep the keyboard: typing would get lost, and a space would click it again.
+        .Fold(folder) => {
+            s.fold(folder)
+            cmds.focus(if s.naming { folder_id() } else { editor_id() })
+        }
         .Step { down } => s.step(down)
         .Delete => {
             s.delete()
@@ -333,6 +373,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             cmds.focus(editor_id())
         }
         .HideList => if s.listing { s.choose_list(false) }
+        .Rest => cmds.focus(if s.naming { folder_id() } else if s.looking { lookup_id() } else { editor_id() })
         .ScrollList(by) => s.scroll_list(by)
         .Find => {
             if s.finding { s.end_search() } else { s.start_search() }
@@ -383,6 +424,8 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         .UsualSize => s.usual_size()
         .Quit => if s.may_quit(std.sys.Clock.now() / 1000000) { cmds.quit() }
     }
+    // With its field gone, the page has the keyboard again, unless something else asked for it.
+    if naming && !s.naming && !s.finding && !s.looking && s.pane is .None { cmds.focus(editor_id()) }
     s.tend_pictures(mut cmds)
     // A failed save stays on screen until it works. Anything else goes away by itself.
     if s.notices != told && !s.alarm && s.notice != "" { cmds.after(std.time.millis(NOTICE_MS), .Hush(s.notices)) }

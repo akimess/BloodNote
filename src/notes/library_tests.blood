@@ -302,3 +302,28 @@ test "folders work on this computer's own disk" {
         }?
     }
 }
+
+test "a folder's name is made safe for every system" {
+    assert folder_path("Recipes") == "Recipes"
+    assert folder_path("  Bread: rye? ") == "Bread rye"
+    assert folder_path("Travel/Italy") == "Travel/Italy" && folder_path("Travel\\Italy\\") == "Travel/Italy"
+    // Nothing leads out of the notes folder, or into a hidden one.
+    assert folder_path("../../etc") == "etc" && folder_path("/") == "" && folder_path(".trash") == "trash" && folder_path("C:\\x") == "C/x"
+    assert folder_path("con") == "Folder con" && folder_path("Work/nul.old") == "Work/Folder nul.old"
+    let long: str = ""
+    for _ in 0..60u64 { long.push("é") }
+    let short = folder_path(long)
+    assert short.len() == LONGEST && long.starts_with(short)
+}
+
+test "a new folder never goes where its notes would not show" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/me/real")?
+        std.sys.Fs.make_dir_all(DIR)?
+        std.sys.Fs.symlink("/home/me/real", at("Linked"))?
+        assert try { make_folder(DIR, "Linked/deep")? } is .Err(e) && e.kind is .Exists
+        assert std.sys.Fs.list("/home/me/real")?.len() == 0
+        assert make_folder(DIR, "Mine")? == "Mine" && make_folder(DIR, "mine")? == "Mine"
+        assert survey(DIR)?.hollow == ["Mine"]
+    }
+}

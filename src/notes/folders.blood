@@ -1,0 +1,63 @@
+/// Making folders in the list, starting notes in them, and removing the empty ones.
+namespace bloodnote
+
+/// Puts up the field for a new folder's name, or puts it away.
+pub fn State.name_folder(mut s: State) {
+    let on = !s.naming
+    s.end_folder()
+    s.naming = on
+}
+
+pub fn State.end_folder(mut s: State) {
+    s.naming = false
+    s.folder_field = ui.TextField {}
+}
+
+/// Makes the folder with the name in the field, and starts a note in it. If the folder is there
+/// already, the note starts in that one.
+pub fn State.make_folder(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    // What went wrong with an earlier try is over.
+    s.mention("")
+    let want = bloodnote.library.folder_path(s.folder_field.value)
+    if want == "" { s.end_folder(); return }
+    // The page has to make way for the new one.
+    if !s.keep(true) { return }
+    match try { bloodnote.library.make_folder(s.note.dir, want)? } {
+        .Ok(folder) => {
+            s.end_folder()
+            s.restock()
+            s.fresh_in(folder)
+        }
+        // The name stays in the field, for another try.
+        .Err(e) => s.mention("Can't make this folder: ${if e.kind is .Exists { "the name is taken" } else { e.kind.message() }}")
+    }
+}
+
+/// A blank page for a note in `folder`, which opens in the list to show where that is.
+pub fn State.fresh_in(mut s: State, folder: str) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if !s.keep(true) { return }
+    let was = s.unfolded.len()
+    let path: str = ""
+    for part in folder.split("/") {
+        if path != "" { path.push("/") }
+        path.push(part)
+        if !s.unfolded.contains(path) { s.unfolded.push(path.clone()) }
+    }
+    if s.unfolded.len() != was { s.remember() }
+    s.start_page(folder)
+}
+
+/// Removes a folder with nothing in it.
+pub fn State.drop_folder(mut s: State, folder: str) needs { std.sys.Fs } {
+    match try { bloodnote.library.drop_folder(s.note.dir, folder)? } {
+        .Ok(_) => {
+            let was = s.unfolded.len()
+            s.unfolded.retain { f => f != folder }
+            if s.unfolded.len() != was { s.remember() }
+        }
+        // It may have filled up or gone away since the list was made, which reading it again shows.
+        .Err(e) => if !(e.kind is .NotFound) { s.mention("Can't remove ${bloodnote.library.leaf_of(folder)}: ${e.kind.message()}") }
+    }
+    s.restock()
+    s.scroll_list(0.0)
+}

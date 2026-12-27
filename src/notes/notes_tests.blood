@@ -132,6 +132,16 @@ test "a long list scrolls to the open note and no further than its ends" {
         s.show_place()
         let y = LIST_ABOVE + 99.0 * ROW_H - s.list_scroll
         assert y > 0.0 && y + ROW_H <= s.win_h
+        // Coming from below, the note shows under the buttons, with the one above it.
+        s.scroll_list(99999.0)
+        s.note.name = "n150.md"
+        s.show_place()
+        assert s.list_scroll == 50.0 * ROW_H && LIST_ABOVE - ROW_H == HEAD
+        // Under the buttons it can't be seen.
+        s.scroll_list(ROW_H)
+        assert s.sees_place()
+        s.scroll_list(ROW_H)
+        assert !s.sees_place()
         s.scroll_list(99999.0)
         assert s.list_scroll == LIST_ABOVE + 100.0 * ROW_H + LIST_BELOW - s.win_h
         s.scroll_list(-99999.0)

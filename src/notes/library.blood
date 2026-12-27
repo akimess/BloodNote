@@ -78,11 +78,27 @@ pub fn path_of(dir: str, name: str) -> str {
     out
 }
 
-/// The names of the notes in `dir` and the folders in it, last changed first. Hidden folders are
-/// left out, and so are links to folders, which could lead round in circles. Only `dir` itself has
-/// to be readable: one closed folder must not hide everything else.
+/// What is in the notes folder.
+pub struct Shelf {
+    /// The names of the notes, last changed first.
+    names: Vec<str>
+    /// The folders with nothing in them. Those that only hold other files, such as pictures, are not
+    /// among them.
+    hollow: Vec<str>
+}
+
+/// The names of the notes in `dir` and the folders in it, last changed first.
 pub fn recent(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let Shelf { names, .. } = survey(dir)?
+    names
+}
+
+/// Looks through `dir` and the folders in it. Hidden folders are left out, and so are links to
+/// folders, which could lead round in circles. Only `dir` itself has to be readable: one closed
+/// folder must not hide everything else.
+pub fn survey(dir: str) -> Shelf needs { std.sys.Fs } fails { std.sys.IoError } {
     let found: Vec<(i64, str)> = []
+    let hollow: Vec<str> = []
     let level: Vec<str> = [""]
     let depth: u64 = 0
     while level.len() > 0 && depth <= DEEPEST {
@@ -93,8 +109,10 @@ pub fn recent(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError
                 .Ok(all) => move all
                 .Err(e) => { if folder == "" { fail e }; continue }
             }
+            let empty = true
             for e in all {
                 if e.name.starts_with(".") { continue }
+                if !e.hidden { empty = false }
                 let path = std.path.join(here, e.name)
                 // Folders that a cloud service keeps in step don't say here what they are.
                 if e.kind is .Dir || (e.kind is .Other && try { std.sys.Fs.stat(path)? } is .Ok(st) && st.kind is .Dir) {
@@ -102,9 +120,11 @@ pub fn recent(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError
                     continue
                 }
                 if !std.text.lower(e.name).ends_with(".md") { continue }
+                empty = false
                 // A file that goes away while we look is not a note any more.
                 if try { std.sys.Fs.stat(path)? } is .Ok(st) { found.push((st.modified.ns, within(folder, e.name))) }
             }
+            if empty && folder != "" { hollow.push(folder.clone()) }
         }
         level = move below
         depth += 1
@@ -112,7 +132,36 @@ pub fn recent(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError
     found.sort_by { a, b => b.0.cmp(a.0) }
     let names: Vec<str> = []
     for f in found { names.push(f.1.clone()) }
-    names
+    Shelf { names, hollow }
+}
+
+/// Makes the folder `want` in `dir`, and the folders it is in. Answers its path as it is on disk: a
+/// folder that is there already will do, also when its capitals differ.
+pub fn make_folder(dir: str, want: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: str = ""
+    for part in want.split("/") {
+        let leaf: str = part.clone()
+        let fits = true
+        // There may be no notes folder yet, and so nothing in it.
+        if try { std.sys.Fs.list(path_of(dir, out))? } is .Ok(all) {
+            for e in all {
+                if std.text.lower(e.name) != std.text.lower(part) { continue }
+                leaf = e.name.clone()
+                // Notes in a hidden or linked folder would never show up in the list.
+                fits = !(e.hidden || e.kind is .Symlink || e.kind is .File)
+                if e.name == part { break }
+            }
+        }
+        out = within(out, leaf)
+        if !fits { fail std.sys.io(.Exists, path_of(dir, out)) }
+        std.sys.Fs.make_dir_all(path_of(dir, out))?
+    }
+    out
+}
+
+/// Removes a folder with nothing in it. The system refuses to remove any other.
+pub fn drop_folder(dir: str, folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.remove(path_of(dir, folder))?
 }
 
 /// The note changed last, if the folder has one that can be read. No folder yet means no notes;
@@ -313,9 +362,25 @@ pub fn stem(text: str) -> str {
         title = plain(bloodnote.editor.bare(line, mark))
         if title != "" { break }
     }
-    if title.len() > LONGEST { title = plain(title[0..bloodnote.editor.snap(title, LONGEST)]) }
+    title = shorten(title)
     if title == "" { return "Untitled" }
     if is_reserved(title) { "Note ${title}" } else { title }
+}
+
+/// What someone typed, as the path of a folder that every system allows, or nothing if that leaves no
+/// name. A slash of either kind stands before a folder inside the one before it.
+pub fn folder_path(text: str) -> str {
+    let out: str = ""
+    for part in std.text.replace(text, "\\", "/").split("/") {
+        let name = shorten(plain(part))
+        if name != "" { out = within(out, if is_reserved(name) { "Folder ${name}" } else { name }) }
+    }
+    out
+}
+
+/// A name that is already plain, cut to the length that every system allows.
+fn shorten(name: str) -> str {
+    if name.len() > LONGEST { plain(name[0..bloodnote.editor.snap(name, LONGEST)]) } else { name.clone() }
 }
 
 /// `s` without the characters Windows forbids in names, or the dots and spaces it drops at the ends.

@@ -28,6 +28,8 @@ What is known so far:
 - Checks 105 to 112 and the tests worked in that VM on 26 December 2026, with folders and pictures in. A folder
   that leads back to itself was left out of the list, and Windows was never asked for the other computer named
   in a picture's address. Not tried on a real screen yet, nor with folders kept in OneDrive.
+- Checks 113 to 119 and the tests worked in that VM on 27 December 2026, with the buttons for new notes and
+  folders in. Not tried on a real screen yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -347,6 +349,13 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 110 | Put a photo and a PNG beside a note, and write `![a](photo.jpg)` and `![b](picture.png)` in it. Scroll, and press Page Down and Page Up | Both show below their lines, sharp and with round corners. Text above and below stays easy to edit |
 | 111 | Replace the photo with another one in Explorer, then delete it, and go back to the app each time | The new photo shows, then a line that says there is no picture |
 | 112 | Write `![c](con.png)` and `![d](//server/share/a.png)`, and watch the network meanwhile | Nothing shows below either line. No wait, and `Get-DnsClientCache` has no entry for `server`. Use a name never tried before, because Windows remembers the ones it could not find |
+| 113 | Open the list, click **+ Folder**, type `Trips/2027: spring` and press Enter. Write a line, then look in the folder | A field for the name, then a blank page. The file is in `Trips\2027 spring`, and the list has both folders open |
+| 114 | Point at a folder with notes and click its **+**, then click **+ Note** | The **+** only shows under the pointer. The first page belongs to that folder, the second is a loose note |
+| 115 | Click **+ Folder**, type `trips` and press Enter. Then try `con`, and a name that a file without `.md` has | The page goes into the `Trips` that is there. `con` becomes `Folder con`. For the last one a line says that the name is taken, and the field stays open |
+| 116 | Click **+ Folder**, type a few letters, click before the first one and type another. Press Escape, then type | The letter goes where you clicked. Escape closes the field but not the list, and no folder is made. The typing goes into the note |
+| 117 | Click a folder to open it, then type. Click the empty space below the titles, then type | The typing goes into the note both times |
+| 118 | Point at an empty folder and click its **×**. Put a hidden file in another empty one with `attrib +h`, and try that one too | The first is gone, also in Explorer. The other one stays, and a line says why |
+| 119 | Scroll a long list | The titles go under the buttons, which stay in place and still work |
 
 Then measure, with the app open and untouched:
 

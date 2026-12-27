@@ -15,6 +15,16 @@ priv fn send(mut w: ui.Scene<Msg>, mut s: State, ev: ui.Input) {
                 .Editor(e) => { let _ = s.ed.input(e) }
                 .ScrollList(by) => s.scroll_list(by)
                 .Open(name) => s.note.name = name.clone()
+                .New => s.notice = "new"
+                .NewIn(folder) => s.notice = "new in ${folder}"
+                .DropFolder(folder) => s.notice = "drop ${folder}"
+                .Fold(folder) => s.notice = "fold ${folder}"
+                .NameFolder => s.name_folder()
+                .EndFolder => s.end_folder()
+                .MakeFolder => s.notice = "make ${s.folder_field.value}"
+                .FolderName(change) => { let _ = s.folder_field.apply_change(change) }
+                .HideList => s.notice = "hide"
+                .Rest => s.notice = "rest"
                 .EndFind => s.end_search()
                 .EndLookup => s.end_lookup()
                 .NextMatch { down } => s.next_match(down)
@@ -246,4 +256,103 @@ test "holding F1 opens the help once" {
     assert is_echo(key(.F { n: 1 }, true, ui.Mods {}))
     assert !is_echo(key(.F { n: 1 }, false, ui.Mods {}))
     assert !is_echo(key(.Right, true, ui.Mods {}))
+}
+
+/// The list with 100 loose notes, a folder with notes and one without, in a wide window.
+priv fn list_page() -> State {
+    let s = page(200)
+    for i in 100..200u64 { s.names.push("n${i}.md") }
+    s.names.push("Full/x.md")
+    s.hollow = ["Bare"]
+    s.listing = true
+    s.relist()
+    provide { bloodnote.editor.Metrics.Fixed } { s.arrange() }
+    s
+}
+
+test "the buttons above the list work, also with titles scrolled under them" {
+    let sh = ui.FakeShell {}
+    for scroll in [0.0f32, 600.0, 99999.0] {
+        let s = list_page()
+        s.scroll_list(scroll)
+        // A new window each time: this one only draws again after an input.
+        let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+        let y = CORNER + BUTTON * 0.5
+        click(mut w, mut s, LIST_LEFT + 6.0, y)
+        assert s.notice == "new"
+        // Beside the buttons nothing happens to the titles under the strip, and the page gets the keyboard back.
+        for (x, y) in [(PANEL - 8.0, y), (LIST_LEFT + 6.0, 5.0f32)] {
+            s.notice = ""
+            click(mut w, mut s, x, y)
+            assert s.notice == "rest"
+        }
+        assert s.note.name == "" && s.ed.buf.sel.caret == 0 && !s.naming
+        // The wheel scrolls the list from here too.
+        let was = s.list_scroll
+        send(mut w, mut s, .Wheel { x: 100.0, y: 20.0, dy: if scroll > 600.0 { -36.0 } else { 36.0 } })
+        assert s.list_scroll != was && s.ed.scroll == 0.0
+    }
+}
+
+test "a click below the last title gives the page the keyboard back" {
+    let s = list_page()
+    s.scroll_list(99999.0)
+    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    click(mut w, mut s, 100.0, 680.0 - LIST_BELOW * 0.5)
+    assert s.notice == "rest" && s.note.name == "" && s.ed.buf.sel.caret == 0
+}
+
+test "the field for a folder's name covers no title at the top of the list" {
+    let s = list_page()
+    s.name_folder()
+    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    // On the field, and at its edges.
+    for x in [6.0f32, 100.0, PANEL - 4.0] { click(mut w, mut s, x, HEAD + ROW_H * 0.5) }
+    assert s.naming && s.note.name == "" && s.ed.buf.sel.caret == 0
+    click(mut w, mut s, 100.0, LIST_ABOVE + ROW_H * 1.5)
+    assert s.note.name == "n100.md"
+}
+
+test "in the field for a folder's name, Enter makes it and Escape only puts the field away" {
+    let s = list_page()
+    s.name_folder()
+    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    click(mut w, mut s, 100.0, HEAD + ROW_H * 0.5)
+    assert w.focused() == folder_id()
+    send(mut w, mut s, .Commit { text: "Zoo" })
+    send(mut w, mut s, .Key { key: .Enter })
+    assert s.notice == "make Zoo"
+    send(mut w, mut s, .Key { key: .Escape })
+    assert !s.naming && s.notice == "make Zoo"
+    // Only the next one hides the list.
+    send(mut w, mut s, .Key { key: .Escape })
+    assert s.notice == "hide"
+}
+
+test "a folder's row has signs with clicks of their own" {
+    let s = list_page()
+    s.scroll_list(99999.0)
+    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    let full = s.rows() - 1
+    let bare = full - 1
+    assert s.entry(full).label == "Full" && s.entry(bare).empty
+    let first = SIGN_FIRST + SIGN * 0.5
+    let last = SIGN_LAST + SIGN * 0.5
+    for (row, x, want) in [(full, 60.0f32, "fold Full"), (full, first, "new in Full"), (full, last, "fold Full"), (bare, 60.0, "new in Bare"), (bare, first, "drop Bare"), (bare, last, "new in Bare")] {
+        s.notice = ""
+        let y = LIST_ABOVE + (row.to_f32() + 0.5) * ROW_H - s.list_scroll
+        // Some signs only show, and only take clicks, once the pointer is on their row.
+        send(mut w, mut s, .Move { x, y })
+        click(mut w, mut s, x, y)
+        assert s.notice == want
+    }
 }

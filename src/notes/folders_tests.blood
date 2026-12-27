@@ -8,7 +8,7 @@ priv fn drawn(s: State) -> str {
         if i > 0 { out.push(", ") }
         for _ in 0..e.depth { out.push(".") }
         out.push(if e.here { "[${e.label}]" } else { e.label })
-        if e.folder { out.push("/") }
+        if e.folder { out.push(if e.empty { "/+" } else { "/" }) }
     }
     out
 }
@@ -109,6 +109,8 @@ test "deleting stays in the folder while it has other notes, and undoing it puts
         assert s.title() == "Bern" && read(".trash/travel/Oslo.md") == "Oslo\nbody"
         s.delete()
         assert s.title() == "B"
+        // The folder itself stays, with nothing in it but the folder inside.
+        assert drawn(s) == "A, [B], travel/, .Italy/, Work/"
         s.undelete()
         s.undelete()
         assert s.note.name == "travel/Oslo.md" && drawn(s).contains("travel/") && s.trashed.len() == 0
@@ -149,5 +151,156 @@ test "search finds notes by their folder, below those that match by name" {
         assert s.find.hits[0].after == "body"
         s.open_hit(0)
         assert s.note.name == "travel/Italy/Rome.md"
+    }
+}
+
+test "a new folder opens in the list with a blank page in it, and stays when nothing is written" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        s.open_note("A.md")
+        s.name_folder()
+        assert s.naming
+        s.folder_field.value = " Recipes "
+        s.make_folder()
+        assert !s.naming && s.folder_field.value == "" && s.note.folder == "Recipes" && s.note.name == ""
+        assert drawn(s) == "A, B, Recipes/, .[New note], travel/, Work/"
+        assert std.sys.Fs.stat(std.path.join(NOTES, "Recipes"))?.kind is .Dir
+        assert bloodnote.settings.read(s.settings).unfolded == ["Recipes"]
+        // Going elsewhere leaves an empty folder, also for the next start.
+        s.open_note("A.md")
+        assert drawn(s) == "[A], B, Recipes/+, travel/, Work/"
+        s.fresh_in("Recipes")
+        s.ed.type_text("Rye loaf\n")
+        assert s.keep(false) && s.note.name == "Recipes/Rye loaf.md"
+        assert drawn(s) == "A, B, Recipes/, .[Rye loaf], travel/, Work/"
+    }
+}
+
+test "a folder's name can be a path, and finds folders that are there already" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        s.folder_field.value = "Travel / Peru"
+        s.make_folder()
+        assert s.note.folder == "travel/Peru"
+        assert drawn(s) == "A, B, travel/, .Bern, .Oslo, .Italy/, .Peru/, ..[New note], Work/"
+        s.folder_field.value = "WORK"
+        s.make_folder()
+        assert s.note.folder == "Work" && drawn(s).contains("Work/, .[New note], .Plan")
+        // The first notes on a computer may well go in a folder.
+        s.note.dir = "/somewhere/new"
+        s.folder_field.value = "First"
+        s.make_folder()
+        assert drawn(s) == "First/, .[New note]"
+    }
+}
+
+test "a folder that can't be made leaves the page and the name as they are" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        s.open_note("A.md")
+        std.sys.write_text(std.path.join(NOTES, "taken"), "a file")?
+        for name in ["taken", "Taken/in here"] {
+            if !s.naming { s.name_folder() }
+            s.folder_field.value = name.clone()
+            s.make_folder()
+            assert s.naming && s.folder_field.value == name && s.title() == "A" && s.notice == "Can't make this folder: the name is taken"
+        }
+        assert read("taken") == "a file"
+        // No name means no folder.
+        s.folder_field.value = " .. "
+        s.make_folder()
+        assert !s.naming && s.title() == "A" && s.notice == "" && std.sys.Fs.list(NOTES)?.len() == 5
+        // Nor does one get made while the page can't be saved.
+        s.folder_field.value = "Late"
+        std.sys.Fs.remove(std.path.join(NOTES, "A.md"))?
+        std.sys.Fs.make_dir_all(std.path.join(NOTES, "A.md"))?
+        s.ed.type_text("precious ")
+        s.make_folder()
+        assert s.alarm && s.title() == "A" && !(std.sys.Fs.exists(std.path.join(NOTES, "Late")) ?? true)
+    }
+}
+
+test "a new note in a closed folder opens it, with the folders around it" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        s.open_note("A.md")
+        s.ed.type_text("My ")
+        s.fresh_in("travel/Italy")
+        // The page before it is saved first.
+        assert read("My A.md") == "My A\nbody"
+        assert drawn(s).ends_with(", travel/, .Bern, .Oslo, .Italy/, ..[New note], ..Rome, Work/")
+    }
+}
+
+test "only a folder with nothing in it can be removed" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        s.folder_field.value = "Recipse"
+        s.make_folder()
+        s.open_note("A.md")
+        s.drop_folder("Recipse")
+        assert drawn(s) == "[A], B, travel/, Work/" && s.notice == ""
+        assert bloodnote.settings.read(s.settings).unfolded.len() == 0
+        // It filled up after the list was made.
+        s.hollow = ["Work"]
+        s.relist()
+        assert drawn(s) == "[A], B, travel/, Work/+"
+        s.drop_folder("Work")
+        assert drawn(s) == "[A], B, travel/, Work/" && s.notice.starts_with("Can't remove Work") && read("Work/Plan.md") == "Plan\nbody"
+        // One that is gone already is no trouble.
+        s.notice = ""
+        s.drop_folder("Nowhere")
+        assert s.notice == ""
+    }
+}
+
+test "folders with only pictures in them stay out of the list" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        for folder in ["Photos", "Photos/Old", "Later/Trips", ".hidden/in", "Work/.git"] { std.sys.Fs.make_dir_all(std.path.join(NOTES, folder))? }
+        for file in ["Photos/a.png", "Photos/Old/b.png", "Later/.x"] { std.sys.write_text(std.path.join(NOTES, file), "x")? }
+        s.restock()
+        assert s.hollow == ["Later/Trips"] && drawn(s) == "[New note], A, B, Later/, travel/, Work/"
+        s.fold("Later")
+        assert drawn(s) == "[New note], A, B, Later/, .Trips/+, travel/, Work/"
+    }
+}
+
+/// What `msg` gives the keyboard to, if anything.
+priv fn focused_by(mut s: State, move msg: Msg) -> Option<ui.Id> needs { ui.WindowHost, Clipboard, Browser, Fonts, Easel, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, move msg, mut cmds)
+    let last: Option<ui.Id> = .None
+    cmds.drain { move e => if e is .Focus { key } { last = .Some(key) } }
+    last
+}
+
+test "after a click in the list the page has the keyboard, or the field for a folder's name" {
+    provide { ui.WindowHost, std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Clipboard.Busy(0), Browser.Note, Fonts.Here, Easel.Note } {
+        let s = cabinet()?
+        s.show_list(true)
+        assert focused_by(mut s, .Fold("travel")) == .Some(editor_id())
+        assert focused_by(mut s, .NewIn("Work")) == .Some(editor_id()) && s.note.folder == "Work"
+        assert focused_by(mut s, .Rest) == .Some(editor_id())
+        assert focused_by(mut s, .NameFolder) == .Some(folder_id()) && s.naming
+        assert focused_by(mut s, .Rest) == .Some(folder_id()) && s.naming
+        assert focused_by(mut s, .Fold("travel")) == .Some(folder_id()) && s.naming
+        assert focused_by(mut s, .NameFolder) == .Some(editor_id()) && !s.naming
+        // Whatever leads elsewhere drops the name.
+        let _ = focused_by(mut s, .NameFolder)
+        s.folder_field.value = "Half"
+        assert focused_by(mut s, .Find) == .Some(search_id()) && !s.naming && s.folder_field.value == ""
+        assert focused_by(mut s, .EndFind) == .Some(editor_id())
+        let _ = focused_by(mut s, .NameFolder)
+        assert focused_by(mut s, .Lookup) == .Some(lookup_id()) && !s.naming
+        assert focused_by(mut s, .Rest) == .Some(lookup_id()) && s.looking
+        assert focused_by(mut s, .NameFolder) == .Some(folder_id()) && !s.looking
+        s.folder_field.value = "Zoo"
+        assert focused_by(mut s, .MakeFolder) == .Some(editor_id()) && s.note.folder == "Zoo"
+        assert focused_by(mut s, .Open("A.md")) == .Some(editor_id())
+        assert focused_by(mut s, .DropFolder("Zoo")) == .Some(editor_id()) && s.hollow.len() == 0
+        // A window that gets too narrow for the list takes the field along.
+        let _ = focused_by(mut s, .NameFolder)
+        assert focused_by(mut s, .Window { w: 500.0, h: 680.0, scale: 1.0, focused: false }) == .Some(editor_id()) && !s.naming && !s.listing
     }
 }

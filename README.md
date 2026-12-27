@@ -75,10 +75,11 @@ Notes/
 
 - **Names:** a note's file is renamed when its first line changes. Files you named yourself keep their
   names.
-- **Folders:** make folders and move notes with your file manager, and the list follows when you come
-  back to BloodNote. A folder shows up once there is a note in it. New notes are loose ones, unless you
-  press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>, which puts them beside the open note. Hidden
-  folders, and links to folders, are left out.
+- **New notes and folders:** use **+ Note** and **+ Folder** above the list. Write `Travel/Italy` to make a
+  folder in a folder. To start a note in a folder, point at the folder and click its **+**.
+- **Changing folders:** an empty folder has a **×** that removes it. To rename a folder or move notes, use
+  your file manager, and the list follows when you come back to BloodNote. Hidden folders, links to
+  folders, and folders that only hold other files, such as pictures, are left out.
 - **Trash:** <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> brings back what you deleted since starting the
   app. For older notes, move the file out of `.trash` yourself. It has the same folders as your notes.
 - **Another folder:** set `BLOODNOTE_DIR` to its path.
@@ -194,7 +195,7 @@ blood build -o build/bloodnote
 
 | Press | To |
 |---|---|
-| <kbd>Ctrl</kbd> <kbd>N</kbd> | New note |
+| <kbd>Ctrl</kbd> <kbd>N</kbd> | New note, like **+ Note** above the list |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> | New note in the same folder as the open one |
 | <kbd>Ctrl</kbd> <kbd>P</kbd> | Find a note by any words in it |
 | <kbd>Ctrl</kbd> <kbd>F</kbd> | Find words in the open note. <kbd>Enter</kbd> goes to the next place, <kbd>Shift</kbd> <kbd>Enter</kbd> to the one before |

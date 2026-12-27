@@ -5,6 +5,9 @@ const PANEL: f32 = 248.0
 const ROW_H: f32 = 36.0
 /// Lines the first title up with the first line of the page.
 const LIST_ABOVE: f32 = 87.0
+/// The strip with the buttons, which stays in place over the titles. With the field for a folder's
+/// name below it, it reaches down to the first title.
+const HEAD: f32 = 51.0
 const LIST_BELOW: f32 = 48.0
 /// The least room worth leaving the page beside the list. With less, the list covers the page.
 const PAGE_MIN: f32 = 480.0
@@ -22,6 +25,8 @@ pub struct Row {
     /// The note's file or the folder's path, or nothing for a page without a file.
     name: str
     folder: bool = false
+    /// A folder with nothing in it.
+    empty: bool = false
     /// How many folders it is in.
     depth: u64 = 0
 }
@@ -38,6 +43,7 @@ pub struct Entry {
     from: str = ""
     folder: bool = false
     open: bool = false
+    empty: bool = false
     depth: u64 = 0
 }
 
@@ -75,7 +81,10 @@ pub fn State.choose_list(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.e
 
 /// Reads the notes folder again. If that fails, the list stays as it was.
 pub fn State.restock(mut s: State) needs { std.sys.Fs } {
-    if try { bloodnote.library.recent(s.note.dir)? } is .Ok(names) { s.names = pinned_first(names, s.pins) }
+    if try { bloodnote.library.survey(s.note.dir)? } is .Ok(found) {
+        s.names = pinned_first(found.names, s.pins)
+        s.hollow = found.hollow.clone()
+    }
     s.relist()
 }
 
@@ -97,17 +106,25 @@ fn folder_key(folder: str) -> str {
 }
 
 /// Works out the rows of the list: the pinned notes, the notes in no folder, and then every folder
-/// with its notes and the folders in it, as far as they are open.
+/// with its notes and the folders in it, as far as they are open. Folders with nothing in them show too.
 pub fn State.relist(mut s: State) {
     let rows: Vec<Row> = []
     let top = s.held()
     for i in 0..top { rows.push(Row { name: s.names[i].clone() }) }
-    let rest: Vec<(str, str, str)> = []
+    let rest: Vec<(str, str, Option<str>)> = []
     // A page without a file has a row where its file will be: at the top of its folder.
-    if !s.names.contains(s.note.name) { rest.push((folder_key(s.note.folder), s.note.folder.clone(), "")) }
+    let filed = s.names.contains(s.note.name)
+    if !filed { rest.push((folder_key(s.note.folder), s.note.folder.clone(), .Some(""))) }
     for i in top..s.names.len() {
         let folder = bloodnote.library.folder_of(s.names[i])
-        rest.push((folder_key(folder), folder.clone(), s.names[i].clone()))
+        rest.push((folder_key(folder), folder.clone(), .Some(s.names[i].clone())))
+    }
+    let hollow: Vec<str> = []
+    for folder in s.hollow {
+        // The page that is open in a folder counts, even before it has a file.
+        if !filed && s.note.folder == folder { continue }
+        hollow.push(folder.clone())
+        rest.push((folder_key(folder), folder.clone(), .None))
     }
     // Notes in the same folder stay in order, last changed first.
     rest.sort_by { a, b => a.0.cmp(b.0) }
@@ -122,13 +139,13 @@ pub fn State.relist(mut s: State) {
             for part in folder.split("/") {
                 if path != "" { path.push("/") }
                 path.push(part)
-                if shown && !is_in(at, path) { rows.push(Row { name: path.clone(), folder: true, depth }) }
+                if shown && !is_in(at, path) { rows.push(Row { name: path.clone(), folder: true, empty: hollow.contains(path), depth }) }
                 shown = shown && s.unfolded.contains(path)
                 depth += 1
             }
             at = folder.clone()
         }
-        if shown { rows.push(Row { name: name.clone(), depth }) }
+        if shown && name is .Some(file) { rows.push(Row { name: file.clone(), depth }) }
     }
     s.lines = move rows
 }
@@ -164,7 +181,7 @@ pub fn State.entry(s: State, row: u64) -> Entry {
         let open = s.unfolded.contains(name)
         // A pinned note has its own row at the top.
         let here = !open && is_in(s.note.folder, name) && !s.pins.contains(s.note.name)
-        return Entry { label: bloodnote.library.leaf_of(name), name: name.clone(), here, folder: true, open, depth }
+        return Entry { label: bloodnote.library.leaf_of(name), name: name.clone(), here, folder: true, open, empty: s.lines[row].empty, depth }
     }
     if name == "" {
         let text = s.ed.buf.text
@@ -186,25 +203,19 @@ pub fn State.scroll_list(mut s: State, by: f32) {
 /// Whether the open note's title is on screen when the list is.
 fn State.sees_place(s: State) -> bool {
     let y = LIST_ABOVE + s.row_here().to_f32() * ROW_H - s.list_scroll
-    y + ROW_H > 0.0 && y < s.win_h
+    y + ROW_H > HEAD && y < s.win_h
 }
 
-/// Scrolls the list just enough to show the open note.
+/// Scrolls the list just enough to show the open note, with the title above it below the buttons.
 fn State.show_place(mut s: State) {
-    let row = s.row_here()
-    // The first title brings back the space above it.
-    if row == 0 {
-        s.list_scroll = 0.0
-        return
-    }
-    let y = LIST_ABOVE + row.to_f32() * ROW_H
-    if y - ROW_H < s.list_scroll { s.scroll_list(y - ROW_H - s.list_scroll) }
+    let y = LIST_ABOVE + s.row_here().to_f32() * ROW_H
+    if y - LIST_ABOVE < s.list_scroll { s.list_scroll = y - LIST_ABOVE }
     else if y + ROW_H * 2.0 > s.list_scroll + s.win_h { s.scroll_list(y + ROW_H * 2.0 - s.win_h - s.list_scroll) }
 }
 
 pub fn State.show_list(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     s.listing = on
-    if on { s.restock() }
+    if on { s.restock() } else { s.end_folder() }
     s.arrange()
     if on { s.show_place() }
 }
@@ -285,8 +296,13 @@ pub fn State.step(mut s: State, down: bool) needs { std.sys.Fs, bloodnote.editor
 /// A blank page, for a loose note or for one in the same folder as the open one. The note before it
 /// stays where it is.
 pub fn State.fresh(mut s: State, beside: bool = false) needs { std.sys.Fs, bloodnote.editor.Metrics } {
-    if !s.keep(true) { return }
     let folder: str = if beside { s.note.folder.clone() } else { "" }
+    s.start_page(folder)
+}
+
+/// A blank page for a note in `folder`.
+fn State.start_page(mut s: State, folder: str) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if !s.keep(true) { return }
     s.turn_to_blank(folder)
     if s.listing && s.covers() { s.show_list(false) }
     s.show_place()

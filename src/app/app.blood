@@ -42,6 +42,7 @@ pub enum Msg {
     PickMove { down: bool }
     DoMove
     DoMoveAt(u64)
+    ScrollMoves(f32)
     /// Open or close this folder in the list.
     Fold(str)
     /// Open the next note down the list, or up.
@@ -73,6 +74,11 @@ pub enum Msg {
     LookFor(ui.FieldChange)
     ReplaceWith(ui.FieldChange)
     NextMatch { down: bool }
+    /// The same with the mouse, which takes the keyboard away from the fields.
+    ClickMatch { down: bool }
+    ClickReplace { all: bool }
+    /// Go to one of the two fields in the bar.
+    LookupField { replace: bool }
     ReplaceOne
     ReplaceAll
     /// Pin the open note to the top of the list, or let it go.
@@ -81,8 +87,8 @@ pub enum Msg {
     CountWords
     /// Copy the open note's path and reveal its folder.
     RevealNote
-    /// Retry an async clipboard operation.
-    RetryClip
+    /// Try the clipboard again for the wait with this number.
+    RetryClip(u64)
     /// The notice with this number has been up long enough.
     Hush(u64)
     FlipTheme
@@ -131,6 +137,12 @@ pub struct State {
     wants_list: bool = false
     /// The settings file, or nothing when there is no place for one.
     settings: str = ""
+    /// The app was started with another folder than the usual one, whose list and last note stay as they are.
+    visiting: bool = false
+    /// Another window has this folder open.
+    shared: bool = false
+    /// The settings as this window had them when it last read or kept them.
+    stored: bloodnote.settings.Settings = bloodnote.settings.Settings {}
     /// The writer has been told that settings can't be kept.
     forgetful: bool = false
     list_scroll: f32 = 0.0
@@ -142,6 +154,11 @@ pub struct State {
     unfolded: Vec<str> = []
     /// The folders with nothing in them.
     hollow: Vec<str> = []
+    /// For a single file from anywhere, the list only has the notes beside it, and those in folders that
+    /// were made or opened since. Looking through everything there could take very long.
+    near: Option<Vec<str>> = .None
+    /// The notes folder may have changed since it was read.
+    stale: bool = false
     /// The field for a new or renamed folder's name is up.
     naming: bool = false
     renaming_folder: str = ""
@@ -150,6 +167,7 @@ pub struct State {
     moving: bool = false
     move_field: ui.TextField = ui.TextField {}
     move_pick: u64 = 0
+    move_top: f32 = 0.0
     /// The files of the pinned notes, also of those that are away.
     pins: Vec<str> = []
     parked: Vec<Parked> = []
@@ -168,8 +186,9 @@ pub struct State {
     sought: str = ""
     /// Paragraph Focus Mode: dims non-active paragraphs while writing.
     focus_mode: bool = false
-    /// Async clipboard retry in flight.
+    /// What waits for a busy clipboard, and how often something had to.
     clip_pending: Option<PendingClip> = .None
+    clip_waits: u64 = 0
     /// How the page is set.
     ty: bloodnote.editor.Typeset = bloodnote.editor.Typeset {}
     /// The font the writer chose, and whether this computer lacks it.
@@ -297,7 +316,7 @@ pub fn State.focus(mut s: State, on: bool) needs { std.sys.Fs, bloodnote.editor.
         }
     }
     if on && !s.focused {
-        if s.listing { s.restock() }
+        if s.listing { s.restock() } else { s.stale = true }
         s.see_pictures(true)
     }
     s.focused = on
@@ -324,7 +343,8 @@ pub fn State.flip_focus(mut s: State) needs { std.sys.Fs } {
 fn State.remember(mut s: State) needs { std.sys.Fs } {
     if s.settings == "" { return }
     let custom_size = s.win_w != W || s.win_h != H
-    let now = bloodnote.settings.Settings {
+    let there = bloodnote.settings.found(s.settings)
+    let mine = bloodnote.settings.Settings {
         paper: !s.theme.dark
         list: s.wants_list
         focus: s.focus_mode
@@ -336,9 +356,19 @@ fn State.remember(mut s: State) needs { std.sys.Fs } {
         pins: s.pins.clone()
         unfolded: s.unfolded.clone()
     }
-    if try { bloodnote.settings.write(s.settings, now)? } is .Err(e) && !s.forgetful && !s.alarm {
-        s.forgetful = true
-        s.tell("Can't remember this for next time: ${e.kind.message()}", false)
+    let now = if there is .Some(t) { bloodnote.settings.merged(mine, s.stored, t) } else { mine.clone() }
+    if s.visiting {
+        let usual = there ?? bloodnote.settings.Settings {}
+        now.last = usual.last.clone()
+        now.pins = usual.pins.clone()
+        now.unfolded = usual.unfolded.clone()
+    }
+    match try { bloodnote.settings.write(s.settings, now)? } {
+        .Ok(_) => s.stored = move mine
+        .Err(e) => if !s.forgetful && !s.alarm {
+            s.forgetful = true
+            s.tell("Can't remember this for next time: ${e.kind.message()}", false)
+        }
     }
 }
 
@@ -390,7 +420,10 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
     let naming = s.naming
     if s.naming && (msg is .New | .NewBeside | .NewIn(_) | .DropFolder(_) | .MoveNote | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Lookup | .Replace | .Show(_)) { s.end_folder() }
     match msg {
-        .Start => cmds.focus(editor_id())
+        .Start => {
+            cmds.focus(editor_id())
+            if s.shared { s.mention("Another BloodNote window has this folder open") }
+        }
         .Editor(ev) => {
             // A click on the page puts away a list that covers it.
             if ev.kind is .Down { .. } && s.listing && s.covers() { s.show_list(false) }
@@ -455,9 +488,10 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             cmds.focus(editor_id())
         }
         .MoveQuery(change) => {
-            if s.move_field.apply_change(change) is .Changed | .Cut { s.move_pick = 0 }
+            if s.move_field.apply_change(change) is .Changed | .Cut { s.first_choice() }
         }
         .PickMove { down } => s.pick_move(down)
+        .ScrollMoves(by) => s.roll_moves(by)
         .DoMove => {
             let i = s.move_pick
             s.apply_move(i)
@@ -483,7 +517,10 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             s.choose_list(on)
             cmds.focus(editor_id())
         }
-        .HideList => if s.listing { s.choose_list(false) }
+        .HideList => if s.listing {
+            s.choose_list(false)
+            cmds.focus(editor_id())
+        }
         .Rest => {
             if s.looking && !s.naming { s.lookup_focused = true }
             cmds.focus(if s.naming { folder_id() } else if s.looking { if s.lookup_on_replace { replace_id() } else { lookup_id() } } else { editor_id() })
@@ -537,12 +574,24 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             let _ = s.lookup.replace_field.apply_change(change)
         }
         .NextMatch { down } => s.next_match(down)
+        .ClickMatch { down } => {
+            s.next_match(down)
+            s.lookup_field(false, mut cmds)
+        }
+        .ClickReplace { all } => {
+            if all { s.replace_all() } else { s.replace_one() }
+            s.lookup_field(true, mut cmds)
+        }
+        .LookupField { replace } => {
+            s.lookup_field(replace, mut cmds)
+            if s.lookup_on_replace { s.lookup.replace_field.select_all() } else { s.lookup.field.select_all() }
+        }
         .ReplaceOne => s.replace_one()
         .ReplaceAll => s.replace_all()
         .Pin => s.flip_pin()
         .CountWords => s.count_words()
         .RevealNote => s.reveal_note()
-        .RetryClip => s.retry_clip(mut cmds)
+        .RetryClip(n) => s.retry_clip(n, mut cmds)
         .Hush(n) => if n == s.notices && !s.alarm { s.notice = "" }
         .FlipTheme => s.flip_theme()
         .FlipFocus => s.flip_focus()

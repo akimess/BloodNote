@@ -44,9 +44,13 @@ fn strip_lead(s: str) -> str {
 }
 
 /// Reads the settings. Whatever is missing or unclear is left as it is on a first start.
-pub fn read(path: str) -> Settings needs { std.sys.Fs } {
+pub fn read(path: str) -> Settings needs { std.sys.Fs } { found(path) ?? Settings {} }
+
+/// The settings in the file, or nothing if there are none or it can't be read.
+pub fn found(path: str) -> Option<Settings> needs { std.sys.Fs } {
     let out = Settings {}
     let raw = std.sys.Fs.read_text(path) ?? ""
+    if std.text.trim(raw) == "" { return .None }
     let text: str = if raw.starts_with("\u{feff}") { raw[3..raw.len()].clone() } else { raw }
     for line in text.lines() {
         let stripped = strip_cr(line)
@@ -77,6 +81,38 @@ pub fn read(path: str) -> Settings needs { std.sys.Fs } {
         if after(raw_line, "pinned = ") is .Some(name) && !out.pins.contains(name) { out.pins.push(name) }
         if after(raw_line, "folder = ") is .Some(name) && !out.unfolded.contains(name) { out.unfolded.push(name) }
     }
+    .Some(out)
+}
+
+/// What to keep when a window has `mine`, had `before` the last time, and finds `there` in the file. Another
+/// window may have written that, so only what has changed here is changed there. The size of the window
+/// and the last note are those of the window that was used last.
+pub fn merged(mine: Settings, before: Settings, there: Settings) -> Settings {
+    Settings {
+        paper: if mine.paper != before.paper { mine.paper } else { there.paper }
+        list: if mine.list != before.list { mine.list } else { there.list }
+        focus: if mine.focus != before.focus { mine.focus } else { there.focus }
+        font: if mine.font != before.font { mine.font.clone() } else { there.font.clone() }
+        ty: bloodnote.editor.Typeset {
+            size: if mine.ty.size != before.ty.size { mine.ty.size } else { there.ty.size }
+            spacing: if mine.ty.spacing != before.ty.spacing { mine.ty.spacing } else { there.ty.spacing }
+            width: if mine.ty.width != before.ty.width { mine.ty.width } else { there.ty.width }
+        }
+        win_w: mine.win_w
+        win_h: mine.win_h
+        last: mine.last.clone()
+        pins: merged_names(mine.pins, before.pins, there.pins)
+        unfolded: merged_names(mine.unfolded, before.unfolded, there.unfolded)
+    }
+}
+
+/// The same for a list of names: what came or went here also comes or goes there.
+fn merged_names(mine: Vec<str>, before: Vec<str>, there: Vec<str>) -> Vec<str> {
+    if mine == before { return there.clone() }
+    if there == before { return mine.clone() }
+    let out: Vec<str> = []
+    for n in there { if mine.contains(n) || !before.contains(n) { out.push(n.clone()) } }
+    for n in mine { if !before.contains(n) && !there.contains(n) { out.push(n.clone()) } }
     out
 }
 

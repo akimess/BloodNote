@@ -28,7 +28,7 @@ priv fn send(mut w: ui.Scene<Msg>, mut s: State, ev: ui.Input) {
                 .Rest => s.notice = "rest"
                 .EndFind => s.end_search()
                 .EndLookup => s.end_lookup()
-                .NextMatch { down } => s.next_match(down)
+                .NextMatch { down } | .ClickMatch { down } => s.next_match(down)
                 .ScrollHits(by) => s.roll_hits(by)
                 .OpenHit(i) => { s.note.name = s.find.hits[i].name.clone(); s.end_search() }
                 .Show(p) => provide { Fonts.Here } { s.show_pane(p) }
@@ -359,5 +359,121 @@ test "a folder's row has signs with clicks of their own" {
         send(mut w, mut s, .Move { x, y })
         click(mut w, mut s, x, y)
         assert s.notice == want
+    }
+}
+
+/// The app with what its window has asked for.
+struct Live { s: State, sent: Vec<Msg> = [] }
+
+/// Sends something to the window, and does what the app does about it.
+priv fn live(mut w: ui.Scene<Msg>, mut app: Live, ev: ui.Input) needs { ui.WindowHost, Clipboard, Browser, Fonts, Easel, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
+    w.input_with(mut app, ev, { app, mut v => draw(app.s, mut v) }, { mut app, move m, move c => app.sent.push(move m); move c })
+    let sh = ui.FakeShell {}
+    let cmds = ui.Cmds.new<Msg>()
+    for m in std.mem.replace(mut app.sent, []) { update(mut app.s, m.clone(), mut cmds) }
+    w.invalidate()
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, { app, mut v => draw(app.s, mut v) })
+    let to: Option<ui.Id> = .None
+    cmds.drain { move e => if e is .Focus { key } { to = .Some(key) } }
+    if to is .Some(id) { w.input_with(mut app, .Focus { id }, { app, mut v => draw(app.s, mut v) }, { mut _, move _, move c => move c }) }
+}
+
+priv fn press(key: ui.KeyIn, ctrl: bool, shift: bool) -> ui.Input { .Key { key, mods: ui.Mods { cmd: ctrl, shift } } }
+
+test "in the bar for replacing words, typing always goes into one of its two fields" {
+    provide { ui.WindowHost, std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Clipboard.Busy(0), Browser.Note, Fonts.Here, Easel.Note } {
+        let s = page(0)
+        s.ed.type_text("tea and tea and tea")
+        let app = Live { s: move s }
+        let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, { app, mut v => draw(app.s, mut v) })
+        live(mut w, mut app, .Focus { id: editor_id() })
+        live(mut w, mut app, press(.Char { ch: 'h' }, true, false))
+        assert app.s.replacing && w.focused() == lookup_id()
+        live(mut w, mut app, .Commit { text: "tea" })
+        assert app.s.lookup.field.value == "tea" && app.s.tally().contains("3")
+        // Ctrl+Enter replaces nothing before there was a chance to say with what.
+        live(mut w, mut app, press(.Enter, true, false))
+        assert w.focused() == replace_id() && app.s.ed.buf.text == "tea and tea and tea"
+        live(mut w, mut app, press(.Tab, false, false))
+        assert w.focused() == lookup_id()
+        live(mut w, mut app, press(.Tab, false, false))
+        assert w.focused() == replace_id()
+        live(mut w, mut app, .Commit { text: "milk" })
+        assert app.s.lookup.replace_field.value == "milk"
+        live(mut w, mut app, press(.Tab, false, true))
+        assert w.focused() == lookup_id()
+        // The mouse on an arrow or a word leaves the keyboard in a field too.
+        let right = 960.0 - LOOKUP_GAP
+        live(mut w, mut app, .Down { x: right - 6.0 - LOOKUP_BTN * 0.5, y: LOOKUP_GAP + LOOKUP_H * 0.5 })
+        live(mut w, mut app, .Up { x: right - 6.0 - LOOKUP_BTN * 0.5, y: LOOKUP_GAP + LOOKUP_H * 0.5 })
+        assert w.focused() == lookup_id() && app.s.picked() is .Some(_)
+        live(mut w, mut app, .Down { x: right - 70.0, y: LOOKUP_GAP + LOOKUP_H * 1.5 })
+        live(mut w, mut app, .Up { x: right - 70.0, y: LOOKUP_GAP + LOOKUP_H * 1.5 })
+        assert w.focused() == replace_id() && std.text.contains(app.s.ed.buf.text, "milk") && app.s.lookup.at.len() == 2
+        live(mut w, mut app, press(.Enter, true, false))
+        assert app.s.ed.buf.text == "milk and milk and milk" && w.focused() == replace_id()
+        live(mut w, mut app, press(.Escape, false, false))
+        assert !app.s.looking && w.focused() == editor_id()
+        // With a word selected, the field for the new word is ready at once.
+        app.s.ed.buf.select(0, 4)
+        live(mut w, mut app, press(.Char { ch: 'h' }, true, false))
+        assert app.s.lookup.field.value == "milk" && w.focused() == replace_id()
+        // Without that second field, Tab stays in the first.
+        live(mut w, mut app, press(.Char { ch: 'f' }, true, false))
+        live(mut w, mut app, press(.Tab, false, false))
+        assert !app.s.replacing && w.focused() == lookup_id()
+    }
+}
+
+test "the place to move to that is clicked after scrolling is the one the note goes to" {
+    provide { ui.WindowHost, std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Clipboard.Busy(0), Browser.Note, Fonts.Here, Easel.Note } {
+        for i in 10..40u64 { std.sys.Fs.make_dir_all("/notes/F${i}")? }
+        std.sys.write_text("/notes/A.md", "A")?
+        let s = page(0)
+        s.restock()
+        s.open_note("A.md")
+        s.start_move()
+        let app = Live { s: move s }
+        let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, { app, mut v => draw(app.s, mut v) })
+        let y = FINDER_TOP + FIELD_H + 6.0 + HIT_H * 2.5
+        live(mut w, mut app, .Wheel { x: 480.0, y, dy: HIT_H * 2.0 })
+        assert app.s.first_move() == 6
+        live(mut w, mut app, .Down { x: 480.0, y })
+        live(mut w, mut app, .Up { x: 480.0, y })
+        assert !app.s.moving && app.s.note.name == "F18/A.md" && w.focused() == editor_id()
+    }
+}
+
+test "a second window says so when it starts, and the message goes away by itself" {
+    provide { ui.WindowHost, std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Clipboard.Busy(0), Browser.Note, Fonts.Here, Easel.Note } {
+        let s = page(3)
+        s.shared = true
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .Start, mut cmds)
+        assert s.notice.starts_with("Another BloodNote window")
+        let number = s.notices
+        update(mut s, .Hush(number), mut cmds)
+        assert s.notice == ""
+    }
+}
+
+test "after a click beside a list that covers the page, typing goes into the note" {
+    provide { ui.WindowHost, std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Clipboard.Busy(0), Browser.Note, Fonts.Here, Easel.Note } {
+        let s = page(3)
+        s.win_w = 500.0
+        let app = Live { s: move s }
+        let w = ui.Scene.open<Msg>(1024, 500.0, 680.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, { app, mut v => draw(app.s, mut v) })
+        live(mut w, mut app, .Focus { id: editor_id() })
+        live(mut w, mut app, press(.Char { ch: '\\' }, true, false))
+        assert app.s.listing && app.s.covers()
+        live(mut w, mut app, .Down { x: 480.0, y: 300.0 })
+        live(mut w, mut app, .Up { x: 480.0, y: 300.0 })
+        assert !app.s.listing && w.focused() == editor_id()
     }
 }

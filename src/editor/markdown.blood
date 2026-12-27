@@ -149,7 +149,15 @@ pub struct Span { start: u64, end: u64, style: u8 }
 
 /// A link in a line, with everything that belongs to it, and the part of it that says where it goes.
 @derive(Copy, Eq, Show)
-struct Link { start: u64, end: u64, to: u64, to_end: u64, picture: bool = false }
+struct Link {
+    start: u64
+    end: u64
+    to: u64
+    to_end: u64
+    picture: bool = false
+    /// A picture on the web. It isn't drawn, but opens like a link.
+    web: bool = false
+}
 
 /// Stars, underscores or tildes in a row, which may open or close a style.
 @derive(Copy)
@@ -202,12 +210,12 @@ fn may_have_style(line: str, from: u64) -> bool {
 /// Where the address of each picture in the line starts and ends. `from` is the marker's end.
 priv fn pictures(line: str, from: u64) -> Vec<(u64, u64)> { inline_parts(line, from).1 }
 
-/// Where the link around byte `off` goes, as it is written in the line. Pictures are not links.
+/// Where the link around byte `off` goes, as it is written in the line. Only pictures on the web are links.
 pub fn link_at(line: str, from: u64, off: u64) -> Option<str> {
     let found: Option<str> = .None
     // A link's own text can hold an address too. The whole link comes later and counts.
     for l in read_inline(line, from).links {
-        if !l.picture && off >= l.start && off < l.end { found = .Some(line[l.to..l.to_end].clone()) }
+        if (!l.picture || l.web) && off >= l.start && off < l.end { found = .Some(line[l.to..l.to_end].clone()) }
     }
     found
 }
@@ -271,10 +279,12 @@ fn read_inline(line: str, from: u64) -> Inline {
             let end = i + 1
             if (try open.pop()).ok() is .Some((at, picture, run_from)) && target(line, i + 1) is .Some((to, to_end, past)) {
                 let text = at + if picture { 2 } else { 1 }
+                let there: str = if picture { line[to..to_end].clone() } else { "" }
+                let web = address(there) is .Some(_)
                 paint(mut style, at, text, MARK)
-                if !picture { paint(mut style, text, i, LINK) }
+                if !picture || web { paint(mut style, text, i, LINK) }
                 paint(mut style, i, past, MARK)
-                links.push(Link { start: at, end: past, to, to_end, picture })
+                links.push(Link { start: at, end: past, to, to_end, picture, web })
                 // Emphasis inside a link or picture alt cannot pair with delimiters outside it.
                 if run_from < runs.len() {
                     let inner: Vec<Run> = []
@@ -488,18 +498,40 @@ pub fn address(raw: str) -> Option<str> {
         if opens_with(raw, 0, head) {
             if raw.len() <= head.len() { return .None }
             let first = raw.byte(head.len())
-            if !std.text.is_ascii_alnum(first) && first != '[' { return .None }
+            if !starts_name(first) && first != '[' { return .None }
             return .Some(raw.clone())
         }
     }
-    if opens_with(raw, 0, "mailto:") { return if raw.len() > 7 && is_email(raw[7..raw.len()]) { .Some(raw.clone()) } else { .None } }
+    if opens_with(raw, 0, "mailto:") { return if is_mail(raw[7..raw.len()]) { .Some(raw.clone()) } else { .None } }
     if opens_with(raw, 0, "www.") {
         if raw.len() <= 5 { return .None }
         let rest = raw[4..raw.len()]
-        if !std.text.is_ascii_alnum(rest.byte(0)) || !std.text.contains(rest, ".") { return .None }
+        if !starts_name(rest.byte(0)) || !std.text.contains(rest, ".") { return .None }
         return .Some("https://${raw}")
     }
     if is_email(raw) { .Some("mailto:${raw}") } else { .None }
+}
+
+/// Whether the name of a website can start like this: with a letter of any alphabet, or a digit.
+fn starts_name(c: u8) -> bool { std.text.is_ascii_alnum(c) || c >= 128 }
+
+/// Whether this can follow `mailto:`: one or more people, and maybe a subject and a text. Anything else
+/// after the `?` is refused, because some mail programs attach a file if a link says so.
+fn is_mail(raw: str) -> bool {
+    let end: u64 = 0
+    while end < raw.len() && raw.byte(end) != '?' { end += 1 }
+    let people: str = raw[0..end].clone()
+    let rest: str = if end < raw.len() { raw[end + 1..raw.len()].clone() } else { "" }
+    if people == "" && rest == "" { return false }
+    // Without anyone, the mail program asks whom to write to.
+    if people != "" { for one in people.split(",") { if !is_email(one) { return false } } }
+    if rest == "" { return true }
+    for part in rest.split("&") {
+        let known = false
+        for name in ["subject=", "body=", "cc=", "bcc=", "to="] { if opens_with(part, 0, name) { known = true } }
+        if !known { return false }
+    }
+    true
 }
 
 fn is_email(raw: str) -> bool {
@@ -519,7 +551,7 @@ fn is_email(raw: str) -> bool {
             if label == 0 { return false }
             dots += 1
             label = 0
-        } else if std.text.is_ascii_alnum(c) || c == '-' {
+        } else if starts_name(c) || c == '-' {
             label += 1
         } else {
             return false

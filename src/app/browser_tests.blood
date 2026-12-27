@@ -35,3 +35,32 @@ test "web links open, and a link that can't says so" {
         assert s.notice.starts_with("Path copied:") && (std.sys.Fs.read_text("/revealed") ?? "").ends_with("Rome.md")
     }
 }
+
+test "after a link to another note, the bar replaces nothing at the old places" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, Browser.Note } {
+        std.sys.Fs.make_dir_all(NOTES)?
+        std.sys.write_text("/notes/A.md", "tea tea [b](B.md)")?
+        std.sys.write_text("/notes/B.md", "Bee and other words")?
+        let s = blank()
+        s.open_note("A.md")
+        s.start_replace()
+        look(mut s, "tea")
+        s.lookup.replace_field.set("X")
+        assert s.lookup.at.len() == 2
+        s.follow("B.md")
+        assert s.note.name == "B.md" && !s.looking && s.lookup.at.len() == 0
+        s.replace_all()
+        s.replace_one()
+        assert s.ed.buf.text == "Bee and other words"
+    }
+}
+
+test "Windows gets addresses the way it reads them" {
+    let ends: Vec<u16> = [0x61, 0xd83c, 0xdf1e, 0]
+    assert utf16_z("a🌞") == ends
+    if !(std.os.target() is .Windows) { return }
+    provide { WinShell } {
+        // 2 says that there is no such file. If the texts went over wrongly, it would be something else.
+        assert WinShell.open(0, utf16_z("open"), utf16_z("C:\\bloodnote no such file.txt"), 0, 0, 1) == 2
+    }
+}

@@ -46,11 +46,17 @@ pub struct Picture {
 /// The file that a picture's address means, seen from the notes folder, or nothing if the address is
 /// not a picture on this computer.
 fn picture_file(address: str) -> Option<str> {
+    let file = local_file(address)?
+    let low = std.text.lower(file)
+    for end in [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"] { if low.ends_with(end) { return .Some(file) } }
+    .None
+}
+
+/// The file on this computer that an address in a note means, or nothing if it leads anywhere else.
+fn local_file(address: str) -> Option<str> {
     let a = unescaped(address)
     let low = std.text.lower(a)
-    let known = false
-    for end in [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"] { if low.ends_with(end) { known = true } }
-    if !known || std.text.contains(a, "://") || low.starts_with("data:") || low.starts_with("file:") { return .None }
+    if a == "" || std.text.contains(a, "://") || low.starts_with("data:") || low.starts_with("file:") { return .None }
     // On Windows, two slashes lead to other computers, and merely asking those for a file tells them
     // who is asking.
     if a.len() > 1 && is_slash(a.byte(0)) && is_slash(a.byte(1)) { return .None }
@@ -92,6 +98,25 @@ fn unescaped(address: str) -> str {
         i += 1
     }
     std.text.from_utf8(out) ?? address
+}
+
+/// The address that means `path`: `unescaped` the other way round.
+fn escaped(path: str) -> str {
+    let out = std.text.replace(path, "%", "%25")
+    for (sign, code) in [(" ", "%20"), ("(", "%28"), (")", "%29"), ("<", "%3C"), (">", "%3E"), ("\\", "%5C"), ("\"", "%22"), ("#", "%23"), ("?", "%3F")] {
+        out = std.text.replace(out, sign, code)
+    }
+    out
+}
+
+/// How a picture beside the note is written in it.
+fn picture_link(says: str, file: str) -> str {
+    let text = std.text.replace(says, "\\", "\\\\")
+    for sign in ["[", "]", "*", "`", "<"] { text = std.text.replace(text, sign, "\\${sign}") }
+    let to = escaped(file)
+    // Points keep a name with spaces easy to read, if there is nothing else in it to look out for.
+    if to != file && to == std.text.replace(file, " ", "%20") { to = "<${file}>" }
+    "![${text}](${to})"
 }
 
 fn hex(c: u8) -> Option<u8> {
@@ -286,7 +311,8 @@ pub fn State.see_pictures(mut s: State, again: bool) needs { std.sys.Fs } {
         } else { now.push(move p) }
     }
     for p in old { if p.image != 0 { s.spent.push(p.image) } }
-    let changed = news || now.len() != old.len()
+    // Looking again also gives the pictures their room again: the page may have been laid out anew since.
+    let changed = again || news || now.len() != old.len()
     s.pictures = move now
     if changed { s.hang_pictures() }
 }

@@ -101,3 +101,21 @@ fn protect(path: str, on: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.close(move fd)?
     if done is .Err(e) { fail e }
 }
+
+test "a window only changes in the file what was changed in that window" {
+    let before = Settings { pins: ["A.md", "B.md"], unfolded: ["Work"], last: "A.md" }
+    // Another window has pinned C, let go of A, and changed the theme and the width.
+    let there = Settings { paper: true, ty: bloodnote.editor.Typeset { width: .More }, pins: ["B.md", "C.md"], unfolded: ["Work", "Trips"], last: "C.md", win_w: 1200, win_h: 800 }
+    let still = merged(before, before, there)
+    assert still == Settings { last: "A.md", win_w: 0, win_h: 0, ..there.clone() }
+    // This one has pinned D, renamed B, closed a folder, and made the text larger.
+    let mine = Settings { list: true, ty: bloodnote.editor.Typeset { size: 20 }, pins: ["A.md", "Bee.md", "D.md"], unfolded: [], last: "D.md", win_w: 900, win_h: 700 }
+    let all = merged(mine, before, there)
+    assert all.paper && all.list && all.ty.size == 20 && all.ty.width is .More
+    assert all.pins == ["C.md", "Bee.md", "D.md"] && all.unfolded == ["Trips"]
+    assert all.last == "D.md" && all.win_w == 900
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/empty.txt", " \n")?
+        assert found("/empty.txt") is .None && found("/nothing.txt") is .None
+    }
+}

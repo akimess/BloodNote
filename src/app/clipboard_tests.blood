@@ -15,6 +15,7 @@ layer Clipboard.Busy(ready: u64): Clipboard needs { std.sys.Fs, std.sys.Clock } 
     fn get_image() -> Option<Vec<u8>> {
         if try { std.sys.Fs.read("/clipboard.png")? } is .Ok(bytes) { .Some(move bytes) } else { .None }
     }
+    fn has_image() -> bool { std.sys.Fs.exists("/clipboard.bmp") ?? false }
 }
 
 priv fn holds() -> str needs { std.sys.Fs } { bloodnote.editor.normalize(std.sys.Fs.read_text("/clipboard") ?? "(empty)") }
@@ -30,9 +31,9 @@ priv fn with_selected(text: str) -> State needs { bloodnote.editor.Metrics } {
 priv fn run_clip(mut s: State, want: bloodnote.editor.Want) needs { Clipboard, Browser, std.sys.Fs, bloodnote.editor.Metrics, std.sys.Clock } {
     let cmds = ui.Cmds.new<Msg>()
     s.carry_out_async(want, mut cmds)
-    while s.clip_pending is .Some(_) {
+    while s.clip_pending is .Some(p) {
         std.time.sleep(std.time.millis(PAUSE_MS))
-        s.retry_clip(mut cmds)
+        s.retry_clip(p.number, mut cmds)
     }
 }
 
@@ -144,5 +145,143 @@ test "pasting an image path or clipboard PNG saves it beside the note and insert
         let cmds = ui.Cmds.new<Msg>()
         provide { Clipboard.Busy(100000) } { s.carry_out_async(.Copy("hi"), mut cmds) }
         assert s.clip_pending is .Some(_)
+    }
+}
+
+/// Asks for something and tries once, like the app does at the press of a key.
+priv fn ask_clip(mut s: State, want: bloodnote.editor.Want) needs { Clipboard, Browser, std.sys.Fs, bloodnote.editor.Metrics } {
+    let cmds = ui.Cmds.new<Msg>()
+    s.carry_out_async(want, mut cmds)
+}
+
+/// The timer of what waits goes off.
+priv fn ring(mut s: State) needs { Clipboard, std.sys.Fs, bloodnote.editor.Metrics } {
+    let cmds = ui.Cmds.new<Msg>()
+    let number = s.clip_waits
+    s.retry_clip(number, mut cmds)
+}
+
+test "a cut that waits for the clipboard takes nothing else away" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
+        let s = with_selected("one two")
+        s.ed.buf.select(0, 3)
+        provide { Clipboard.Busy(100000) } { ask_clip(mut s, .Cut("one")) }
+        assert s.clip_pending is .Some(_)
+        // The writer selects something else before the clipboard is free.
+        s.ed.buf.select(4, 7)
+        provide { Clipboard.Busy(0) } { ring(mut s) }
+        assert s.ed.buf.text == "one two" && holds() == "(empty)" && s.clip_pending is .None
+        assert s.notice.starts_with("Not cut")
+        // Typing in between has the same effect.
+        s.ed.buf.select(0, 3)
+        provide { Clipboard.Busy(100000) } { ask_clip(mut s, .Cut("one")) }
+        s.ed.type_text("1")
+        s.ed.buf.select(0, 3)
+        provide { Clipboard.Busy(0) } { ring(mut s) }
+        assert s.ed.buf.text == "1 two" && holds() == "(empty)"
+    }
+}
+
+test "a paste that waits never lands in another note, but a copy still arrives" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
+        let s = with_selected("one")
+        s.note.name = "A.md"
+        std.sys.write_text("/clipboard", "tea")?
+        s.ed.buf.move_to(3, false)
+        provide { Clipboard.Busy(100000) } { ask_clip(mut s, .Paste) }
+        s.note.name = "B.md"
+        provide { Clipboard.Busy(0) } { ring(mut s) }
+        assert s.ed.buf.text == "one" && s.notice.starts_with("Not pasted")
+        provide { Clipboard.Busy(100000) } { ask_clip(mut s, .Copy("cake")) }
+        s.note.name = "C.md"
+        provide { Clipboard.Busy(0) } { ring(mut s) }
+        assert holds() == "cake" && s.ed.buf.text == "one"
+    }
+}
+
+test "of two things that wait for the clipboard, none is lost without a word" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
+        let s = with_selected("one two")
+        std.sys.write_text("/clipboard", "old")?
+        provide { Clipboard.Busy(100000) } {
+            ask_clip(mut s, .Copy("one"))
+            // This would paste what was copied before.
+            ask_clip(mut s, .Paste)
+            assert s.notice.starts_with("Not pasted") && s.clip_pending is .Some(p) && p.want is .Copy(_)
+            // Something newer to copy takes its place, and the timer of the first one does nothing.
+            let first = s.clip_waits
+            ask_clip(mut s, .Copy("two"))
+            assert s.clip_waits == first + 1
+            let cmds = ui.Cmds.new<Msg>()
+            s.retry_clip(first, mut cmds)
+            assert s.clip_pending is .Some(p) && p.tries == 1
+        }
+        provide { Clipboard.Busy(0) } { ring(mut s) }
+        assert holds() == "two" && s.clip_pending is .None
+        // What waits is done first if the clipboard is free by then.
+        provide { Clipboard.Busy(100000) } { ask_clip(mut s, .Copy("three")) }
+        s.ed.buf.move_to(7, false)
+        provide { Clipboard.Busy(0) } { ask_clip(mut s, .Paste) }
+        assert s.ed.buf.text == "one twothree"
+    }
+}
+
+test "a copied picture that can't be pasted is mentioned" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
+        let s = with_selected("tea")
+        std.sys.write_text("/clipboard.bmp", "x")?
+        provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
+        assert s.ed.buf.text == "tea" && s.notice.starts_with("Not pasted: copied pictures")
+        std.sys.write_text("/clipboard.png", "not a picture")?
+        provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
+        assert s.ed.buf.text == "tea" && s.notice.contains("damaged")
+    }
+}
+
+test "a picture comes from another program byte for byte" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.SystemProcess } {
+        // The first bytes of every PNG file, which are no text.
+        let png: [u8] = b"\x89PNG\r\n\x1a\n\x00\xff"
+        assert (output_of("printf '\\211PNG\\r\\n\\032\\n\\000\\377'", 100) ?? []) == png.to_vec()
+        assert (output_of("printf 'abcdef'", 3) ?? []).len() <= 3
+        // The second program gets its turn if the first is missing or has no picture.
+        assert (output_of("no-such-program 2> /dev/null || printf 'ok'", 100) ?? []).len() == 2
+        assert output_of("no-such-program 2> /dev/null", 100) is .None
+    }
+}
+
+test "a pasted path to another computer is only text" {
+    for no in ["//server/share/a.png", "\\\\server\\share\\a.png", "/\\server/a.png", "file:////server/share/a.png", "file://///server/a.png", "a.png", "img/a.png", "/a.png\n/b.png", ""] {
+        assert pasted_path(no) is .None
+    }
+    assert pasted_path(" /home/me/a b.png\n") == .Some("/home/me/a b.png") && pasted_path("file:///home/me/a%20b.png") is .Some(_)
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
+        std.sys.Fs.make_dir_all("/share")?
+        paint_file("/share/a.png", 4, 4)?
+        std.sys.write_text("/clipboard", "//share/a.png")?
+        let s = with_selected("")
+        provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
+        assert s.ed.buf.text == "//share/a.png" && !(std.sys.Fs.exists("/notes/a.png") ?? false)
+    }
+}
+
+test "in code, the path of a picture stays a path, and a copied picture stays out" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        paint_file("/tmp/a.png", 4, 4)?
+        std.sys.write_text("/clipboard", "/tmp/a.png")?
+        for (text, at, want) in [("```\nmagick \n```", 11u64, "```\nmagick /tmp/a.png\n```"), ("run `magick x` now", 12, "run `magick /tmp/a.pngx` now")] {
+            let s = with_selected(text)
+            s.ed.buf.move_to(at, false)
+            provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
+            assert s.ed.buf.text == want && !(std.sys.Fs.exists("/notes/a.png") ?? false)
+        }
+        std.sys.Fs.remove("/clipboard")?
+        paint_file("/clipboard.png", 4, 4)?
+        let s = with_selected("```\nx\n```")
+        s.ed.buf.move_to(5, false)
+        provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
+        assert s.ed.buf.text == "```\nx\n```" && s.notice.starts_with("Not pasted") && !(std.sys.Fs.exists("/notes/image.png") ?? false)
     }
 }

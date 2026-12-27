@@ -5,3 +5,68 @@ test "the fonts are looked for beside the program, on Windows and on Linux" {
     assert fonts_beside("build\\BloodNote.exe", .Windows) == "build\\fonts"
     assert fonts_beside("/opt/bloodnote/bloodnote", .Posix) == "/opt/bloodnote/fonts"
 }
+
+/// The folder and the note that the app starts with when `usual` is the notes folder and it is given `path`.
+priv fn started(usual: str, path: str) -> str needs { std.sys.Fs } {
+    let (dir, name) = cli_target(usual, [path.clone()])
+    "${dir} ${name ?? "-"}"
+}
+
+test "a path to start with opens that folder or note" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/Notes/Travel")?
+        std.sys.Fs.make_dir_all("/home/Work")?
+        for file in ["/home/Notes/Travel/Rome.md", "/home/Work/Plan.MD", "/home/Work/a.txt"] { std.sys.write_text(file, "x")? }
+        let usual = "/home/Notes"
+        let (dir, name) = cli_target(usual, [])
+        assert dir == usual && name is .None
+        for path in [" ", "/home/Notes/", "/home/Notes", "/home/Work/a.txt", "/home/none"] { assert started(usual, path) == "/home/Notes -" }
+        assert started(usual, "/home/Notes/Travel/Rome.md") == "/home/Notes Travel/Rome.md"
+        assert started(usual, "/home/Work") == "/home/Work -" && started(usual, "/home/Work/Plan.MD") == "/home/Work Plan.MD"
+        // A folder inside the usual one is another one.
+        assert started(usual, "/home/Notes/Travel") == "/home/Notes/Travel -"
+        // The usual folder may be a link to somewhere else.
+        std.sys.Fs.symlink("/home/Notes", "/home/Link")?
+        assert started("/home/Link", "/home/Notes/Travel/Rome.md") == "/home/Link Travel/Rome.md"
+        assert started("/home/Link", "/home/Notes") == "/home/Link -"
+    }
+}
+
+test "Windows paths lose what Windows puts before them, and lead to the right note" {
+    assert everyday("\\\\?\\C:\\Users\\me\\Notes") == "C:\\Users\\me\\Notes"
+    assert everyday("\\\\?\\UNC\\server\\share\\Notes") == "\\\\server\\share\\Notes"
+    assert everyday("C:\\Notes") == "C:\\Notes" && everyday("/home/me") == "/home/me"
+    let notes = "C:\\Users\\me\\Notes"
+    assert name_in(.Windows, notes, "C:\\Users\\me\\Notes\\Travel\\Rome.md") == .Some("Travel/Rome.md")
+    assert name_in(.Windows, notes, "C:\\Users\\me\\Rome.md") is .None
+    assert name_in(.Windows, notes, "D:\\Rome.md") is .None && name_in(.Windows, notes, notes) is .None
+    assert name_in(.Windows, "D:\\", "D:\\Rome.md") == .Some("Rome.md")
+    assert name_in(.Posix, "/notes", "/notes/..a.md") == .Some("..a.md") && name_in(.Posix, "/notes", "/a.md") is .None
+}
+
+test "only a window that is really open counts as another one" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        std.r#test.with_temp_dir("bloodnote") { root =>
+            let dir = std.path.join(root, "Notes")
+            let file = std.path.join(dir, ".bloodnote.lock")
+            // This is what a crash leaves behind.
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.write_text(file, "123\n")?
+            let (one, taken) = hold(dir)
+            assert one is .Some(_) && !taken
+            let (two, shared) = hold(dir)
+            assert two is .None && shared
+            // The second window leaves the mark of the first one alone.
+            let_go(dir, move two)
+            assert std.sys.Fs.exists(file) ?? false
+            let (three, still) = hold(dir)
+            assert still
+            let_go(dir, move three)
+            let_go(dir, move one)
+            assert !(std.sys.Fs.exists(file) ?? true)
+            let (four, again) = hold(dir)
+            assert !again
+            let_go(dir, move four)
+        }?
+    }
+}

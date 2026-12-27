@@ -10,8 +10,8 @@ propose another language or toolkit.
 
 Writing works (Markdown styling with to-do boxes and links, selection, clipboard, undo, two themes),
 and so do saving to plain `.md` files in the user's `Notes` folder and the folders in it, the list of notes
-at the side, with buttons above it for a new note and a new folder, pictures from this computer, quick search, finding words in the open note (Ctrl+F), pinned notes, a word count, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
-opens the note changed last, and remembers the settings, the list with its open folders, and the pins. Tables aren't drawn.
+at the side, with buttons above it for a new note and a new folder, pictures from this computer, quick search, finding and replacing words in the open note (Ctrl+F, Ctrl+H), moving notes and renaming folders, pinned notes, a word count, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
+opens the note that was open last, or else the one changed last, and remembers the settings, the window size, the list with its open folders, and the pins. Tables aren't drawn.
 
 **Set `BLOODNOTE_DIR` to a scratch folder whenever you run the app**, so tests never touch the user's
 real notes.

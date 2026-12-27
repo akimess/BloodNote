@@ -202,6 +202,7 @@ fn Editor.at_point(e: Editor, x: f32, y: f32) -> u64 needs { Metrics } {
     e.lay.hit(e.buf.text, x - e.left(), y - e.top())
 }
 
+/// The page stays where it is, so that the next click of two or three lands on the same word.
 fn Editor.press(mut e: Editor, x: f32, y: f32, clicks: u32, shift: bool) needs { Metrics } {
     let at = e.at_point(x, y)
     e.goal = .None
@@ -212,7 +213,6 @@ fn Editor.press(mut e: Editor, x: f32, y: f32, clicks: u32, shift: bool) needs {
         e.grab = .Paras { lo, hi }
         e.buf.select(lo, hi)
         e.leave_box()
-        e.reveal()
     } else if clicks == 2 {
         let s = e.lay.locate(at)
         let (rlo, rhi) = ui.edit_run(e.buf.text, s.at, e.lay.paras[s.para].len, at - s.at)
@@ -221,16 +221,15 @@ fn Editor.press(mut e: Editor, x: f32, y: f32, clicks: u32, shift: bool) needs {
         e.grab = .Words { lo, hi }
         e.buf.select(lo, hi)
         e.leave_box()
-        e.reveal()
     } else {
         e.grab = .Letters
         e.buf.move_to(at, shift)
-        e.reveal()
     }
 }
 
 fn Editor.drag(mut e: Editor, x: f32, y: f32) needs { Metrics } {
     let at = e.at_point(x, y)
+    let was = e.buf.sel
     match e.grab {
         .Off => return
         .Letters => e.buf.move_to(at, true)
@@ -250,7 +249,8 @@ fn Editor.drag(mut e: Editor, x: f32, y: f32) needs { Metrics } {
             e.leave_box()
         }
     }
-    e.reveal()
+    // A hand that shakes a little during a click is not dragging yet.
+    if e.buf.sel != was { e.reveal() }
 }
 
 /// Types or pastes `text` over the selection.

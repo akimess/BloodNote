@@ -177,8 +177,10 @@ fn Editor.mark(mut e: Editor, style: u8) needs { Metrics } {
             while before > p.0 && e.buf.text.byte(before - 1) == ' ' { before -= 1 }
             let after = s.hi
             while after < p.1 && e.buf.text.byte(after) == ' ' { after += 1 }
-            let has_before = all && has_plain_bytes(e.buf.text, s.start, s.end, s.prefix, p.0, before)
-            let has_after = all && has_plain_bytes(e.buf.text, s.start, s.end, s.prefix, after, p.1)
+            // Only the marks of this part may be selected. Then nothing in it stays apart, and all of it changes.
+            let cut = all && has_plain_bytes(e.buf.text, s.start, s.end, s.prefix, if s.lo > p.0 { s.lo } else { p.0 }, if s.hi < p.1 { s.hi } else { p.1 })
+            let has_before = cut && has_plain_bytes(e.buf.text, s.start, s.end, s.prefix, p.0, before)
+            let has_after = cut && has_plain_bytes(e.buf.text, s.start, s.end, s.prefix, after, p.1)
             if has_before || has_after {
                 if has_before { fixes.push(Fix { at: before, out: 0, with: mark.clone() }) }
                 else { fixes.push(Fix { at: p.0 - k, out: k, with: "" }) }
@@ -351,10 +353,49 @@ pub fn Editor.linked(e: Editor, raw: str) -> Option<Fix> {
     .None
 }
 
+/// Whether the cursor or the start of the selection is in code, where Markdown isn't read.
+pub fn Editor.in_code(e: Editor) -> bool {
+    let s = e.lay.locate(e.buf.sel.lo())
+    let p = e.lay.paras[s.para]
+    if p.kind is .Code | .Fence { return true }
+    let off = e.buf.sel.lo() - s.at
+    let before = false
+    let after = false
+    for x in spans(e.buf.text[s.at..s.at + p.len], p.prefix) {
+        if x.style & CODE == 0 { continue }
+        if x.start < off && off <= x.end { before = true }
+        if x.start <= off && off < x.end { after = true }
+    }
+    before && after
+}
+
 /// Puts that link in, with the cursor after it.
 pub fn Editor.put_link(mut e: Editor, f: Fix) needs { Metrics } {
     let end = f.at + f.with.len()
     e.make([Fix { at: f.at, out: f.out, with: f.with.clone() }], end, end)
+}
+
+/// Where the addresses of all links and pictures are in the text, in order.
+pub fn Editor.addresses(e: Editor) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let start: u64 = 0
+    for p in e.lay.paras {
+        if !(p.kind is .Code | .Fence | .Rule) {
+            for l in read_inline(e.buf.text[start..start + p.len], p.prefix).links { if l.to_end > l.to { out.push((start + l.to, start + l.to_end)) } }
+        }
+        start += p.len + 1
+    }
+    out.sort_by { a, b => a.0.cmp(b.0) }
+    out
+}
+
+/// Changes addresses, which stand in order, as one step. The cursor and the page stay where they are.
+pub fn Editor.readdress(mut e: Editor, fixes: Vec<Fix>) needs { Metrics } {
+    let scroll = e.scroll
+    let anchor = moved(fixes, e.buf.sel.anchor, true)
+    let caret = moved(fixes, e.buf.sel.caret, true)
+    e.make(fixes, anchor, caret)
+    e.scroll_to(scroll)
 }
 
 /// Replaces every non-overlapping match in `at` with `with` as a single undo step.

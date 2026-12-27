@@ -178,3 +178,27 @@ test "pictures are told from links, also inside one" {
     assert shown_in("[![logo](logo.png)](https://a.b)") == "logo.png|"
     assert shown_in("`![code](a.png)` \\![a](b) ![empty]()") == ""
 }
+
+test "mail links can have several people, a subject and a text, but nothing else" {
+    for good in ["mailto:me@a.b?subject=Hi%20there", "mailto:me@a.b,you@c.d?cc=x@y.z&body=Hi", "MAILTO:me@a.b?Subject=Hi", "mailto:?subject=Hi", "mailto:me@a.b?"] {
+        assert (address(good) ?? "") == good
+    }
+    // Some mail programs would attach that file.
+    for bad in ["mailto:me@a.b?attach=/etc/passwd", "mailto:me@a.b?subject=Hi&attachment=/etc/passwd", "mailto:", "mailto:?", "mailto:me@a.b,", "mailto:me@a.b,bad?subject=Hi"] {
+        assert address(bad) == .None
+    }
+}
+
+test "web and mail addresses can be in any alphabet" {
+    for good in ["https://пример.рф", "https://öbb.at/fahrplan", "http://日本.jp"] { assert (address(good) ?? "") == good }
+    assert address("www.öbb.at") == .Some("https://www.öbb.at") && address("я@пример.рф") == .Some("mailto:я@пример.рф")
+    assert address("https://.a.b") == .None && address("www.-a.b") == .None
+}
+
+test "a picture on the web is a link, and one on this computer is not" {
+    assert styles("![a](https://a.b/c.png)") == "..l...................."
+    assert link_at("![a](https://a.b/c.png)", 0, 2) == .Some("https://a.b/c.png")
+    assert link_at("![a](c.png)", 0, 2) is .None && link_at("![a](file:///c.png)", 0, 2) is .None
+    // The link around it still counts.
+    assert link_at("[![a](https://a.b/c.png)](https://x.y)", 0, 3) == .Some("https://x.y")
+}

@@ -169,3 +169,45 @@ test "cameras' notes on which way up a picture goes are followed" {
     // However it is cut off, it reads nothing it shouldn't.
     for n in 0..small.len { let _ = orientation(small[0..n]) }
 }
+
+test "a page that is laid out again, and the next note with the same picture, show it too" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } { provide { Easel.Note } {
+        let s = album("Sea\n![one](img/a.png)")?
+        assert s.ed.lay.paras[1].below > 20.0
+        // The app does this when it starts: the first page is made before the window is there.
+        s.ed = bloodnote.editor.Editor.open(s.note.saved, 960.0, 680.0)
+        assert s.ed.lay.paras[1].below == 0.0
+        s.see_pictures(true)
+        assert s.ed.lay.paras[1].below > 20.0
+        std.sys.write_text("/notes/Trip/Bay.md", "Bay\nwords\n![one](img/a.png)")?
+        s.open_note("Trip/Bay.md")
+        assert s.ed.lay.paras[1].below == 0.0 && s.ed.lay.paras[2].below > 20.0
+    } }
+}
+
+test "any file name makes an address that leads back to it" {
+    for name in ["a.png", "my cat.png", "50%25off.png", "100% (1).png", "a]b[.png", "<x>.png", "a \"b\".png", "é.png", "a#b.png", "what?.png", "it's.png"] {
+        // Windows allows no question marks in names, so the app looks for no such file there.
+        if std.os.target() is .Windows && std.text.contains(name, "?") { continue }
+        assert (picture_file(escaped(name)) ?? "") == name
+        let line = picture_link(name[0..name.len() - 4], name)
+        let (_, pics) = bloodnote.editor.inline_parts(line, 0)
+        assert pics.len() == 1
+        let (from, to) = pics[0]
+        let address: str = line[from..to].clone()
+        assert (picture_file(address) ?? "") == name
+    }
+    assert picture_link("my cat", "my cat.png") == "![my cat](<my cat.png>)"
+}
+
+test "after its folder has a new name, a note finds its pictures there" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } { provide { Easel.Note } {
+        let s = album("Sea\n![one](img/a.png)")?
+        s.start_rename_folder("Trip")
+        s.folder_field.set("Tour")
+        s.make_folder()
+        assert s.note.name == "Tour/Sea.md" && s.pictures[0].path == "/notes/Tour/img/a.png" && s.pictures[0].trouble == ""
+        s.show_picture()
+        assert s.pictures[0].image == 1 && s.ed.lay.paras[1].below > 20.0
+    } }
+}

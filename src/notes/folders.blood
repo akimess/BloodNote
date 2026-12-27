@@ -91,8 +91,14 @@ pub fn State.finish_rename_folder(mut s: State) needs { std.sys.Fs } {
                     s.parked[i].note.folder = rewrite_folder_prefix(s.parked[i].note.folder, old, now)
                 }
                 for i in 0..s.trashed.len() { s.trashed[i].name = rewrite_folder_prefix(s.trashed[i].name, old, now) }
+                if std.mem.replace(mut s.near, .None) is .Some(these) {
+                    for i in 0..these.len() { these[i] = rewrite_folder_prefix(these[i], old, now) }
+                    s.near = .Some(move these)
+                }
                 s.doc_cache.clear()
                 s.remember()
+                // The files of the note's pictures have a new path as well.
+                s.see_pictures(true)
             }
             s.restock()
         }
@@ -163,13 +169,19 @@ pub fn State.start_move(mut s: State) needs { std.sys.Fs } {
     s.restock()
     s.moving = true
     s.move_field = ui.TextField {}
-    s.move_pick = 0
+    s.first_choice()
 }
 
 pub fn State.end_move(mut s: State) {
     s.moving = false
     s.move_field = ui.TextField {}
+    s.first_choice()
+}
+
+/// Goes back to the top of the list of places to move to.
+pub fn State.first_choice(mut s: State) {
     s.move_pick = 0
+    s.move_top = 0.0
 }
 
 /// Matching move destinations for the current query.
@@ -196,13 +208,52 @@ pub fn State.move_choices(s: State) -> Vec<MoveChoice> {
 
 pub fn State.pick_move(mut s: State, down: bool) {
     let n = s.move_choices().len()
-    if n == 0 { s.move_pick = 0; return }
+    if n == 0 { s.first_choice(); return }
     if down && s.move_pick + 1 < n { s.move_pick += 1 }
     if !down && s.move_pick > 0 { s.move_pick -= 1 }
+    s.move_top = showing(s.move_pick, s.move_top, n, s.hits_seen())
+}
+
+/// The first place to move to that is on screen.
+pub fn State.first_move(s: State) -> u64 { (kept_in(s.move_top, s.move_choices().len(), s.hits_seen()) / HIT_H + 0.5).to_u64() }
+
+/// Scrolls the places to move to with the wheel. The choice goes along at the edges, so Enter never
+/// moves the note to a folder that is out of view.
+pub fn State.roll_moves(mut s: State, by: f32) {
+    s.move_top = kept_in(s.move_top + by, s.move_choices().len(), s.hits_seen())
+    let first = s.first_move()
+    let last = first + s.hits_seen() - 1
+    if s.move_pick < first { s.move_pick = first }
+    if s.move_pick > last { s.move_pick = last }
+}
+
+/// The file that an address in a note in `folder` leads to, if it is a picture or a note that is there.
+fn leads_to(dir: str, folder: str, address: str) -> Option<str> needs { std.sys.Fs } {
+    let path = if picture_file(address) is .Some(file) { picture_path(dir, folder, file) } else { bloodnote.library.path_of(dir, local_note(dir, folder, address)?) }
+    if std.sys.Fs.exists(path) ?? false { .Some(std.path.normalize_in(std.path.host_flavor(), path)) } else { .None }
+}
+
+/// The open note has moved from `before`, and `led` tells where its addresses led there. Those that
+/// lead elsewhere from the new place are changed, so that pictures still show and links still open.
+fn State.lead_back(mut s: State, before: str, led: Vec<((u64, u64), str)>) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    let flavor = std.path.host_flavor()
+    let was = std.path.normalize_in(flavor, bloodnote.library.path_of(s.note.dir, before))
+    let fixes: Vec<bloodnote.editor.Fix> = []
+    for ((at, end), to) in led {
+        // A link to the note itself goes along with it.
+        let target = if to == was { std.path.normalize_in(flavor, bloodnote.library.path_of(s.note.dir, s.note.name)) } else { to.clone() }
+        let address: str = s.ed.buf.text[at..end].clone()
+        if leads_to(s.note.dir, s.note.folder, address) is .Some(now) && now == target { continue }
+        let way = std.path.relative_in(flavor, bloodnote.library.path_of(s.note.dir, s.note.folder), target)
+        fixes.push(bloodnote.editor.Fix { at, out: end - at, with: escaped(if flavor is .Windows { std.text.replace(way, "\\", "/") } else { way }) })
+    }
+    if fixes.len() == 0 { return }
+    s.ed.readdress(fixes)
+    let _ = s.keep(true)
 }
 
 /// Moves the open note into choice index `i` (creating folders if requested).
-pub fn State.apply_move(mut s: State, i: u64) needs { std.sys.Fs } {
+pub fn State.apply_move(mut s: State, i: u64) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     let choices = s.move_choices()
     if i >= choices.len() { return }
     let dest = choices[i].folder.clone()
@@ -219,6 +270,11 @@ pub fn State.apply_move(mut s: State, i: u64) needs { std.sys.Fs } {
         }
     } else { dest }
     let before = s.note.name.clone()
+    let led: Vec<((u64, u64), str)> = []
+    for (at, end) in s.ed.addresses() {
+        let address: str = s.ed.buf.text[at..end].clone()
+        if leads_to(s.note.dir, s.note.folder, address) is .Some(to) { led.push(((at, end), to)) }
+    }
     match try { bloodnote.library.move_note(s.note.dir, before, target_folder)? } {
         .Ok(now) => {
             s.end_move()
@@ -230,6 +286,8 @@ pub fn State.apply_move(mut s: State, i: u64) needs { std.sys.Fs } {
             s.restock()
             s.show_place()
             s.remember()
+            s.lead_back(before, led)
+            s.see_pictures(true)
             let where = if s.note.folder == "" { "Notes" } else { s.note.folder.clone() }
             s.mention("Moved to ${where}")
         }

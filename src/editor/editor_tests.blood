@@ -209,3 +209,29 @@ test "a page down stops at tall pictures on the way" {
         assert e.lay.locate(e.buf.sel.caret).para == 0
     }
 }
+
+test "a click near the edge of the page leaves the page where it is, and dragging there scrolls it" {
+    provide { Metrics.Fixed } {
+        let text: str = ""
+        for i in 100..300u64 { text.push("word${i} next${i}\n") }
+        let e = Editor.open(text, 900.0, 600.0)
+        for clicks in 1..4u32 {
+            let _ = e.input(mouse(.Down { button: .Left, clicks }, e.left() + 30.0, 595.0))
+            assert e.scroll == 0.0
+            // The hand is never quite still.
+            let _ = e.input(mouse(.Move, e.left() + 31.0, 595.0))
+            assert e.scroll == 0.0
+            let _ = e.input(mouse(.Up { button: .Left }, e.left() + 31.0, 595.0))
+        }
+        let line = e.buf.selected()
+        assert line.starts_with("word") && line.contains(" next")
+        // The second click takes the word that the first one was on.
+        let _ = e.input(mouse(.Down { button: .Left, clicks: 1 }, e.left() + 30.0, 595.0))
+        let at = e.buf.sel.caret
+        let _ = e.input(mouse(.Up { button: .Left }, e.left() + 30.0, 595.0))
+        let _ = e.input(mouse(.Down { button: .Left, clicks: 2 }, e.left() + 30.0, 595.0))
+        assert e.buf.sel.lo() <= at && at <= e.buf.sel.hi() && line.starts_with(e.buf.selected())
+        let _ = e.input(mouse(.Move, e.left() + 200.0, 599.0))
+        assert e.scroll > 0.0
+    }
+}

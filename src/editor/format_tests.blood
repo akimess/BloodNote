@@ -248,3 +248,57 @@ test "anything else is pasted as it is" {
         ] { assert linking(text, web) == "(plain)" }
     }
 }
+
+/// The letters and digits in a text, which no style key may touch.
+priv fn letters(text: str) -> str {
+    let out: str = ""
+    for i in 0..text.len() { if std.text.is_ascii_alnum(text.byte(i)) { out.push(text[i..i + 1]) } }
+    out
+}
+
+test "the style keys take any selection, also one of nothing but marks" {
+    provide { Metrics.Fixed } {
+        for text in ["a **b c** d", "x ~~b c~~ y", "*a **b** c*", "- [ ] `a b` c", "a __b__\n**c d** e"] {
+            for lo in 0..text.len() {
+                for hi in lo + 1..text.len() + 1 {
+                    for style in [Chord.Bold, .Slant, .Struck, .Code] {
+                        let e = Editor.open(text, 900.0, 600.0)
+                        e.buf.select(lo, hi)
+                        e.press_chord(style)
+                        assert letters(e.buf.text) == letters(text)
+                        let _ = e.buf.undo()
+                        assert e.buf.text == text
+                    }
+                }
+            }
+        }
+        // With only a mark selected, the style goes from the whole part.
+        let e = opened("a *{*}b c** d")
+        e.press_chord(.Bold)
+        assert e.buf.text == "a b c d"
+    }
+}
+
+test "all addresses in a note are found, and changed in one step" {
+    provide { Metrics.Fixed } {
+        let text = "[a](one.md) ![b](two.png)\n```\n[c](three.md)\n```\n[![d](four.png)](five.md) <https://a.b>"
+        let e = Editor.open(text, 900.0, 600.0)
+        let at = e.addresses()
+        let found: Vec<str> = []
+        for (from, to) in at { found.push(text[from..to].clone()) }
+        assert found == ["one.md", "two.png", "four.png", "five.md", "https://a.b"]
+        e.buf.move_to(text.len(), false)
+        e.readdress([Fix { at: at[0].0, out: 6, with: "../one.md" }, Fix { at: at[2].0, out: 8, with: "4.png" }])
+        assert e.buf.text == "[a](../one.md) ![b](two.png)\n```\n[c](three.md)\n```\n[![d](4.png)](five.md) <https://a.b>"
+        assert e.buf.sel == Selection.at(e.buf.len())
+        let _ = e.buf.undo()
+        assert e.buf.text == text
+    }
+}
+
+test "the cursor knows when it is in code" {
+    provide { Metrics.Fixed } {
+        for text in ["```\nma|gick\n```", "``|`\na\n```", "see `co|de` here", "see `|code`"] { assert opened(text).in_code() }
+        for text in ["se|e `code` here", "see `code`|", "|`code`", "```\na\n```\nb|", "|"] { assert !opened(text).in_code() }
+    }
+}

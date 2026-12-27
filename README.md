@@ -77,11 +77,13 @@ Notes/
   names.
 - **New notes and folders:** use **+ Note** and **+ Folder** above the list (or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd>). Write `Travel/Italy` to make a
   folder in a folder. To start a note in a folder, point at the folder and click its **+**.
-- **Changing folders:** an empty folder has a **×** that removes it, and pointing at any folder shows a pencil icon to rename it. Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> to move the open note to another folder (or create one on the fly). Hidden folders, links to
+- **Changing folders:** an empty folder has a **×** that removes it, and pointing at any folder shows a pencil icon to rename it. Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> to move the open note to another folder (or create one on the fly). Its pictures stay where they are, and its links to them and to other notes are changed to match. Hidden folders, links to
   folders, and folders that only hold other files, such as pictures, are left out.
 - **Trash:** <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> brings back what you deleted since starting the
   app. For older notes, move the file out of `.trash` yourself. It has the same folders as your notes.
-- **Another folder or file:** set `BLOODNOTE_DIR` to a folder's path, or pass a folder or `.md` file path on the command line (`bloodnote path/to/note.md`).
+- **Another folder or file:** set `BLOODNOTE_DIR` to a folder's path, or pass a folder or `.md` file path on the command line (`bloodnote path/to/note.md`). A path on the command line
+  leaves the pins, open folders and last note of your usual folder as they are. For a file outside your
+  notes folder, the list only shows the notes beside it.
 - **Settings:** press <kbd>Ctrl</kbd> <kbd>,</kbd> for the theme, font, text size, line spacing, line
   width and focus mode. You see each change on your own note. BloodNote also remembers your window size and last open note. Settings are kept outside your notes, in
   `~/.local/state/bloodnote` on Linux and `%LOCALAPPDATA%\bloodnote` on Windows. With `BLOODNOTE_DIR`
@@ -200,7 +202,7 @@ blood build -o build/bloodnote
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> | Move the open note to another folder (or create one) |
 | <kbd>Ctrl</kbd> <kbd>P</kbd> | Find a note by any words in it |
 | <kbd>Ctrl</kbd> <kbd>F</kbd> | Find words in the open note. <kbd>Enter</kbd> / <kbd>↓</kbd> goes to the next place, <kbd>Shift</kbd> <kbd>Enter</kbd> / <kbd>↑</kbd> to the one before |
-| <kbd>Ctrl</kbd> <kbd>H</kbd> | Find and replace in the open note (<kbd>Enter</kbd> replaces one, <kbd>Ctrl</kbd> <kbd>Enter</kbd> replaces all) |
+| <kbd>Ctrl</kbd> <kbd>H</kbd> | Find and replace in the open note (<kbd>Tab</kbd> goes to the other field, <kbd>Enter</kbd> replaces one, <kbd>Ctrl</kbd> <kbd>Enter</kbd> replaces all) |
 | <kbd>Ctrl</kbd> <kbd>&#92;</kbd> | Show or hide the list of notes |
 | <kbd>Alt</kbd> <kbd>↓</kbd> &nbsp; <kbd>Alt</kbd> <kbd>↑</kbd> | Open the next note in the list, or the one above |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> | Pin the open note to the top of the list, or unpin it |
@@ -224,7 +226,7 @@ blood build -o build/bloodnote
 | <kbd>Esc</kbd> | Close search, find, move, the folder field, panels or the list |
 | <kbd>Ctrl</kbd> <kbd>Q</kbd> | Quit |
 
-Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Enter</kbd> carries a list or a to-do on, and ends it from an empty line. Paste a web address over selected words to turn them into a link, or paste an image or local image file path to save it beside the note and insert it.
+Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Enter</kbd> carries a list or a to-do on, and ends it from an empty line. Paste a web address over selected words to turn them into a link, or paste the path of an image file to save it beside the note and insert it. On Linux you can also paste a copied image, such as a screenshot, if `wl-clipboard` (Wayland) or `xclip` (X11) is installed.
 
 ## Markdown
 

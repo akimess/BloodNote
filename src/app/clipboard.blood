@@ -10,8 +10,10 @@ pub service Clipboard {
     fn get() -> Option<str>
     /// Whether it holds text that `get` should give, even while another program is using it.
     fn has_text() -> bool
-    /// PNG bytes if the clipboard holds an image and no text, or nothing.
+    /// The PNG file that a copied picture makes, or nothing.
     fn get_image() -> Option<Vec<u8>>
+    /// Whether it holds a picture that `get_image` can't give.
+    fn has_image() -> bool
 }
 
 /// The one Windows call this takes. It works while the clipboard is busy.
@@ -19,30 +21,30 @@ pub extern service WinClipboard {
     fn has(format: u32) -> i32 = "IsClipboardFormatAvailable"
 }
 
+const CF_BITMAP: u32 = 2
 const CF_UNICODETEXT: u32 = 13
 
 pub layer Clipboard.Window(host: u64): Clipboard needs { ui.WindowHost, WinClipboard, std.sys.Process } {
     fn put(text: str) -> bool { ui.engine.host_clipboard_write(host, text) }
     fn get() -> Option<str> { ui.engine.host_clipboard_read(host) }
     fn has_text() -> bool { std.os.target() is .Windows && WinClipboard.has(CF_UNICODETEXT) != 0 }
-    fn get_image() -> Option<Vec<u8>> {
-        if std.os.target() is .Windows { return .None }
-        // Try Wayland (`wl-paste`) then X11 (`xclip`) for PNG clipboard images.
-        let cmds: Vec<std.sys.Command> = [
-            std.sys.Command { args: ["--no-newline", "--type", "image/png"], ..std.sys.command("wl-paste") },
-            std.sys.Command { args: ["-selection", "clipboard", "-t", "image/png", "-o"], ..std.sys.command("xclip") },
-        ]
-        for cmd in cmds {
-            let got: Option<std.sys.Output> = try std.sys.Process.run(cmd)
-            if got is .Some(out) {
-                let bytes = std.bytes.of_str(out.stdout)
-                if bytes.len() > 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4e && bytes[3] == 0x47 {
-                    return .Some(bytes)
-                }
-            }
-        }
-        .None
-    }
+    fn get_image() -> Option<Vec<u8>> { if std.os.target() is .Windows { .None } else { output_of(COPIED_PICTURE, PIC_FILE + 1) } }
+    fn has_image() -> bool { std.os.target() is .Windows && WinClipboard.has(CF_BITMAP) != 0 }
+}
+
+/// Gives a copied picture on Linux: the first of these is for Wayland, the second for X11.
+const COPIED_PICTURE: str = "wl-paste --no-newline --type image/png 2> /dev/null || xclip -selection clipboard -t image/png -o 2> /dev/null"
+
+/// How long a program may take to hand over a picture. The app stands still meanwhile.
+const PICTURE_NS: u64 = 3000000000
+
+/// Up to `most` bytes that a line of shell writes, or nothing.
+fn output_of(script: str, most: u64) -> Option<Vec<u8>> needs { std.sys.Process } {
+    let shell = std.sys.Command { args: ["-c", script.clone()], timeout_ns: PICTURE_NS, ..std.sys.command("sh") }
+    let got: Option<std.sys.BytesOutput> = try std.sys.run_bytes(shell, most)
+    let bytes: Vec<u8> = []
+    for b in got?.stdout { bytes.push(b) }
+    if bytes.len() == 0 { .None } else { .Some(move bytes) }
 }
 
 /// How often to try a busy clipboard, and the wait in between in milliseconds. That is under 0.2 s in
@@ -50,10 +52,16 @@ pub layer Clipboard.Window(host: u64): Clipboard needs { ui.WindowHost, WinClipb
 const TRIES: u64 = 8
 const PAUSE_MS: i64 = 25
 
-/// An in-flight async clipboard retry scheduled via `cmds.after` so the UI thread never sleeps.
+/// Something that waits for a busy clipboard, while the app goes on.
 pub struct PendingClip {
     want: bloodnote.editor.Want
     tries: u64 = 0
+    /// Tells its timer from the timer of an earlier wait.
+    number: u64
+    /// What it was asked for: this selection in this version of this note.
+    note: str
+    rev: u64
+    sel: bloodnote.editor.Selection
 }
 
 fn clip_out(text: str) -> str {
@@ -71,10 +79,10 @@ fn State.room(s: State) -> u64 {
     if stays < FULL { FULL - stays } else { 0 }
 }
 
-/// Recognizes a single-line local image path or `file://` URI, copies it beside the note, and inserts `![](...)`.
-fn State.try_paste_image_path(mut s: State, raw: str) -> bool needs { std.sys.Fs, bloodnote.editor.Metrics } {
+/// The full path in `raw`, if that is all there is: as it is, or as a `file://` address.
+fn pasted_path(raw: str) -> Option<str> {
     let trimmed = std.text.trim(raw)
-    if trimmed == "" || std.text.contains(trimmed, "\n") || std.text.contains(trimmed, "\r") { return false }
+    if trimmed == "" || std.text.contains(trimmed, "\n") || std.text.contains(trimmed, "\r") { return .None }
     let path: str = if std.text.lower(trimmed).starts_with("file://") {
         let tail: str = trimmed[7..trimmed.len()].clone()
         let rest = unescaped(tail)
@@ -83,8 +91,18 @@ fn State.try_paste_image_path(mut s: State, raw: str) -> bool needs { std.sys.Fs
     } else if (trimmed.len() > 1 && trimmed.byte(0) == '/') || (trimmed.len() > 2 && std.text.is_ascii_alpha(trimmed.byte(0)) && trimmed.byte(1) == ':') {
         trimmed.clone()
     } else {
-        return false
+        return .None
     }
+    // On Windows, two slashes lead to another computer, and merely looking there tells it who is asking.
+    if path.len() > 1 && is_slash(path.byte(0)) && is_slash(path.byte(1)) { return .None }
+    .Some(path)
+}
+
+/// Copies the picture whose path is pasted beside the note, and puts it on the page.
+fn State.try_paste_image_path(mut s: State, raw: str) -> bool needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    let .Some(path) = pasted_path(raw) else { return false }
+    // Code keeps the path as it is.
+    if s.ed.in_code() { return false }
     let low = std.text.lower(path)
     let ext: str = ""
     for e in ["png", "jpg", "jpeg", "webp", "gif", "bmp"] { if low.ends_with(".${e}") { ext = e.clone(); break } }
@@ -95,8 +113,7 @@ fn State.try_paste_image_path(mut s: State, raw: str) -> bool needs { std.sys.Fs
     let leaf = bloodnote.library.leaf_of(std.text.replace(path, "\\", "/"))
     let base = if leaf.len() > ext.len() + 1 { leaf[0..leaf.len() - ext.len() - 1].clone() } else { "image" }
     let .Ok(saved) = try { bloodnote.library.save_asset(bloodnote.library.AssetSpec { dir: s.note.dir.clone(), folder: s.note.folder.clone(), stem: base.clone(), ext }, bytes)? } else { return false }
-    let md = if std.text.contains(saved, " ") { "![${base}](<${saved}>)" } else { "![${base}](${saved})" }
-    s.ed.type_text(md)
+    s.ed.type_text(picture_link(base, saved))
     s.see_pictures(true)
     true
 }
@@ -120,28 +137,70 @@ fn State.apply_paste_text(mut s: State, text: str) needs { std.sys.Fs, bloodnote
     }
 }
 
-fn State.try_paste_image_bytes(mut s: State) -> bool needs { Clipboard, std.sys.Fs, bloodnote.editor.Metrics } {
-    let .Some(bytes) = Clipboard.get_image() else { return false }
-    if bytes.len() == 0 || bytes.len() > PIC_FILE { return false }
-    if image.probe(bytes, image.Caps { max_pixels: PIC_PIXELS }) is .None { return false }
-    let .Ok(saved) = try { bloodnote.library.save_asset(bloodnote.library.AssetSpec { dir: s.note.dir.clone(), folder: s.note.folder.clone(), stem: "image", ext: "png" }, bytes)? } else { return false }
-    let md = if std.text.contains(saved, " ") { "![image](<${saved}>)" } else { "![image](${saved})" }
-    s.ed.type_text(md)
-    s.see_pictures(true)
-    true
+/// Saves a copied picture beside the note, and puts it on the page.
+fn State.paste_picture(mut s: State) needs { Clipboard, std.sys.Fs, bloodnote.editor.Metrics } {
+    let code = s.ed.in_code()
+    let .Some(bytes) = Clipboard.get_image() else {
+        if Clipboard.has_image() { s.mention("Not pasted: copied pictures don't work on Windows yet. Paste the path of a picture file instead") }
+        return
+    }
+    if code {
+        s.mention("Not pasted: pictures don't show in code")
+        return
+    }
+    if bytes.len() > PIC_FILE || image.probe(bytes, image.Caps { max_pixels: PIC_PIXELS }) is .None {
+        s.mention("Not pasted: this picture is too big, or damaged")
+        return
+    }
+    match try { bloodnote.library.save_asset(bloodnote.library.AssetSpec { dir: s.note.dir.clone(), folder: s.note.folder.clone(), stem: "image", ext: "png" }, bytes)? } {
+        .Ok(saved) => {
+            s.ed.type_text(picture_link("image", saved))
+            s.see_pictures(true)
+        }
+        .Err(e) => s.mention("Not pasted: ${e.kind.message()}")
+    }
 }
 
-/// Non-blocking clipboard execution for the UI event loop: tries once immediately, and schedules
-/// async retries via `cmds.after` instead of sleeping on the UI thread.
+/// Does what the editor can't do by itself. The clipboard is tried at once, and again a few times if it
+/// is busy, without holding up the app.
 pub fn State.carry_out_async(mut s: State, want: bloodnote.editor.Want, mut cmds: ui.Cmds<Msg>) needs { Clipboard, Browser, std.sys.Fs, bloodnote.editor.Metrics } {
     if want is .Nothing { return }
     if want is .Follow(link) { s.follow(link); return }
-    s.clip_pending = .Some(PendingClip { want: want.clone(), tries: 0 })
-    s.retry_clip(mut cmds)
+    // What still waits comes first, if the clipboard is free by now.
+    s.try_clip()
+    if std.mem.replace(mut s.clip_pending, .None) is .Some(old) {
+        if want is .Paste && !(old.want is .Paste) {
+            // What was copied isn't there yet, so this would paste something older.
+            s.clip_pending = .Some(move old)
+            s.give_up(want)
+            return
+        }
+        // A copy only makes way for something newer to copy.
+        if !(old.want is .Copy(_)) { s.give_up(old.want) }
+    }
+    s.clip_waits += 1
+    s.clip_pending = .Some(PendingClip { want: want.clone(), number: s.clip_waits, note: s.note.name.clone(), rev: s.ed.buf.rev, sel: s.ed.buf.sel })
+    let number = s.clip_waits
+    s.retry_clip(number, mut cmds)
 }
 
-pub fn State.retry_clip(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Clipboard, std.sys.Fs, bloodnote.editor.Metrics } {
+/// Tries the clipboard again for the wait with this number, and goes on waiting if it has to.
+pub fn State.retry_clip(mut s: State, number: u64, mut cmds: ui.Cmds<Msg>) needs { Clipboard, std.sys.Fs, bloodnote.editor.Metrics } {
+    if !s.waits_for(number) { return }
+    s.try_clip()
+    if s.waits_for(number) { cmds.after(std.time.millis(PAUSE_MS), .RetryClip(number)) }
+}
+
+fn State.waits_for(s: State, number: u64) -> bool { s.clip_pending is .Some(p) && p.number == number }
+
+/// Does what waits for the clipboard, if that is free. Text is only cut once the clipboard has it.
+fn State.try_clip(mut s: State) needs { Clipboard, std.sys.Fs, bloodnote.editor.Metrics } {
     let .Some(p) = std.mem.replace(mut s.clip_pending, .None) else { return }
+    // The writer may have gone on meanwhile, and nothing may be cut or pasted anywhere else.
+    if !(p.want is .Copy(_)) && (p.note != s.note.name || p.rev != s.ed.buf.rev || p.sel != s.ed.buf.sel) {
+        s.give_up(p.want)
+        return
+    }
     let done = match p.want {
         .Copy(text) => Clipboard.put(clip_out(text))
         .Cut(text) => {
@@ -149,21 +208,23 @@ pub fn State.retry_clip(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Clipboard,
         }
         .Paste => {
             if Clipboard.get() is .Some(text) { s.apply_paste_text(text); true }
-            else if !Clipboard.has_text() { let _ = s.try_paste_image_bytes(); true }
+            // Empty, or a picture.
+            else if !Clipboard.has_text() { s.paste_picture(); true }
             else { false }
         }
         _ => true
     }
     if done { return }
-    if p.tries + 1 < TRIES {
-        s.clip_pending = .Some(PendingClip { want: p.want, tries: p.tries + 1 })
-        cmds.after(std.time.millis(PAUSE_MS), .RetryClip)
-        return
-    }
-    match p.want {
+    if p.tries + 1 >= TRIES { s.give_up(p.want); return }
+    p.tries += 1
+    s.clip_pending = .Some(move p)
+}
+
+fn State.give_up(mut s: State, want: bloodnote.editor.Want) {
+    match want {
         .Copy(_) => s.mention("Not copied: the clipboard didn't take it. Try again")
         .Cut(_) => s.mention("Not cut: the clipboard didn't take it. Try again")
-        .Paste => s.mention("Not pasted: the clipboard didn't give any text. Try again")
+        .Paste => s.mention("Not pasted: the clipboard was busy. Try again")
         _ => ()
     }
 }

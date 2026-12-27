@@ -192,3 +192,23 @@ test "the picked match is always one on screen" {
         assert s.find.pick == HITS_SEEN - 1 && s.find.pick >= first && s.find.pick < first + s.hits_seen()
     }
 }
+
+test "a note that is a link to a file elsewhere is searched as it is now" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, bloodnote.editor.Metrics.Fixed } {
+        std.r#test.with_temp_dir("bloodnote") { root =>
+            let dir = std.path.join(root, "Notes")
+            let real = std.path.join(root, "real.md")
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.write_text(real, "Linked")?
+            // Windows only lets some users make links.
+            let made = try { std.sys.Fs.symlink(real, std.path.join(dir, "Linked.md"))? } is .Ok(_)
+            let s = blank()
+            s.note = bloodnote.library.Note { dir: dir.clone() }
+            s.start_search()
+            s.end_search()
+            std.sys.write_text(real, "Linked saffron")?
+            s.start_search()
+            assert !made || (s.find.docs.len() == 1 && std.text.contains(s.find.docs[0].text, "saffron"))
+        }?
+    }
+}

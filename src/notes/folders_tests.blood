@@ -346,3 +346,91 @@ test "notes can be moved between folders, folders renamed, and deleted folders p
         assert !s.unfolded.contains("Vanished")
     }
 }
+
+test "the list of places to move to scrolls with the choice and the wheel" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        for i in 10..40u64 { std.sys.Fs.make_dir_all("/notes/F${i}")? }
+        std.sys.write_text("/notes/A.md", "A")?
+        let s = blank()
+        s.restock()
+        s.open_note("A.md")
+        s.start_move()
+        let seen = s.hits_seen()
+        assert s.move_choices().len() == 30 && seen == 9 && s.first_move() == 0
+        for i in 1..40u64 {
+            s.pick_move(true)
+            assert s.move_pick == if i < 30 { i } else { 29 }
+            assert s.move_pick >= s.first_move() && s.move_pick < s.first_move() + seen
+        }
+        assert s.first_move() == 21
+        for _ in 0..40u64 {
+            s.pick_move(false)
+            assert s.move_pick >= s.first_move() && s.move_pick < s.first_move() + seen
+        }
+        assert s.move_pick == 0 && s.first_move() == 0
+        s.roll_moves(HIT_H * 5.0)
+        assert s.first_move() == 5 && s.move_pick == 5
+        s.roll_moves(99999.0)
+        assert s.first_move() == 21 && s.move_pick == 21
+        // Fewer places than fit, and from the top again.
+        s.move_field.set("F12")
+        assert s.first_move() == 0
+        s.first_choice()
+        assert s.move_pick == 0 && s.move_top == 0.0
+    }
+}
+
+test "pictures and links of a note still work after it has moved" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = cabinet()?
+        for file in ["travel/my loaf.png", "travel/both.png", "Work/both.png", "top.png"] { std.sys.write_text(std.path.join(NOTES, file), "x")? }
+        let text = "Oslo\n![a](<my loaf.png>) ![b](both.png) ![c](top.png) ![d](gone.png)\n[e](Bern.md) [f](Italy/Rome.md) [me](Oslo.md) [w](https://a.b/c.png)\n`![x](both.png)`"
+        std.sys.write_text("/notes/travel/Oslo.md", text)?
+        s.open_note("travel/Oslo.md")
+        s.start_move()
+        s.move_field.set("Work")
+        s.apply_move(0)
+        let now = "Oslo\n![a](<../travel/my%20loaf.png>) ![b](../travel/both.png) ![c](top.png) ![d](gone.png)\n[e](../travel/Bern.md) [f](../travel/Italy/Rome.md) [me](Oslo.md) [w](https://a.b/c.png)\n`![x](both.png)`"
+        assert s.note.name == "Work/Oslo.md" && s.ed.buf.text == now && read("Work/Oslo.md") == now && !s.unsaved()
+        assert s.notice == "Moved to Work"
+        for p in s.pictures { assert (p.trouble == "No picture here: gone.png") == p.path.ends_with("gone.png") }
+        // Back again, everything is where it was.
+        s.start_move()
+        s.move_field.set("travel")
+        s.apply_move(0)
+        assert s.note.name == "travel/Oslo.md"
+        assert leads_to(NOTES, "travel", "../travel/both.png") == .Some(std.path.normalize_in(std.path.host_flavor(), "/notes/travel/both.png"))
+    }
+}
+
+test "for a single file from anywhere, only the notes beside it are looked for" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        for folder in ["code/deep", "Work"] { std.sys.Fs.make_dir_all(std.path.join(NOTES, folder))? }
+        for name in ["todo", "other", "code/README", "code/deep/README", "Work/Plan"] { std.sys.write_text(std.path.join(NOTES, "${name}.md"), "x")? }
+        let s = blank()
+        s.near = .Some([])
+        s.open_note("todo.md")
+        s.restock()
+        assert s.names.len() == 2 && s.names.contains("todo.md") && s.names.contains("other.md") && s.hollow.len() == 0
+        s.start_search()
+        assert s.find.docs.len() == 2
+        s.end_search()
+        assert bloodnote.library.latest(NOTES, .Some([]))? is .Some(n) && n.folder == ""
+        // Folders that are made or used here do show, and stay.
+        s.name_folder()
+        s.folder_field.set("New")
+        s.make_folder()
+        s.open_note("todo.md")
+        s.restock()
+        assert s.hollow == ["New"]
+        s.start_move()
+        s.move_field.set("Work")
+        s.apply_move(0)
+        assert s.note.name == "Work/todo.md" && s.names.contains("Work/Plan.md") && !s.names.contains("code/README.md")
+        s.start_rename_folder("New")
+        s.folder_field.set("Newer")
+        s.make_folder()
+        s.restock()
+        assert s.hollow == ["Newer"]
+    }
+}

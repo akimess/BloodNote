@@ -198,3 +198,44 @@ test "the list follows a note that moves to the top, unless the reader scrolled 
         }?
     }
 }
+
+test "with the list hidden, the keys still know what has changed in the folder" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        std.sys.Fs.make_dir_all(NOTES)?
+        for name in ["C", "B", "A"] {
+            std.sys.write_text("/notes/${name}.md", name)?
+            std.sys.Fs.set_times("/notes/${name}.md", .Now, .Now)?
+        }
+        let s = blank()
+        s.restock()
+        s.open_note("A.md")
+        s.focus(true)
+        s.focus(false)
+        // Another program removes the next note.
+        std.sys.Fs.remove("/notes/B.md")?
+        s.focus(true)
+        s.step(true)
+        assert s.note.name == "C.md" && s.notice == "" && !s.stale
+    }
+}
+
+test "the list makes way at the start if it would cover the page, and comes with a wider window" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        std.sys.Fs.make_dir_all(NOTES)?
+        std.sys.write_text("/notes/A.md", "A")?
+        let s = blank()
+        s.wants_list = true
+        s.win_w = 500.0
+        s.start_list()
+        assert !s.listing && s.wants_list && s.names == ["A.md"]
+        s.fit(960.0, 680.0)
+        assert s.listing
+        let wide = blank()
+        wide.wants_list = true
+        wide.start_list()
+        assert wide.listing
+        let hidden = blank()
+        hidden.start_list()
+        assert !hidden.listing && hidden.names == ["A.md"]
+    }
+}

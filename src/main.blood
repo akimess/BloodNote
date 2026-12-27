@@ -76,39 +76,64 @@ fn dispatch(host: u64, mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { u
     provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Browser.System, Fonts.Window(host), Easel.Window(host) } { update(mut s, move m, mut c) }
 }
 
-/// Resolves an optional CLI path argument (a folder or a `.md` file) into `(notes_dir, initial_note)`.
-fn cli_target(default_dir: str) -> (str, Option<str>) needs { std.sys.Env, std.sys.Fs } {
-    let args = std.os.args()
-    if args.len() == 0 { return (default_dir.clone(), .None) }
-    let raw = std.text.trim(args[0])
-    if raw == "" { return (default_dir.clone(), .None) }
-    let resolved = if try { std.sys.Fs.resolve(raw)? } is .Ok(r) { move r } else { raw.clone() }
-    if try { std.sys.Fs.stat(resolved)? } is .Ok(st) {
-        if st.kind is .Dir { return (resolved, .None) }
-        if st.kind is .File && std.text.lower(resolved).ends_with(".md") {
-            // If the file lives inside `default_dir`, keep `default_dir` as the library root.
-            let def_real = if try { std.sys.Fs.resolve(default_dir)? } is .Ok(r) { move r } else { default_dir.clone() }
-            let rel = std.path.relative(def_real, resolved)
-            if !rel.starts_with("..") && rel != "" {
-                return (default_dir.clone(), .Some(std.text.replace(rel, "\\", "/")))
-            }
-            if try { std.path.parent(resolved)? } is .Ok(parent) {
-                let leaf = bloodnote.library.leaf_of(std.text.replace(resolved, "\\", "/"))
-                return (parent, .Some(leaf))
-            }
+/// The folder and the note to start with, if the app was given a path: `(notes_dir, initial_note)`.
+fn cli_target(usual: str, args: Vec<str>) -> (str, Option<str>) needs { std.sys.Fs } {
+    let raw = if args.len() == 0 { "" } else { std.text.trim(args[0]) }
+    if raw == "" { return (usual.clone(), .None) }
+    let path = real_path(raw)
+    let flavor = std.path.host_flavor()
+    if try { std.sys.Fs.stat(path)? } is .Ok(st) {
+        if st.kind is .Dir { return (if path == real_path(usual) { usual.clone() } else { path }, .None) }
+        if st.kind is .File && std.text.lower(path).ends_with(".md") {
+            if name_in(flavor, real_path(usual), path) is .Some(name) { return (usual.clone(), .Some(name)) }
+            if try { std.path.parent_in(flavor, path)? } is .Ok(dir) { return (dir, name_in(flavor, dir, path)) }
         }
     }
-    (default_dir.clone(), .None)
+    (usual.clone(), .None)
 }
 
-/// Lightweight lockfile in `dir` to warn when another BloodNote window is already open on the same folder.
-fn acquire_lock(dir: str) -> (str, bool) needs { std.sys.Fs, std.sys.Clock } {
-    let lock = std.path.join(dir, ".bloodnote.lock")
-    let already = std.sys.Fs.exists(lock) ?? false
-    if try { std.sys.Fs.make_dir_all(dir)? } is .Ok(_) {
-        let _ = try { std.sys.write_text(lock, "${std.sys.Clock.now()}\n")? }
+/// Where a path really leads, or the path itself if that isn't there.
+fn real_path(path: str) -> str needs { std.sys.Fs } {
+    if try { std.sys.Fs.resolve(path)? } is .Ok(real) { everyday(real) } else { path.clone() }
+}
+
+/// A path without the `\\\\?\\` that Windows puts before one it has resolved. No folder can be made below
+/// such a path, so saving would fail.
+fn everyday(path: str) -> str {
+    let unc = "\\\\?\\UNC\\"
+    let long = "\\\\?\\"
+    if path.starts_with(unc) { "\\\\${path[unc.len()..path.len()]}" }
+    else if path.starts_with(long) { path[long.len()..path.len()].clone() }
+    else { path.clone() }
+}
+
+/// The name of the note file `path` in the notes folder `dir`, or nothing if it is somewhere else.
+fn name_in(flavor: std.path.PathFlavor, dir: str, path: str) -> Option<str> {
+    let way = std.path.relative_in(flavor, dir, path)
+    let name = if flavor is .Windows { std.text.replace(way, "\\", "/") } else { way }
+    if name == "." || name == ".." || name.starts_with("../") || std.path.is_abs_in(flavor, name) { .None } else { .Some(name) }
+}
+
+/// Marks the notes folder as open for as long as the app runs, with a lock on the file `.bloodnote.lock`
+/// in it. The system lets go of the lock when the app ends, also after a crash. The answer is no lock
+/// if another window has it, and also says whether that is why.
+fn hold(dir: str) -> (Option<std.sys.Fs.Lock>, bool) needs { std.sys.Fs } {
+    if try { std.sys.Fs.make_dir_all(dir)? } is .Err(_) { return (.None, false) }
+    match try { std.sys.Fs.try_lock_path(std.path.join(dir, "bloodnote"))? } {
+        .Ok(.Some(lock)) => (.Some(move lock), false)
+        .Ok(.None) => (.None, true)
+        // Some network folders know no locks.
+        .Err(_) => (.None, false)
     }
-    (lock, already)
+}
+
+/// Lets go of the folder, and tidies up the file. Windows removes no file that is still open.
+fn let_go(dir: str, move held: Option<std.sys.Fs.Lock>) needs { std.sys.Fs } {
+    let .Some(lock) = move held else { return }
+    let file = std.path.join(dir, ".bloodnote.lock")
+    let gone = try { std.sys.Fs.remove(file)? } is .Ok(_)
+    lock.release()
+    if !gone { let _ = try { std.sys.Fs.remove(file)? } }
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
@@ -118,11 +143,18 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
         defer r.close()
         r.font(FACE_APP, std.path.join(fonts, REGULAR))
         r.font(bloodnote.editor.FACE_CODE, std.path.join(fonts, CODE))
-        let (dir, wanted) = cli_target(bloodnote.library.folder())
-        let (lock_path, another_open) = acquire_lock(dir)
-        defer { let _ = try { std.sys.Fs.remove(lock_path)? } }
+        let usual = bloodnote.library.folder()
+        let (dir, wanted) = cli_target(usual, std.os.args())
+        let visiting = dir != usual
+        let (held, shared) = hold(dir)
+        defer { let_go(dir, move held) }
         let place = bloodnote.settings.place() ?? ""
         let was = if place == "" { bloodnote.settings.Settings {} } else { bloodnote.settings.read(place) }
+        let stored = was.clone()
+        // A single file may be anywhere, also in a folder with a great many others.
+        let near: Option<Vec<str>> = if visiting && wanted is .Some(_) { .Some([]) } else { .None }
+        // Those belong to the usual folder.
+        if visiting { was.last = ""; was.pins = []; was.unfolded = [] }
         let trouble: str = ""
         let found: Option<bloodnote.library.Note> = if wanted is .Some(name) {
             bloodnote.library.open(dir, name)
@@ -132,12 +164,12 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
             .None
         }
         if found is .None {
-            found = try { bloodnote.library.latest(dir)? } catch { e => {
+            found = try { bloodnote.library.latest(dir, near)? } catch { e => {
                 trouble = "Can't open your notes: ${e.kind.message()}"
                 .None
             } }
         }
-        let note = found ?? bloodnote.library.Note { dir, saved: WELCOME }
+        let note = found ?? bloodnote.library.Note { dir: dir.clone(), saved: WELCOME }
         let init_w = if was.win_w >= 420 { was.win_w.to_f32() } else { W }
         let init_h = if was.win_h >= 320 { was.win_h.to_f32() } else { H }
         dress(mut r, fonts, was.font)
@@ -151,6 +183,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
             win_w: init_w
             win_h: init_h
             settings: place.clone()
+            stored: move stored
+            near: near.clone()
+            visiting
+            shared
             wants_list: was.list
             focus_mode: was.focus
             font: was.font.clone()
@@ -158,9 +194,8 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
             pins: was.pins.clone()
             unfolded: was.unfolded.clone()
         }
-        if was.list { provide { bloodnote.editor.Metrics.Window(0) } { s.show_list(true) } } else { s.restock() }
+        provide { bloodnote.editor.Metrics.Window(0) } { s.start_list() }
         if trouble != "" { s.tell(trouble, true) }
-        else if another_open { s.mention("Another BloodNote window may already be open on this folder") }
         let painted: Option<bloodnote.theme.Theme> = .None
         while r.next(
             mut s,

@@ -30,6 +30,10 @@ What is known so far:
   in a picture's address. Not tried on a real screen yet, nor with folders kept in OneDrive.
 - Checks 113 to 119 and the tests worked in that VM on 27 December 2026, with the buttons for new notes and
   folders in. Not tried on a real screen yet.
+- Checks 120 to 136 and the tests worked in that VM on 27 December 2026, with moving notes, replacing words,
+  other folders and pasted pictures in. Not tried: the wheel in check 128, the clicks on ‹ and › in check 126,
+  dragging in check 135, and whether the mail program got the subject in check 129. Not tried on a real screen
+  yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -356,6 +360,23 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 117 | Click a folder to open it, then type. Click the empty space below the titles, then type | The typing goes into the note both times |
 | 118 | Point at an empty folder and click its **×**. Put a hidden file in another empty one with `attrib +h`, and try that one too | The first is gone, also in Explorer. The other one stays, and a line says why |
 | 119 | Scroll a long list | The titles go under the buttons, which stay in place and still work |
+| 120 | Write `a **b c** d`, select only one of the stars, and press Ctrl+B. Try the same with Ctrl+Shift+X on `~~b c~~` | The style goes from the whole part, and the app stays open |
+| 121 | Open a note with a picture, close the app and start it again | The picture shows at once |
+| 122 | Copy the path of a picture file with a space and a bracket in its name, such as `my loaf (1).png`, and paste it. Then copy a screenshot and paste that | The first one shows below its line. For the second a line says that copied pictures don't work on Windows yet |
+| 123 | Cut and paste a few times quickly while a remote desktop or clipboard manager is running | Nothing is lost and nothing lands in the wrong place. If the clipboard stays busy, a line says so |
+| 124 | Pin a note, open a folder in the list and close the app. Start `BloodNote.exe` once with another folder and once with a `.md` file in another folder, and write in both. Then start it as usual | Both open and save. The usual start has the same pin, open folder and last note as before |
+| 125 | Start `BloodNote.exe` with the full path of a note in `Notes\Travel` | That note opens, and the list shows the usual notes |
+| 126 | Press Ctrl+H, type a word that is in the note, press Tab and type another. Press Enter, then Ctrl+Enter, and click ‹ and › | Tab goes to the second field. One match is replaced, then the others. After a click you can type on in a field |
+| 127 | Start the app twice, then close the second window. End the first one in Task Manager and start the app again | Only the second window says that another one has the folder open, and the message goes away. There is no message after Task Manager |
+| 128 | With more than ten folders, press Ctrl+Shift+M in a note with a picture beside it. Hold ↓ past the last row, use the wheel, and press Enter | The list scrolls with the choice. The note is in the marked folder, and its picture still shows |
+| 129 | Ctrl+click `https://example.com`, `[mail](mailto:me@example.com?subject=Hi)` and `![c](https://example.com/c.png)`, and press Ctrl+Shift+R | The browser and the mail program open with the full address, and Explorer opens the note's folder. The app stays open |
+| 130 | Copy the text `//server/share/a.png` and paste it, and watch the network meanwhile | It is pasted as text without a wait, and `Get-DnsClientCache` has no entry for `server`. Use a name never tried before |
+| 131 | Paste the path of a picture into a code block | The path stays as it is, and no file is copied to `Notes` |
+| 132 | Press Ctrl+H, look for a word, and Ctrl+click a link to another note | The bar closes, and the other note is unchanged |
+| 133 | Start the app twice. Pin a note in one window, change the theme in the other, and close them one after the other. Start again | Both the pin and the theme are there |
+| 134 | Put a `.md` file into a folder with very many folders in it, such as your user folder, and start `BloodNote.exe` with it | It opens at once, and the list only has the notes beside it |
+| 135 | Double-click a word in the lowest visible line of a long note | That word is selected, and the page doesn't move. Dragging down from there scrolls |
+| 136 | Show the list, make the window so narrow that the list goes away, and close the app. Start it again, press Ctrl+\, click beside the list and type | It starts without the list over the page. The typing goes into the note |
 
 Then measure, with the app open and untouched:
 

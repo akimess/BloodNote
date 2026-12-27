@@ -238,3 +238,60 @@ test "a clock step backwards never traps or discards unsaved changes" {
         assert s.may_quit(7000)
     }
 }
+
+test "another folder leaves the usual one's pins, open folders and last note alone" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let usual = bloodnote.settings.Settings { list: true, last: "Travel/Rome.md", pins: ["List.md"], unfolded: ["Travel"] }
+        bloodnote.settings.write("/state/settings.txt", usual)?
+        std.sys.Fs.make_dir_all("/other/Drafts")?
+        std.sys.write_text("/other/Drafts/One.md", "One")?
+        let s = blank()
+        s.settings = "/state/settings.txt"
+        s.note = bloodnote.library.Note { dir: "/other" }
+        s.visiting = true
+        s.wants_list = true
+        s.restock()
+        s.fold("Drafts")
+        s.open_note("Drafts/One.md")
+        s.flip_pin()
+        s.focus(true)
+        s.focus(false)
+        assert s.may_quit(0) && bloodnote.settings.read(s.settings) == usual
+        // How things look is the same everywhere.
+        s.flip_theme()
+        assert bloodnote.settings.read(s.settings) == bloodnote.settings.Settings { paper: true, ..usual }
+    }
+}
+
+test "two windows keep each other's pins and settings" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        for name in ["A", "B"] {
+            std.sys.Fs.make_dir_all(NOTES)?
+            std.sys.write_text("/notes/${name}.md", name)?
+        }
+        let one = blank()
+        let two = blank()
+        one.settings = "/state/settings.txt"
+        two.settings = "/state/settings.txt"
+        one.open_note("A.md")
+        two.open_note("B.md")
+        one.flip_pin()
+        one.flip_theme()
+        two.focus(true)
+        two.focus(false)
+        let kept = bloodnote.settings.read("/state/settings.txt")
+        assert kept.pins == ["A.md"] && kept.paper && kept.last == "B.md"
+        two.flip_pin()
+        two.flip_focus()
+        assert one.may_quit(0) && two.may_quit(0)
+        let last = bloodnote.settings.read("/state/settings.txt")
+        assert last.pins == ["A.md", "B.md"] && last.paper && last.focus && last.last == "B.md"
+        // Taking a pin off counts as well, and a file that is gone is written again in full.
+        one.flip_pin()
+        assert bloodnote.settings.read("/state/settings.txt").pins == ["B.md"]
+        std.sys.Fs.remove("/state/settings.txt")?
+        two.flip_focus()
+        let again = bloodnote.settings.read("/state/settings.txt")
+        assert again.pins == ["B.md"] && !again.focus && again.last == "B.md"
+    }
+}

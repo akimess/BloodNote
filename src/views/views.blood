@@ -32,7 +32,7 @@ pub fn search_id() -> ui.Id { ui.key("root").child("search").child("place").chil
 pub fn lookup_id() -> ui.Id { ui.key("root").child("lookup").child("bar").child("in").child(QUERY) }
 
 /// The field with the replacement text in Find & Replace.
-pub fn replace_id() -> ui.Id { ui.key("root").child("lookup").child("bar").child("rep").child("in").child(QUERY) }
+pub fn replace_id() -> ui.Id { ui.key("root").child("lookup").child("bar").child("rep").child("r").child("in").child(QUERY) }
 
 /// The Move Note modal's input field.
 pub fn move_id() -> ui.Id { ui.key("root").child("move").child("place").child("frame").child("panel").child("top").child("in").child(QUERY) }
@@ -136,28 +136,32 @@ fn draw_lookup(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                 let font = app_font(15.0)
                 let look = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.lookup.field.value == "" { t.dim } else { t.text }), caret_ink: .Some(t.accent), font }
                 v.text_field(QUERY, "Find in this note", s.lookup.field, ui.FieldSpec { h: .Fixed(LOOKUP_H - 14.0), style: v.style(look) }) { move c => .LookFor(move c) }
+                // Tab goes round between the two fields, never to the arrows, where typing would get lost.
+                for m in [ui.Mods {}, ui.Mods { shift: true }] { v.on_key(.Tab, m, .LookupField { replace: true }) }
+                if s.replacing { v.on_key(.Enter, ui.Mods { cmd: true }, .LookupField { replace: true }) }
             }
             if say != "" {
                 words("tally", say, w - btns_w - say_w - 6.0, LOOKUP_H, small, t.dim, mut v)
             }
             if has_hits {
-                draw_lookup_btn("prev", "‹", w - 6.0 - LOOKUP_BTN * 2.0, .NextMatch { down: false }, t, mut v)
-                draw_lookup_btn("next", "›", w - 6.0 - LOOKUP_BTN, .NextMatch { down: true }, t, mut v)
+                draw_lookup_btn("prev", "‹", w - 6.0 - LOOKUP_BTN * 2.0, .ClickMatch { down: false }, t, mut v)
+                draw_lookup_btn("next", "›", w - 6.0 - LOOKUP_BTN, .ClickMatch { down: true }, t, mut v)
             }
             if s.replacing {
                 block("rep-rule", 0.0, LOOKUP_H, w, 1.0, ui.Style { bg: .Some(t.edge) }, mut v)
                 v.row("rep", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: LOOKUP_H, right: 0.0, bottom: 0.0 } }) { mut v =>
-                    v.key(.Enter, ui.Mods {}, .ReplaceOne)
-                    v.key(.Enter, ui.Mods { cmd: true }, .ReplaceAll)
                     v.stack("r", ui.Box { w: .Fixed(w), h: .Fixed(LOOKUP_H) }) { mut v =>
                         let rep_w: f32 = 104.0
                         v.row("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 8.0, top: 7.0, right: rep_w, bottom: 7.0 } }) { mut v =>
                             let font = app_font(15.0)
                             let rlook = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.lookup.replace_field.value == "" { t.dim } else { t.text }), caret_ink: .Some(t.accent), font }
                             v.text_field(QUERY, "Replace with", s.lookup.replace_field, ui.FieldSpec { h: .Fixed(LOOKUP_H - 14.0), style: v.style(rlook) }) { move c => .ReplaceWith(move c) }
+                            for m in [ui.Mods {}, ui.Mods { shift: true }] { v.on_key(.Tab, m, .LookupField { replace: false }) }
+                            v.on_key(.Enter, ui.Mods {}, .ReplaceOne)
+                            v.on_key(.Enter, ui.Mods { cmd: true }, .ReplaceAll)
                         }
-                        draw_lookup_word("one", "Replace", w - 98.0, 58.0, .ReplaceOne, t, mut v)
-                        draw_lookup_word("all", "All", w - 36.0, 30.0, .ReplaceAll, t, mut v)
+                        draw_lookup_word("one", "Replace", w - 98.0, 58.0, .ClickReplace { all: false }, t, mut v)
+                        draw_lookup_word("all", "All", w - 36.0, 30.0, .ClickReplace { all: true }, t, mut v)
                     }
                 }
             }
@@ -220,22 +224,23 @@ fn draw_search(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                     }
                     for i in first..end { draw_hit(s.find.hits[i], words_of(s.find.field.value), i, i == s.find.pick, w, t, mut v) }
                 }
-                let seen = s.hits_seen()
-                if n > seen {
-                    let track = seen.to_f32() * HIT_H - 8.0
-                    let thumb_h = track * seen.to_f32() / n.to_f32()
-                    if thumb_h < 20.0 { thumb_h = 20.0 }
-                    let max_scroll = (n - seen).to_f32() * HIT_H
-                    let frac = if max_scroll > 0.0 { s.find.top / max_scroll } else { 0.0 }
-                    let thumb_y = FIELD_H + 10.0 + (track - thumb_h) * frac
-                    block("scroll", w - 5.0, std.f32.round(thumb_y), 2.0, std.f32.round(thumb_h), ui.Style { bg: .Some(t.edge), radius: 1.0 }, mut v)
-                }
+                draw_thumb(n, s.hits_seen(), s.find.top, w, t, mut v)
             }
             v.on_input { move e =>
                 if e.kind is .Wheel { dy, precise, .. } { .Send(.ScrollHits(if precise { dy } else { dy * 3.0 })) } else { .Pass }
             }
         }
     }
+}
+
+/// Shows which `seen` of `n` rows under the field are on screen, unless all of them are.
+fn draw_thumb(n: u64, seen: u64, top: f32, w: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    if n <= seen { return }
+    let track = seen.to_f32() * HIT_H - 8.0
+    let thumb_h = track * seen.to_f32() / n.to_f32()
+    if thumb_h < 20.0 { thumb_h = 20.0 }
+    let thumb_y = FIELD_H + 10.0 + (track - thumb_h) * top / ((n - seen).to_f32() * HIT_H)
+    block("scroll", w - 5.0, std.f32.round(thumb_y), 2.0, std.f32.round(thumb_h), ui.Style { bg: .Some(t.edge), radius: 1.0 }, mut v)
 }
 
 fn draw_field(s: State, t: bloodnote.theme.Theme, w: f32, mut v: ui.View<Msg>) {
@@ -254,9 +259,11 @@ fn draw_move(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let w = if s.win_w < FINDER + 32.0 { s.win_w - 32.0 } else { FINDER }
     let left = std.f32.round((s.win_w - w) * 0.5)
     let choices = s.move_choices()
-    let seen = s.hits_seen()
-    let shown = if choices.len() < seen { choices.len() } else { seen }
-    let rows = if shown == 0 { 1 } else { shown }
+    let n = choices.len()
+    let first = s.first_move()
+    let end = first + s.hits_seen()
+    if end > n { end = n }
+    let rows = if n == 0 { 1 } else { end - first }
     let h = FIELD_H + rows.to_f32() * HIT_H + 13.0
     v.stack("move", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
         app_keys(mut v)
@@ -283,7 +290,7 @@ fn draw_move(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                     if choices.len() == 0 {
                         words("none", "Type a folder name", 20.0, HIT_H, app_font(15.0), t.dim, mut v)
                     }
-                    for i in 0..shown {
+                    for i in first..end {
                         let picked = i == s.move_pick
                         v.stack_ix(i, ui.Box { w: .Fixed(w), h: .Fixed(HIT_H) }) { mut v =>
                             v.on_click(.DoMoveAt(i))
@@ -297,6 +304,10 @@ fn draw_move(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                         }
                     }
                 }
+                draw_thumb(n, s.hits_seen(), s.move_top, w, t, mut v)
+            }
+            v.on_input { move e =>
+                if e.kind is .Wheel { dy, precise, .. } { .Send(.ScrollMoves(if precise { dy } else { dy * 3.0 })) } else { .Pass }
             }
         }
     }

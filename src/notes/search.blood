@@ -215,13 +215,24 @@ pub fn State.seek(mut s: State) {
     s.find.top = 0.0
 }
 
+/// When the note at `path` was changed, and its length. A link tells about itself, so it is the file it
+/// leads to that counts.
+fn stamp(path: str) -> Option<(i64, u64)> needs { std.sys.Fs } {
+    let .Ok(st) = try { std.sys.Fs.stat(path)? } else { return .None }
+    if st.kind is .Symlink {
+        let .Ok(real) = try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)? } else { return .None }
+        st = real
+    }
+    if st.modified.ns == 0 { .None } else { .Some((st.modified.ns, st.len)) }
+}
+
 pub fn State.start_search(mut s: State) needs { std.sys.Fs } {
     s.close_overlays()
     // The page is written first, so it can be found by what it says now. If that fails it stays
     // on the page with its warning, and is searched as it is there.
     let _ = s.keep(true)
     // Here the pinned notes have no special place, so the first match is the note you just left.
-    let order = if try { bloodnote.library.recent(s.note.dir)? } is .Ok(names) { names.clone() } else { s.names.clone() }
+    let order = if try { bloodnote.library.recent(s.note.dir, s.near)? } is .Ok(names) { names.clone() } else { s.names.clone() }
     s.names = pinned_first(order, s.pins)
     let old_cache = std.mem.replace(mut s.doc_cache, [])
     let next_cache: Vec<CachedDoc> = []
@@ -232,23 +243,22 @@ pub fn State.start_search(mut s: State) needs { std.sys.Fs } {
             continue
         }
         let path = bloodnote.library.path_of(s.note.dir, name)
-        let st = try { std.sys.Fs.stat(path)? }
-        if st is .Ok(info) && info.modified.ns != 0 {
+        if stamp(path) is .Some((modified_ns, len)) {
             let hit: Option<u64> = .None
             for i in 0..old_cache.len() {
-                if old_cache[i].name == name && old_cache[i].modified_ns == info.modified.ns && old_cache[i].len == info.len {
+                if old_cache[i].name == name && old_cache[i].modified_ns == modified_ns && old_cache[i].len == len {
                     hit = .Some(i)
                     break
                 }
             }
             if hit is .Some(i) {
                 let d = old_cache[i].doc.clone()
-                next_cache.push(CachedDoc { name: name.clone(), modified_ns: info.modified.ns, len: info.len, doc: d.clone() })
+                next_cache.push(CachedDoc { name: name.clone(), modified_ns, len, doc: d.clone() })
                 docs.push(move d)
                 continue
             }
             let d = if bloodnote.library.open(s.note.dir, name) is .Some(n) { Doc.new(name, n.saved) } else { Doc.new(name, "") }
-            next_cache.push(CachedDoc { name: name.clone(), modified_ns: info.modified.ns, len: info.len, doc: d.clone() })
+            next_cache.push(CachedDoc { name: name.clone(), modified_ns, len, doc: d.clone() })
             docs.push(move d)
         } else if bloodnote.library.open(s.note.dir, name) is .Some(n) {
             docs.push(Doc.new(name, n.saved))
@@ -278,12 +288,21 @@ pub fn State.hits_seen(s: State) -> u64 {
 pub fn State.finder_top(s: State) -> f32 { if s.win_h < 480.0 { 24.0 } else { FINDER_TOP } }
 
 pub fn State.scroll_hits(mut s: State, by: f32) {
-    let n = s.find.hits.len()
-    let seen = s.hits_seen()
+    s.find.top = kept_in(s.find.top + by, s.find.hits.len(), s.hits_seen())
+}
+
+/// How far a list of `n` rows with `seen` of them on screen scrolls when asked for `top`.
+fn kept_in(top: f32, n: u64, seen: u64) -> f32 {
     let max: f32 = if n > seen { (n - seen).to_f32() * HIT_H } else { 0.0 }
-    s.find.top += by
-    if s.find.top > max { s.find.top = max }
-    if s.find.top < 0.0 { s.find.top = 0.0 }
+    if top > max { max } else if top < 0.0 { 0.0 } else { top }
+}
+
+/// How far to scroll such a list from `top` to show row `pick`, and no further.
+fn showing(pick: u64, top: f32, n: u64, seen: u64) -> f32 {
+    let at = kept_in(top, n, seen)
+    let y = pick.to_f32() * HIT_H
+    let last = (seen - 1).to_f32() * HIT_H
+    if y < at { y } else if y > at + last { kept_in(y - last, n, seen) } else { at }
 }
 
 pub fn State.pick_hit(mut s: State, down: bool) {
@@ -294,11 +313,7 @@ pub fn State.pick_hit(mut s: State, down: bool) {
 
 /// Scrolls the matches just enough to show the picked one.
 pub fn State.show_pick(mut s: State) {
-    s.scroll_hits(0.0)
-    let y = s.find.pick.to_f32() * HIT_H
-    let last = (s.hits_seen() - 1).to_f32() * HIT_H
-    if y < s.find.top { s.scroll_hits(y - s.find.top) }
-    else if y > s.find.top + last { s.scroll_hits(y - last - s.find.top) }
+    s.find.top = showing(s.find.pick, s.find.top, s.find.hits.len(), s.hits_seen())
 }
 
 /// The first match on screen.

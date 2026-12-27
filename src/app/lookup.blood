@@ -38,6 +38,13 @@ pub fn State.start_replace(mut s: State) {
     s.replacing = true
 }
 
+/// Gives the keyboard to one of the fields in the bar.
+pub fn State.lookup_field(mut s: State, replace: bool, mut cmds: ui.Cmds<Msg>) {
+    s.lookup_focused = true
+    s.lookup_on_replace = replace && s.replacing
+    cmds.focus(if s.lookup_on_replace { replace_id() } else { lookup_id() })
+}
+
 pub fn State.end_lookup(mut s: State) {
     s.looking = false
     s.replacing = false

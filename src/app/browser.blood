@@ -10,9 +10,10 @@ pub service Browser {
 }
 
 /// Win32 ShellExecuteW opens web URLs, mailto links, and folders asynchronously without blocking
-/// or legacy rundll32 length limits.
+/// or legacy rundll32 length limits. Texts go over as bare pointers: without `@ptr`, Blood passes their
+/// length too, and everything after it lands in the wrong place.
 pub extern service WinShell {
-    fn open(hwnd: u64, op: [u16], file: [u16], params: u64, dir: u64, show: i32) -> u64 = "ShellExecuteW"
+    fn open(hwnd: u64, @ptr op: [u16], @ptr file: [u16], params: u64, dir: u64, show: i32) -> u64 = "ShellExecuteW"
 }
 
 /// The address is handed over by itself as "$1", so nothing in it is ever run. The browser can stay

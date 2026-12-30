@@ -123,7 +123,7 @@ if ($Task -eq 'remove') { Remove-App; exit 0 }
 if (-not (Get-Command blood -ErrorAction SilentlyContinue)) { throw 'Blood is missing. See Setup in WINDOWS.md.' }
 Import-Msvc
 
-# Blood doesn't download missing packages by itself. Once they are here, this takes under a second.
+# Gets the packages that are missing. Once they are here, this takes under a second.
 blood pkg fetch
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

@@ -15,7 +15,7 @@ fi
 name=BloodNote-$version-linux-x64
 wgpu=/usr/local/lib/libwgpu_native.so
 export PATH="$HOME/.blood/bin:$PATH"
-blood=${BLOOD_HOME:-$HOME/.blood}/toolchains/v0.0.25
+blood=${BLOOD_HOME:-$HOME/.blood}/toolchains/v0.0.27
 
 if ! grep -qF "version: \"$version\"" package.blood; then
   echo "package.blood has another version. Change it to $version first: Windows shows it to people." >&2
@@ -42,9 +42,7 @@ exec clang "${args[@]}"
 END
 chmod +x "$tmp/cc"
 blood pkg fetch
-# Blood 0.0.25's ready-made library needs glibc 2.42 (anomalyco/blood#7041). Naming a processor makes Blood
-# compile that code itself, which avoids it. BloodNote needs AVX2 either way, and haswell is the first with it.
-BLOOD_CPU=haswell BLOOD_CC="$tmp/cc" blood build -o "$out/bloodnote"
+BLOOD_CC="$tmp/cc" blood build -o "$out/bloodnote"
 if ! readelf -d "$out/bloodnote" | grep -qiE 'runpath:.*\[\$ORIGIN/lib\]'; then
   echo "The app doesn't look for wgpu beside itself, so it would only start on this computer." >&2
   exit 1

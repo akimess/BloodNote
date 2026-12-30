@@ -202,7 +202,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
             mut s,
             { s, mut sh =>
                 sh.window_with(ui.app.MAIN, s.window_title(), ui.app.WindowSpec {
-                    kind: .Standard { initial_size: ui.app.Size.new(init_w, init_h), min: .Some(ui.app.Size.new(420.0, 320.0)) }
+                    kind: .Standard { initial_size: ui.Size.new(init_w, init_h), min: .Some(ui.Size.new(420.0, 320.0)) }
                     theme: if s.theme.dark { .Dark } else { .Light }
                 })
                 sh.on_change { w => .Window { w: w.w, h: w.h, scale: w.scale, focused: w.focused } }

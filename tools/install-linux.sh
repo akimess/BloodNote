@@ -46,13 +46,13 @@ esac
 if [ "$ready" = no ]; then
   # The Blood installer puts it here, so prepend it ahead of older copies on PATH.
   export PATH="$HOME/.blood/bin:$PATH"
-  command -v blood > /dev/null || { echo "Blood 0.0.25 is missing. README.md says where to get it." >&2; exit 1; }
+  command -v blood > /dev/null || { echo "Blood 0.0.27 is missing. README.md says where to get it." >&2; exit 1; }
   if ! command -v clang > /dev/null || ! command -v ld.lld > /dev/null || [ ! -f /usr/local/lib/libwgpu_native.so ]; then
     echo "Something to build with is missing. Run tools/setup-linux.sh first." >&2
     exit 1
   fi
 
-  # Blood does not download missing packages by itself. Once they are here, this is quick.
+  # Gets the packages that are missing. Once they are here, this is quick.
   blood pkg fetch
   blood build -o build/bloodnote
 fi

@@ -177,7 +177,7 @@ To try it without installing, run `BloodNote/bloodnote`.
 ```sh
 git clone https://github.com/akimess/BloodNote.git
 cd BloodNote
-tools/setup-linux.sh       # once: clang, lld and wgpu-native; asks for your password
+tools/setup-linux.sh       # once: clang 22, lld and wgpu-native; asks for your password
 tools/install-linux.sh     # builds BloodNote and puts it in your app menu
 ```
 
@@ -187,6 +187,7 @@ To update, get the new code and run `tools/install-linux.sh` again, also while B
 To build without installing:
 
 ```sh
+export BLOOD_CC=/usr/lib/llvm22/bin/clang     # some versions of Clang 23 can build loops wrongly
 blood pkg fetch
 blood build -o build/bloodnote
 ./build/bloodnote

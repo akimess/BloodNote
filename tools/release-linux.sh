@@ -16,9 +16,16 @@ name=BloodNote-$version-linux-x64
 wgpu=/usr/local/lib/libwgpu_native.so
 export PATH="$HOME/.blood/bin:$PATH"
 blood=${BLOOD_HOME:-$HOME/.blood}/toolchains/v0.0.27
+# Not the usual clang: 23.1.0 to 23.1.6 can build some loops wrongly.
+clang=/usr/lib/llvm22/bin/clang
 
 if ! grep -qF "version: \"$version\"" package.blood; then
   echo "package.blood has another version. Change it to $version first: Windows shows it to people." >&2
+  exit 1
+fi
+
+if [ ! -x "$clang" ]; then
+  echo "Clang 22 is missing. Run tools/setup-linux.sh first." >&2
   exit 1
 fi
 
@@ -31,14 +38,14 @@ out=$tmp/BloodNote
 mkdir -p "$out" build
 
 # Other people don't have wgpu in /usr/local, so this app looks in the lib folder beside it instead.
-cat > "$tmp/cc" <<'END'
+cat > "$tmp/cc" <<END
 #!/bin/bash
 args=()
-for a in "$@"; do
-  [ "$a" = "-Wl,-rpath,/usr/local/lib" ] && a='-Wl,-rpath,$ORIGIN/lib'
-  args+=("$a")
+for a in "\$@"; do
+  [ "\$a" = "-Wl,-rpath,/usr/local/lib" ] && a='-Wl,-rpath,\$ORIGIN/lib'
+  args+=("\$a")
 done
-exec clang "${args[@]}"
+exec "$clang" "\${args[@]}"
 END
 chmod +x "$tmp/cc"
 blood pkg fetch

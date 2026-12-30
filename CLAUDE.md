@@ -72,6 +72,9 @@ The app makes no network requests, and pictures must not change that. On Windows
 | Test | `tools\windows.ps1 test` | `blood test` |
 | Build | `tools\windows.ps1 build` | `blood build -o build/bloodnote` |
 
+On Linux, set `BLOOD_CC=/usr/lib/llvm22/bin/clang` first. Clang 23.1.0 to 23.1.6 can build some loops wrongly, and
+Blood warns about it. The Linux scripts use Clang 22 by themselves.
+
 `tools/install-linux.sh` and `tools\windows.ps1 install` put the app into the user's home folder and
 menu, so run them only if the user agrees. `tools/release-linux.sh VERSION` makes the Linux download in
 `build/`, with `tools/install-linux.sh` inside it as `install.sh`. Blood gets missing packages by itself.

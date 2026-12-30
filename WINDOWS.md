@@ -43,6 +43,9 @@ What is known so far:
 - Checks 89 to 92, 135 and 141 to 146 and the tests worked in that VM on the same day, with the marks hidden
   away from the cursor. Checks 93 to 95 and 120 to 134 were not repeated since then. Not tried on a real screen
   yet.
+- The finished 0.1.7 download opened in that VM on the same day with the settings and pins of 0.1.6. Clicking into
+  bold words, ticking a box, a picture, a link to a web page, replacing a word, and new folders and notes worked.
+  Not tried on a real screen yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules

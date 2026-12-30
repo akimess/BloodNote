@@ -1,13 +1,13 @@
 #!/bin/bash
 # Installs what BloodNote needs to build on Arch or Omarchy. Asks for your password (sudo).
-#   - clang and lld, from pacman
+#   - clang 22 and lld, from pacman. Clang 23.1.0 to 23.1.6 can build some loops wrongly, so not `clang`
 #   - wgpu-native 29.0.1.1, into /usr/local (Blood only accepts it from a system folder)
 set -euo pipefail
 if [ "$(uname -m)" != "x86_64" ]; then
   echo "BloodNote Linux builds currently require x86_64." >&2
   exit 1
 fi
-sudo pacman -S --needed clang lld
+sudo pacman -S --needed clang22 lld
 command -v curl > /dev/null || { echo "curl is required." >&2; exit 1; }
 command -v bsdtar > /dev/null || { echo "bsdtar (libarchive) is required." >&2; exit 1; }
 url=https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip

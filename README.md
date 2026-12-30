@@ -16,14 +16,14 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/bloodnote.png" width="900" alt="BloodNote with a bread recipe open and the list of notes beside it. The list is a tree: a pinned note on top, then folders, one of them with another folder in it, then the other notes. The recipe has headings, a picture of a loaf, to-dos with boxes to tick, a link, code, and bold, italic and struck out words. The left half shows the dark theme, the right half the light one. Two small buttons, Aa and a question mark, sit in the bottom right corner.">
+  <img src="assets/readme/bloodnote.png" width="900" alt="BloodNote with a bread recipe open and the list of notes beside it. The list is a tree: a pinned note on top, then folders, one of them with another folder in it, then the other notes. The recipe has headings, a picture of a loaf, to-dos with boxes to tick, a link, code, and bold, italic and struck out words, all without Markdown marks. Only the words with the cursor in them show the stars around them. The left half shows the dark theme, the right half the light one. Two small buttons, Aa and a question mark, sit in the bottom right corner.">
 </p>
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <p><b>Only the page</b></p>
-      <p>No toolbars, just two quiet buttons in the corner: one for the few settings there are, one for the keys. The list of notes appears when you ask for it, and steps aside when the window gets small.</p>
+      <p>No toolbars, just two quiet buttons in the corner: one for the few settings there are, one for the keys. Markdown marks stay out of sight until your cursor is on the words they belong to. The list of notes appears when you ask for it, and steps aside when the window gets small.</p>
     </td>
     <td width="50%" valign="top">
       <p><b>Saves by itself</b></p>
@@ -232,7 +232,7 @@ Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Ente
 
 ## Markdown
 
-You see bold words, not the stars around them. Put the cursor on a word and its marks show, so you can change them, and they hide again when you leave. The `#` of a heading and the `>` of a quote show while you are on that line. The file always has all of it.
+You see bold words, not the stars around them. Put the cursor on a word and its marks show, so you can change them, and they hide again when you leave. The `#` of a heading and the `>` of a quote show while you are on that line, and the backticks around a block of code while you are in it. The file always has all of it.
 
 | Write | For |
 |---|---|

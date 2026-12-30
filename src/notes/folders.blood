@@ -58,7 +58,7 @@ fn rewrite_folder_prefix(path: str, old_folder: str, new_folder: str) -> str {
 
 /// Makes the folder with the name in the field (or renames `renaming_folder`), and shows it in the
 /// list. The open note stays open.
-pub fn State.make_folder(mut s: State) needs { std.sys.Fs } {
+pub fn State.make_folder(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     // What went wrong with an earlier try is over.
     s.mention("")
     if s.renaming_folder != "" {
@@ -90,7 +90,7 @@ fn State.show_folder(mut s: State, folder: str) {
 
 /// Renames `s.renaming_folder` to the new leaf name in `s.folder_field`, updating pins, unfolded
 /// state, open/parked notes, and trash history.
-pub fn State.finish_rename_folder(mut s: State) needs { std.sys.Fs } {
+pub fn State.finish_rename_folder(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     let old = s.renaming_folder.clone()
     let raw = s.folder_field.value.clone()
     if std.text.trim(raw) == "" { s.end_folder(); return }

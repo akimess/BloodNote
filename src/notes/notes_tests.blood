@@ -188,6 +188,8 @@ test "the list follows a note that moves to the top, unless the reader scrolled 
             s.ed.type_text("more")
             assert s.keep(false)
             assert s.row_here() == 0 && s.list_scroll == 0.0
+            // Windows can give two files that are saved in a row the same time.
+            std.sys.Fs.set_times(std.path.join(root, s.note.name), .Omit, .At(std.time.Timestamp { ns: 100000000000 }))?
             s.open_note("n13.md")
             s.scroll_list(-99999.0)
             s.scroll_list(200.0)

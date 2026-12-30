@@ -217,8 +217,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Proc
                 let host = s.host
                 provide { Fonts.Window(host) } { dress_italics(mut r, worn) }
                 // The first layout had no window to measure with, so open the note again.
-                provide { bloodnote.editor.Metrics.Window(host) } { s.ed = bloodnote.editor.Editor.open(s.note.saved, s.ed.view_w, s.ed.view_h, s.ty) }
-                s.see_pictures(true)
+                provide { bloodnote.editor.Metrics.Window(host) } {
+                    s.ed = bloodnote.editor.Editor.open(s.note.saved, s.ed.view_w, s.ed.view_h, s.ty)
+                    s.see_pictures(true)
+                }
                 provide { Fonts.Window(host) } { s.check_font() }
                 let _ = r.send(mut s, ui.app.MAIN, .Start, { mut s, move m, mut c => dispatch(host, mut s, move m, mut c) })
                 r.invalidate_all()

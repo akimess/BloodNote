@@ -1,0 +1,304 @@
+namespace bloodnote.editor
+
+// Marks that are out of sight unless the cursor is at them. `Metrics.Fixed` makes a body character 8.5
+// points wide.
+
+/// What can be read of the page, with `/` between its lines.
+priv fn seen(e: Editor) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    for p in e.lay.paras {
+        if at > 0 { out.push("/") }
+        if p.prefix > 0 && p.marked() { out.push(e.buf.text[at..at + p.prefix]) }
+        for i in p.prefix..p.len { if !p.hides(i) { out.push(e.buf.text[at + i..at + i + 1]) } }
+        at += p.len + 1
+    }
+    out
+}
+
+priv fn seen_at(text: str, off: u64) -> str needs { Metrics } {
+    let e = Editor.open(text, 900.0, 600.0)
+    e.go_to(off)
+    e.kept_up()
+    seen(e)
+}
+
+/// Checks that the layout is what it would be if it were made again.
+priv fn Editor.kept_up(e: Editor) needs { Metrics } {
+    let frames: Vec<Frame> = []
+    for f in e.lay.frames { frames.push(Frame { address: f.address.clone(), w: f.w, h: f.h }) }
+    let fresh = Layout.new(e.buf.text, e.lay.width, e.lay.ty, move frames, e.near())
+    assert fresh.paras.len() == e.lay.paras.len() && fresh.height() == e.lay.height()
+    for i in 0..fresh.paras.len() {
+        let a = fresh.paras[i]
+        let b = e.lay.paras[i]
+        assert a.kind == b.kind && a.near == b.near && a.spans == b.spans && a.lines == b.lines && a.shut == b.shut
+    }
+}
+
+priv fn tap(k: ui.KeyIn, m: ui.Mods = ui.Mods {}) -> ui.InputEvent {
+    ui.InputEvent { kind: .Key { key: k, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, mods: m, time_ns: 0 }
+}
+
+priv fn point(kind: ui.InputKind, x: f32, y: f32) -> ui.InputEvent {
+    ui.InputEvent { kind: kind.clone(), x, y, rect: ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, mods: ui.Mods {}, time_ns: 0 }
+}
+
+/// `off`, or the start of the character it is in.
+priv fn whole_at(text: str, off: u64) -> u64 {
+    let i = off
+    while i > 0 && i < text.len() && text.byte(i) & 0xc0 == 0x80 { i -= 1 }
+    i
+}
+
+const MIXED: str = "# Tea **now**\n\nsome **bold é** and *it* or ***both*** ~~no~~ `co de` [a **b** c](https://a.b \"t t\") \\*x\\*\n- one *two*\n  - [ ] do `it`\n1. [x] did\n> > said __so__\n---\n```js\n*a*\n```\n![p](a.png)\nend <https://a.b>"
+
+test "marks show only at the word the cursor is on" {
+    provide { Metrics.Fixed } {
+        let text = "a **bold** and *slanted* word\nnext"
+        assert seen_at(text, text.len()) == "a bold and slanted word/next"
+        assert seen_at(text, 0) == "a bold and slanted word/next"
+        // From the first star to behind the last one.
+        for off in 2..11u64 { assert seen_at(text, off) == "a **bold** and slanted word/next" }
+        assert seen_at(text, 1) == "a bold and slanted word/next" && seen_at(text, 11) == "a bold and slanted word/next"
+        assert seen_at(text, 18) == "a bold and *slanted* word/next"
+    }
+}
+
+test "every kind of mark in a line hides" {
+    provide { Metrics.Fixed } {
+        assert seen_at("x\n~~a~~ `b` ``c ` d`` \\*e\\* <https://f.g> [h](https://i.j \"k l\") ***m***", 0)
+            == "x/a b c ` d *e* https://f.g h m"
+        // Marks around the same words come and go together.
+        for off in 2..9u64 { assert seen_at("x ***m*** y", off) == "x ***m*** y" }
+        // In a link, the marks of one word in it are still that word's own.
+        assert seen_at("[a **b** c](https://d.e) f", 1) == "[a b c](https://d.e) f"
+        assert seen_at("[a **b** c](https://d.e) f", 5) == "[a **b** c](https://d.e) f"
+        // What is only text stays, and so does a link that has nothing else to show.
+        assert seen_at("2 * 3 * 4 snake_case [](https://a.b) x", 0) == "2 * 3 * 4 snake_case [](https://a.b) x"
+    }
+}
+
+test "markers show while the cursor is on their line, and bullets only in front of the text" {
+    provide { Metrics.Fixed } {
+        let text = "# Tea\n> said\n- milk\n1. one"
+        assert seen_at(text, text.len()) == "Tea/said/milk/one"
+        assert seen_at(text, 5) == "# Tea/said/milk/one"
+        assert seen_at(text, 9) == "Tea/> said/milk/one"
+        assert seen_at(text, 13) == "Tea/said/- milk/one"
+        assert seen_at(text, 15) == "Tea/said/milk/one"
+        // A heading's marks are in the margin, so its text stays put.
+        let e = Editor.open(text, 900.0, 600.0)
+        let x = e.lay.caret(e.buf.text, 2).x
+        e.go_to(text.len())
+        assert e.lay.caret(e.buf.text, 2).x == x && x == 0.0
+    }
+}
+
+test "the lines around code show while the cursor is anywhere in it" {
+    provide { Metrics.Fixed } {
+        let text = "a\n```js\n*x*\n```\nb\n~~~\ny"
+        assert seen_at(text, 0) == "a/js/*x*//b//y"
+        for off in 2..16u64 { assert seen_at(text, off) == "a/```js/*x*/```/b//y" }
+        assert seen_at(text, text.len()) == "a/js/*x*//b/~~~/y"
+        // An address there is no link.
+        let e = Editor.open("a\n```https://a.b\n```", 900.0, 600.0)
+        assert e.lay.link_at(e.buf.text, 20.0, 29.0 + 10.0) is .None
+    }
+}
+
+test "hidden marks take no room, so lines wrap by what shows" {
+    provide { Metrics.Fixed } {
+        let text = "**one** **two** end\nx"
+        // Eleven characters show, and nineteen are there.
+        let away = Layout.new(text, 100.0, Typeset {}, [], Near.at(text.len(), text.len()))
+        assert away.paras[0].lines.len() == 1 && away.caret(text, 19).x == 11.0 * 8.5
+        let all = Layout.new(text, 100.0)
+        assert all.paras[0].lines.len() == 2
+        // The space in a hidden title is no place for a break.
+        let link = "[ab](https://c.d \"e f g h i j\") k\nx"
+        let l = Layout.new(link, 60.0, Typeset {}, [], Near.at(link.len(), link.len()))
+        assert l.paras[0].lines.len() == 1
+    }
+}
+
+test "a line with only a picture makes way for it, until the cursor is there" {
+    provide { Metrics.Fixed } {
+        let text = "a\n![p](a.png)\nb ![q](a.png) c\n![r](gone.png)\nd"
+        let e = Editor.open(text, 900.0, 600.0)
+        // Until the picture is known, its words stay.
+        assert seen(e) == "a/![p](a.png)/b ![q](a.png) c/![r](gone.png)/d"
+        e.hang([Frame { address: "a.png", w: 100.0, h: 50.0 }, Frame { address: "gone.png" }])
+        e.kept_up()
+        assert seen(e) == "a//b  c/![r](gone.png)/d"
+        assert e.lay.paras[1].shut && e.lay.paras[1].height(e.lay.ty) == 68.0 && !e.lay.paras[2].shut
+        // Down from the line above reaches it, and it opens.
+        let _ = e.input(tap(.Down))
+        e.kept_up()
+        assert e.lay.locate(e.buf.sel.caret).para == 1 && !e.lay.paras[1].shut
+        assert seen(e) == "a/![p](a.png)/b  c/![r](gone.png)/d"
+        let _ = e.input(tap(.Down))
+        assert e.lay.locate(e.buf.sel.caret).para == 2 && e.lay.paras[1].shut
+        let _ = e.input(tap(.Up))
+        assert e.lay.locate(e.buf.sel.caret).para == 1
+        // A click on the picture is a click on that line.
+        e.go_to(text.len())
+        let y = e.top() + e.lay.locate(2).y + 30.0
+        let _ = e.input(point(.Down { button: .Left, clicks: 1 }, e.left() + 20.0, y))
+        let _ = e.input(point(.Up { button: .Left }, e.left() + 20.0, y))
+        assert e.lay.locate(e.buf.sel.caret).para == 1 && !e.lay.paras[1].shut
+        e.kept_up()
+    }
+}
+
+test "the arrows pass through every mark, and the cursor is never in hidden text" {
+    provide { Metrics.Fixed } {
+        for width in [900.0f32, 260.0] {
+            let e = Editor.open(MIXED, width, 600.0)
+            e.hang([Frame { address: "a.png", w: 100.0, h: 50.0 }])
+            for right in [true, false] {
+                let steps: u64 = 0
+                loop {
+                    let was = e.buf.sel.caret
+                    let _ = e.input(tap(if right { .Right } else { .Left }))
+                    e.kept_up()
+                    let now = e.buf.sel.caret
+                    if now == was { break }
+                    assert if right { now > was } else { now < was }
+                    let s = e.lay.locate(now)
+                    let off = now - s.at
+                    assert !(off > 0 && e.lay.paras[s.para].hides(off - 1)) && !e.lay.paras[s.para].hides(off)
+                    steps += 1
+                }
+                assert steps > 180
+            }
+            // Up and down get from one end to the other as well.
+            for key in [ui.KeyIn.Down, ui.KeyIn.Up] {
+                for _ in 0..60u64 { let _ = e.input(tap(key)); e.kept_up() }
+                assert e.lay.locate(e.buf.sel.caret).para == if key is .Down { e.lay.paras.len() - 1 } else { 0 }
+            }
+        }
+    }
+}
+
+test "a click lands on the letter that shows there, and the marks come out after it" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("x\nsome **bold** text", 900.0, 600.0)
+        let y = e.top() + 29.0 + 10.0
+        // Seven letters in, between `bo` and `ld`.
+        let x = e.left() + 7.0 * 8.5
+        let _ = e.input(point(.Down { button: .Left, clicks: 1 }, x, y))
+        assert e.buf.sel == Selection.at(11) && seen(e) == "x/some bold text"
+        let _ = e.input(point(.Up { button: .Left }, x, y))
+        assert e.buf.sel == Selection.at(11) && seen(e) == "x/some **bold** text"
+        // What is under the pointer now is another letter, but the second and third click mean the same
+        // word and line.
+        let _ = e.input(point(.Down { button: .Left, clicks: 2 }, x, y))
+        assert e.buf.selected() == "bold"
+        let _ = e.input(point(.Up { button: .Left }, x, y))
+        let _ = e.input(point(.Down { button: .Left, clicks: 3 }, x, y))
+        assert e.buf.selected() == "some **bold** text"
+        let _ = e.input(point(.Up { button: .Left }, x, y))
+        // A click far away hides them again.
+        let _ = e.input(point(.Down { button: .Left, clicks: 1 }, e.left(), e.top() + 5.0))
+        let _ = e.input(point(.Up { button: .Left }, e.left(), e.top() + 5.0))
+        assert seen(e) == "x/some bold text"
+        e.kept_up()
+    }
+}
+
+test "a double click on the first or last letter takes the word, also far to the right in a line of marks" {
+    provide { Metrics.Fixed } {
+        let text = "x\n**aa** **bb** **cc** **dddd** e"
+        for near_end in [false, true] {
+            let e = Editor.open(text, 900.0, 600.0)
+            let y = e.top() + 29.0 + 10.0
+            // `dddd` starts after nine characters that show.
+            let x = e.left() + if near_end { 12.8 * 8.5 } else { 9.2 * 8.5 }
+            let _ = e.input(point(.Down { button: .Left, clicks: 1 }, x, y))
+            let _ = e.input(point(.Up { button: .Left }, x, y))
+            let _ = e.input(point(.Down { button: .Left, clicks: 2 }, x, y))
+            assert e.buf.selected() == "dddd"
+        }
+    }
+}
+
+test "what is copied, deleted and undone is the Markdown, marks and all" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("a **b** c\nd", 900.0, 600.0)
+        let _ = e.input(tap(.Char { ch: 'a' }, ui.Mods { cmd: true }))
+        assert e.input(tap(.Char { ch: 'c' }, ui.Mods { cmd: true })) == .Copy("a **b** c\nd")
+        // Backspace behind the word brings the marks out before it takes any of them.
+        e.go_to(8)
+        assert seen(e) == "a b c/d"
+        let _ = e.input(tap(.Left))
+        assert seen(e) == "a **b** c/d"
+        let _ = e.input(tap(.Backspace))
+        assert e.buf.text == "a **b* c\nd" && seen(e) == "a **b* c/d"
+        let _ = e.input(tap(.Char { ch: 'z' }, ui.Mods { cmd: true }))
+        assert e.buf.text == "a **b** c\nd"
+        e.kept_up()
+    }
+}
+
+test "the layout keeps up with edits and the cursor, whatever comes" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open(MIXED, 300.0, 200.0)
+        e.hang([Frame { address: "a.png", w: 100.0, h: 50.0 }])
+        let bits: [str; 12] = ["*", "**", "`", "\n", "```\n", "a b", "[x](y)", "- [ ] ", "> ", "# ", "![p](a.png)", ""]
+        let r: u64 = 7
+        for _ in 0..600u64 {
+            r = (r * 1103515245 + 12345) % 2147483648
+            let a = whole_at(e.buf.text, (r / 64) % (e.buf.len() + 1))
+            r = (r * 1103515245 + 12345) % 2147483648
+            let b = whole_at(e.buf.text, (r / 64) % (e.buf.len() + 1))
+            match (r / 7) % 4 {
+                0 => e.go_to(a)
+                1 => e.show(if a < b { a } else { b }, if a < b { b } else { a })
+                2 => { e.go_to(a); e.type_text(bits[((r / 1024) % 12)]) }
+                _ => { let _ = e.input(tap(if r % 3 == 0 { .Delete } else if r % 3 == 1 { .Backspace } else { .Enter })) }
+            }
+            e.kept_up()
+        }
+    }
+}
+
+test "words found in hidden marks bring them out" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("x\n[page](https://a.b/tea) y", 900.0, 600.0)
+        let at = matches(e.buf.text, "tea")
+        assert at.len() == 1 && seen(e) == "x/page y"
+        e.show(at[0].0, at[0].1)
+        assert seen(e) == "x/[page](https://a.b/tea) y"
+    }
+}
+
+test "a link opens from its words while its address is hidden, and from nothing beside them" {
+    provide { Metrics.Fixed } {
+        let e = Editor.open("x\nsee [page](https://a.b) y [![p](a.png)](https://c.d)", 900.0, 600.0)
+        assert seen(e) == "x/see page y ![p](a.png)"
+        // `page` is the fifth to the eighth letter that shows.
+        for i in 0..11u64 {
+            let at = e.lay.link_at(e.buf.text, (i.to_f32() + 0.3) * 8.5, 29.0 + 10.0)
+            assert if i >= 4 && i < 8 { at == .Some("https://a.b") } else { at is .None }
+        }
+    }
+}
+
+test "the page stays still when marks above the cursor come or go" {
+    provide { Metrics.Fixed } {
+        let text: str = ""
+        for i in 0..40u64 { text.push("line ${i}\n![p](a.png)\n") }
+        let e = Editor.open(text, 900.0, 600.0)
+        e.hang([Frame { address: "a.png", w: 100.0, h: 50.0 }])
+        // On a picture's line, which then needs one more line.
+        e.go_to(e.lay.paras[0].len + 1)
+        e.scroll_to(900.0)
+        let to = e.lay.hit(e.buf.text, 0.0, 1200.0)
+        let was = e.top() + e.lay.locate(to).y
+        let x = e.left() + 1.0
+        let _ = e.input(point(.Down { button: .Left, clicks: 1 }, x, was + 10.0))
+        let _ = e.input(point(.Up { button: .Left }, x, was + 10.0))
+        assert e.top() + e.lay.locate(e.buf.sel.caret).y == was
+    }
+}

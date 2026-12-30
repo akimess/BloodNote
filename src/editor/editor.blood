@@ -35,6 +35,8 @@ pub struct Editor {
     /// The column that up and down aim for, kept while only they are pressed.
     priv goal: Option<f32> = .None
     priv grab: Grab = .Off
+    /// The last single click: where it was in the view, and in the text.
+    priv pressed: Option<(f32, f32, u64)> = .None
 }
 
 /// The width of the text. It grows with the letters, so a line keeps its number of characters.
@@ -47,7 +49,7 @@ fn column(view_w: f32, ty: Typeset) -> f32 {
 
 pub fn Editor.open(text: str, view_w: f32, view_h: f32, ty: Typeset = Typeset {}) -> Editor needs { Metrics } {
     let buf = Buffer.new(normalize(text))
-    let lay = Layout.new(buf.text, column(view_w, ty), ty)
+    let lay = Layout.new(buf.text, column(view_w, ty), ty, [], Near.at(0, 0))
     Editor { buf: move buf, lay: move lay, view_w, view_h }
 }
 
@@ -62,11 +64,22 @@ pub fn Editor.reload(mut e: Editor, text: str) needs { Metrics } {
     let scroll = e.scroll
     let frames = std.mem.replace(mut e.lay.frames, [])
     let buf = Buffer.new(normalize(text))
-    let lay = Layout.new(buf.text, column(e.view_w, e.lay.ty), e.lay.ty, move frames)
+    buf.move_to(caret, false)
+    let lay = Layout.new(buf.text, column(e.view_w, e.lay.ty), e.lay.ty, move frames, Near.at(buf.sel.anchor, buf.sel.caret))
     e = Editor { buf: move buf, lay: move lay, view_w: e.view_w, view_h: e.view_h }
-    e.buf.move_to(caret, false)
     e.leave_box()
+    e.uncover()
     e.scroll_to(scroll)
+}
+
+/// Where the writer is.
+fn Editor.near(e: Editor) -> Near { Near.at(e.buf.sel.anchor, e.buf.sel.caret) }
+
+/// Shows how the Markdown at the cursor is written, and hides it elsewhere. If lines above come or go
+/// with that, the text in view stays where it is.
+fn Editor.uncover(mut e: Editor) needs { Metrics } {
+    let more = e.lay.uncover(e.buf.text, e.near())
+    if more != 0.0 && e.scroll > 0.0 { e.scroll_to(e.scroll + more) }
 }
 
 /// Where the first line's top is, measured from the top of the view.
@@ -81,7 +94,7 @@ pub fn Editor.resize(mut e: Editor, w: f32, h: f32) needs { Metrics } {
     let col = column(w, e.lay.ty)
     if col != e.lay.width {
         let frames = std.mem.replace(mut e.lay.frames, [])
-        e.lay = Layout.new(e.buf.text, col, e.lay.ty, move frames)
+        e.lay = Layout.new(e.buf.text, col, e.lay.ty, move frames, e.near())
     }
     e.scroll_to(e.scroll)
 }
@@ -97,14 +110,14 @@ pub fn Editor.restyle(mut e: Editor, ty: Typeset) needs { Metrics } {
     let was = e.top() + e.lay.locate(mark).y
     let at_top = e.scroll == 0.0
     let frames = std.mem.replace(mut e.lay.frames, [])
-    e.lay = Layout.new(e.buf.text, column(e.view_w, ty), ty, move frames)
+    e.lay = Layout.new(e.buf.text, column(e.view_w, ty), ty, move frames, e.near())
     e.goal = .None
     e.scroll_to(if at_top { 0.0 } else { ABOVE + e.lay.locate(mark).y - was })
     if seen { e.reveal() }
 }
 
 /// Makes room for these pictures, in place of the ones before.
-pub fn Editor.hang(mut e: Editor, move frames: Vec<Frame>) {
+pub fn Editor.hang(mut e: Editor, move frames: Vec<Frame>) needs { Metrics } {
     e.lay.hang(e.buf.text, move frames)
     e.scroll_to(e.scroll)
 }
@@ -116,9 +129,10 @@ fn Editor.scroll_to(mut e: Editor, y: f32) {
 }
 
 /// Puts the cursor at `off` and brings it into view.
-pub fn Editor.go_to(mut e: Editor, off: u64) {
+pub fn Editor.go_to(mut e: Editor, off: u64) needs { Metrics } {
     e.buf.move_to(off, false)
     e.leave_box()
+    e.uncover()
     e.goal = .None
     e.reveal()
 }
@@ -127,14 +141,14 @@ pub fn Editor.go_to(mut e: Editor, off: u64) {
 fn Editor.leave_box(mut e: Editor) {
     let s = e.buf.sel
     let lo = e.lay.beside(s.lo(), s.is_empty())
-    let hi = e.lay.beside(s.hi(), true)
+    let hi = if s.is_empty() { lo } else { e.lay.beside(s.hi(), true) }
     if lo == s.lo() && hi == s.hi() { return }
     e.buf.sel = if s.caret < s.anchor { Selection { anchor: hi, caret: lo } } else { Selection { anchor: lo, caret: hi } }
 }
 
 fn Editor.reveal(mut e: Editor) {
     let s = e.lay.locate(e.buf.sel.caret)
-    let h = e.lay.look(s.para).height
+    let h = e.lay.paras[s.para].row(e.lay.ty)
     let y = ABOVE + s.y
     let spare = (e.view_h - h) * 0.5
     let margin = if spare <= 0.0 { 0.0 } else if spare < MARGIN { spare } else { MARGIN }
@@ -183,8 +197,9 @@ pub fn Editor.input(mut e: Editor, ev: ui.InputEvent) -> Want needs { Metrics } 
             e.press(ev.x, ev.y, clicks, ev.mods.shift)
         }
         .Move => e.drag(ev.x, ev.y)
-        .Up { .. } | .Cancel => { e.grab = .Off }
-        .Wheel { dy, precise, .. } => e.scroll_to(e.scroll + if precise { dy } else { dy * 3.0 })
+        // Marks that come or go move the text, so that waits until the button is up again.
+        .Up { .. } | .Cancel => { e.grab = .Off; e.uncover() }
+        .Wheel { dy, precise, .. } => { e.pressed = .None; e.scroll_to(e.scroll + if precise { dy } else { dy * 3.0 }) }
         .Text { text } => e.type_text(text)
         .Key { key, repeat } => {
             let c = chord(key, ev.mods)
@@ -201,9 +216,12 @@ fn Editor.at_point(e: Editor, x: f32, y: f32) -> u64 needs { Metrics } {
     e.lay.hit(e.buf.text, x - e.left(), y - e.top())
 }
 
-/// The page stays where it is, so that the next click of two or three lands on the same word.
+/// The page stays where it is, so that the next click of two or three lands on the same word. The first
+/// one may bring out marks beside that word, so the others go by where the first one was in the text.
 fn Editor.press(mut e: Editor, x: f32, y: f32, clicks: u32, shift: bool) needs { Metrics } {
     let at = e.at_point(x, y)
+    if clicks < 2 { e.pressed = .Some((x, y, at)) }
+    else if e.pressed is .Some((px, py, was)) && (x - px).abs() < 8.0 && (y - py).abs() < 8.0 && was <= e.buf.len() { at = was }
     e.goal = .None
     if clicks >= 3 {
         let s = e.lay.locate(at)
@@ -214,6 +232,10 @@ fn Editor.press(mut e: Editor, x: f32, y: f32, clicks: u32, shift: bool) needs {
         e.leave_box()
     } else if clicks == 2 {
         let s = e.lay.locate(at)
+        // Right behind a word with marks, it is the word that was clicked and not the marks.
+        if at > s.at && e.lay.paras[s.para].is_mark(at - s.at) && !e.lay.paras[s.para].is_mark(at - s.at - 1) {
+            at = std.text.prev_grapheme(e.buf.text, at)
+        }
         let (rlo, rhi) = ui.edit_run(e.buf.text, s.at, e.lay.paras[s.para].len, at - s.at)
         let lo = s.at + rlo
         let hi = s.at + rhi
@@ -259,15 +281,18 @@ pub fn Editor.type_text(mut e: Editor, text: str) needs { Metrics } {
 }
 
 fn Editor.after(mut e: Editor, s: Option<Splice>) needs { Metrics } {
-    if s is .Some(done) { e.lay.edit(e.buf.text, done) }
+    if s is .Some(done) { e.lay.edit(e.buf.text, done, e.near()) }
     e.leave_box()
+    e.uncover()
+    e.pressed = .None
     e.goal = .None
     e.scroll_to(e.scroll)
     e.reveal()
 }
 
-fn Editor.go(mut e: Editor, to: u64, extend: bool) {
+fn Editor.go(mut e: Editor, to: u64, extend: bool) needs { Metrics } {
     e.buf.move_to(to, extend)
+    e.uncover()
     e.goal = .None
     e.reveal()
 }
@@ -285,7 +310,7 @@ fn Editor.press_key(mut e: Editor, key: ui.KeyIn, m: ui.Mods) -> Want needs { Me
             let s = e.buf.replace(lo, hi, "")
             e.after(s)
         }
-        .SelectAll => e.buf.select(0, n)
+        .SelectAll => { e.buf.select(0, n); e.uncover() }
         .Copy => if !e.buf.sel.is_empty() { return .Copy(e.buf.selected()) }
         .Cut => if !e.buf.sel.is_empty() { return .Cut(e.buf.selected()) }
         .Paste => return .Paste
@@ -315,7 +340,7 @@ fn Editor.target(e: Editor, unit: ui.CaretUnit, right: bool) -> u64 {
     e.lay.beside(ui.edit_step(e.buf.text, 0, e.buf.len(), at, right, unit), right)
 }
 
-priv fn Editor.step(mut e: Editor, unit: ui.CaretUnit, right: bool, extend: bool) {
+priv fn Editor.step(mut e: Editor, unit: ui.CaretUnit, right: bool, extend: bool) needs { Metrics } {
     let sel = e.buf.sel
     // Left and right first collapse a selection to the side they point at.
     if !extend && !sel.is_empty() && unit is .Grapheme {

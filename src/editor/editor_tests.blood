@@ -203,8 +203,9 @@ test "a page down stops at tall pictures on the way" {
             let _ = e.input(key(.PageDown, PLAIN))
             seen.push(e.lay.locate(e.buf.sel.caret).para)
         }
-        // A line and a picture are 558 points tall, and a page here is 572.
-        assert seen == [2, 4, 6, 8, 10, 12]
+        // A line and a picture are 529 points tall, and a page here is 572. The line that a picture is
+        // written on shows once the cursor is there.
+        assert seen == [3, 5, 7, 9, 11, 12]
         for _ in 0..6u64 { let _ = e.input(key(.PageUp, PLAIN)) }
         assert e.lay.locate(e.buf.sel.caret).para == 0
     }

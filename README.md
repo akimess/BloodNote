@@ -232,7 +232,7 @@ Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Ente
 
 ## Markdown
 
-The marks stay where you type them, only fainter, so what you see is what is in the file.
+You see bold words, not the stars around them. Put the cursor on a word and its marks show, so you can change them, and they hide again when you leave. The `#` of a heading and the `>` of a quote show while you are on that line. The file always has all of it.
 
 | Write | For |
 |---|---|
@@ -241,7 +241,7 @@ The marks stay where you type them, only fainter, so what you see is what is in 
 | `- [ ] milk` &nbsp; `- [x] eggs` | To-dos, open and done |
 | `- one` &nbsp; `1. one` &nbsp; `> said` | Lists and quotes |
 | `[a page](https://example.com)` | Links. Plain web addresses work too |
-| `![the harbour](harbour.jpg)` | A picture, shown below its line |
+| `![the harbour](harbour.jpg)` | A picture. Click it to see how it is written |
 | `` `code` `` | Code in a line. Three backticks above and below make a block |
 | `---` | A line across the page |
 

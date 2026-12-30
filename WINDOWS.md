@@ -40,6 +40,9 @@ What is known so far:
 - With Blood 0.0.27, the tests, the build and the keys in check 80 worked in that VM on 30 December 2026, and so
   did a quick look at ticking a box, dragging, the list, search, find, both panels, both themes and italics.
   Not tried on a real screen yet.
+- Checks 89 to 92, 135 and 141 to 146 and the tests worked in that VM on the same day, with the marks hidden
+  away from the cursor. Checks 93 to 95 and 120 to 134 were not repeated since then. Not tried on a real screen
+  yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -335,7 +338,7 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 
 | # | Do this | Expect |
 |---|---|---|
-| 89 | Look at it in both themes | Each word in its style, with fainter marks. Boxes instead of `[ ]` and `[x]`, and a line across the page |
+| 89 | Look at it in both themes | Each word in its style, without its marks. Boxes instead of `[ ]` and `[x]`, and a line across the page |
 | 90 | Click both boxes, then press Ctrl+Z twice | They change with each click, the cursor stays where it was, and undo brings them back |
 | 91 | Put the cursor on a new line and press Ctrl+Enter, type a word, press Enter twice | A box, then a second one, then an empty line. No extra line appears |
 | 92 | Select a word and press Ctrl+B, Ctrl+I, Ctrl+B, Ctrl+I | Bold, both, italic, plain again. No tab or other character appears |
@@ -387,6 +390,12 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 138 | Click a folder's folder button, scroll the list until the field is out of view, and type | The list goes back to the field, and it has every letter |
 | 139 | Click a folder's pencil, change the name and press Enter. Try again with Escape | The field stands where the name was. Notes, pins and open folders are still there under the new name. Escape changes nothing |
 | 140 | Make folders seven deep, and point at one with a long name | A thin line for each level. The long name is cut short, and makes room for the buttons while you point at it |
+| 141 | In the note from check 89, click the bold word, then the link, then somewhere else | Fainter stars show around the word, then the whole address of the link, and go away again. The cursor is on the letter you clicked |
+| 142 | Double-click the first and then the last letter of the bold word. Click three times | The word is selected each time, without the stars. Then the whole line |
+| 143 | Go through that note with Right and then Left | Marks come and go on the way, the cursor never seems to stand still, and nothing jumps |
+| 144 | Write a heading, a quote, a list and a code block, and click into each | `#` and `>` show only on the line with the cursor, bullets are dots, and the lines around the code show while the cursor is in it |
+| 145 | Click a picture that stands on a line by itself, then another line | How it is written shows above it, and goes away again |
+| 146 | Drag over a few words with marks, copy them and paste them into Notepad | Nothing moves until you let go. The marks between the ends are in the copy |
 
 Then measure, with the app open and untouched:
 

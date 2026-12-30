@@ -99,6 +99,36 @@ test "clicks and the wheel reach the list or the page, whichever is under the po
     assert s.ed.buf.sel.caret > 0 && s.ed.top() + at.y <= 300.0 && s.ed.top() + at.y + 30.0 > 300.0
 }
 
+/// How many things are drawn with the cursor at `off`, or with everything from there on selected.
+priv fn drawn_at(mut s: State, off: u64, selected: bool) -> u64 {
+    provide { bloodnote.editor.Metrics.Fixed } { if selected { s.ed.show(off, s.ed.buf.len()) } else { s.ed.go_to(off) } }
+    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    w.node_count()
+}
+
+test "the page is drawn wherever the cursor is, and marks only where it is" {
+    let text: str = "# Tea **é**\n> > a *b* c\n- one\n  * two\n1. three\n- [ ] `do`\n---\n```js\nx\n```\n![p](a.png)\n[a](https://b.c \"d\") \\*\nend"
+    let s = page(0)
+    provide { bloodnote.editor.Metrics.Fixed } {
+        s.ed.reload(text)
+        s.ed.hang([bloodnote.editor.Frame { address: "a.png", w: 100.0, h: 50.0 }])
+    }
+    s.pictures.push(Picture { address: "a.png", path: "/notes/a.png", w: 100, h: 50 })
+    s.looking = true
+    s.lookup.at = bloodnote.editor.matches(text, "b")
+    let i: u64 = 0
+    while i <= text.len() {
+        assert drawn_at(mut s, i, false) > 0 && drawn_at(mut s, i, true) > 0
+        i = if i < text.len() { std.text.next_grapheme(text, i) } else { i + 1 }
+    }
+    // A heading has its marks on the cursor's line and nowhere else.
+    let h = page(0)
+    provide { bloodnote.editor.Metrics.Fixed } { h.ed.reload("# Tea\nx") }
+    assert drawn_at(mut h, 3, false) > drawn_at(mut h, 7, false)
+}
+
 test "text sits in the middle of its row in the page, the list and the notice" {
     let rows: Vec<(f32, f32)> = [(17.0, 30.0), (21.0, 36.0), (27.0, 42.0), (15.0, ROW_H), (15.0, HEAD), (14.0, NOTICE_LINE)]
     // The page in every size and spacing it can have.

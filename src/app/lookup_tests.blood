@@ -4,7 +4,7 @@ priv fn note_with(text: str) -> State needs { bloodnote.editor.Metrics } {
     State { theme: bloodnote.theme.night(), ed: bloodnote.editor.Editor.open(text, 960.0, 680.0), note: bloodnote.library.Note { dir: "/notes" } }
 }
 
-priv fn look(mut s: State, text: str) {
+priv fn look(mut s: State, text: str) needs { bloodnote.editor.Metrics } {
     s.lookup.field.set(text)
     s.look_again()
 }

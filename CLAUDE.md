@@ -8,7 +8,7 @@ propose another language or toolkit.
 
 ## State
 
-Writing works (Markdown styling with to-do boxes and links, selection, clipboard, undo, two themes),
+Writing works (Markdown styling with to-do boxes and links, its marks hidden except where the cursor is, selection, clipboard, undo, two themes),
 and so do saving to plain `.md` files in the user's `Notes` folder and the folders in it, the list of notes
 at the side, a tree with buttons for new notes and folders, also inside other folders, pictures from this computer, quick search, finding and replacing words in the open note (Ctrl+F, Ctrl+H), moving notes and renaming folders, pinned notes, a word count, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
 opens the note that was open last, or else the one changed last, and remembers the settings, the window size, the list with its open folders, and the pins. Tables aren't drawn.
@@ -37,7 +37,7 @@ real notes.
 | `src/notes/trash.blood` | Deleting notes and bringing them back |
 | `src/editor/buffer.blood` | Text, selection, undo |
 | `src/editor/markdown.blood` | Reading Markdown: kinds of lines, bold, links, pictures, code |
-| `src/editor/layout.blood` | Line wrapping, the type of each line, room for pictures, text measuring |
+| `src/editor/layout.blood` | Line wrapping, hiding the marks away from the cursor, the type of each line, room for pictures, text measuring |
 | `src/editor/format.blood` | Ctrl+B, Ctrl+I, to-dos, and links from pasted addresses |
 | `src/editor/find.blood` | Where words are in a text |
 | `src/editor/count.blood` | Counting words, without the Markdown |
@@ -57,6 +57,9 @@ Keep `package.blood` and `package.lock` in the main folder: Blood looks for sour
 
 A note's name is its path inside the notes folder, with `/` on every system: `Travel/Rome.md`. Use
 `folder_of`, `label_of` and `path_of` in `library.blood` instead of cutting names up by hand.
+
+Whatever moves the cursor or the selection must call `Editor.uncover` after it, so that the right marks show.
+While the mouse button is down that waits, or the text would move under the pointer.
 
 The app makes no network requests, and pictures must not change that. On Windows even a path such as
 `//server/a.png` contacts another computer, so `picture_file` refuses those.

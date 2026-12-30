@@ -60,9 +60,10 @@ fn Editor.make(mut e: Editor, fixes: Vec<Fix>, anchor: u64, caret: u64) needs { 
     }
     e.buf.seal()
     let done = e.buf.replace(lo, hi, with)
-    if done is .Some(s) { e.lay.edit(e.buf.text, s) }
+    if done is .Some(s) { e.lay.edit(e.buf.text, s, e.near()) }
     e.buf.select(anchor, caret)
     e.leave_box()
+    e.uncover()
     e.buf.record_after()
     e.goal = .None
     e.scroll_to(e.scroll)
@@ -318,8 +319,9 @@ fn Editor.flip_box(mut e: Editor, s: Spot) needs { Metrics } {
     let at = s.at + todo_tick_at(e.lay.paras[s.para].prefix)
     let sel = e.buf.sel
     let changed = e.buf.replace(at, at + 1, if done { " " } else { "x" })
-    if changed is .Some(c) { e.lay.edit(e.buf.text, c) }
+    if changed is .Some(c) { e.lay.edit(e.buf.text, c, e.near()) }
     e.buf.select(sel.anchor, sel.caret)
+    e.uncover()
     e.buf.record_after()
 }
 

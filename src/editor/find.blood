@@ -69,9 +69,10 @@ pub fn match_from(at: Vec<(u64, u64)>, off: u64) -> Option<u64> {
 }
 
 /// Selects `lo..hi` and brings it into view.
-pub fn Editor.show(mut e: Editor, lo: u64, hi: u64) {
+pub fn Editor.show(mut e: Editor, lo: u64, hi: u64) needs { Metrics } {
     e.buf.select(lo, hi)
     e.leave_box()
+    e.uncover()
     e.goal = .None
     e.reveal()
 }

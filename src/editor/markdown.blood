@@ -142,6 +142,8 @@ pub const CODE: u8 = 8
 pub const LINK: u8 = 16
 /// Part of the Markdown itself, like the stars around a bold word.
 pub const MARK: u8 = 32
+/// Out of sight, because the cursor is elsewhere. Only a layout sets this.
+pub const HIDDEN: u8 = 64
 
 /// A piece of a line in one style, which is a sum of the constants above.
 @derive(Copy, Eq, Show)
@@ -159,6 +161,26 @@ struct Link {
     web: bool = false
 }
 
+/// A part of a line with marks at both ends, such as a bold word or a link: where all of it starts and
+/// ends, and what is left of it without the marks.
+@derive(Copy, Eq, Show)
+struct Dressed {
+    start: u64
+    end: u64
+    from: u64
+    to: u64
+    /// The marks show while the cursor is anywhere from here to there. That is more than the part itself
+    /// if it fills another one, like the bold in `***both***`.
+    lo: u64
+    hi: u64
+    /// A picture from this computer. All of it makes way for the picture.
+    picture: bool = false
+}
+
+fn dressed(start: u64, end: u64, from: u64, to: u64, picture: bool = false) -> Dressed {
+    Dressed { start, end, from, to, lo: start, hi: end, picture }
+}
+
 /// Stars, underscores or tildes in a row, which may open or close a style.
 @derive(Copy)
 struct Run {
@@ -172,26 +194,34 @@ struct Run {
     closes: bool
 }
 
-/// A line that has been read: the style of each byte, and the links.
-struct Inline { style: Vec<u8>, links: Vec<Link> }
+/// A line that has been read: the style of each byte, the links, and everything that has marks.
+struct Inline { style: Vec<u8>, links: Vec<Link>, dressed: Vec<Dressed> }
 
 /// The styles and picture addresses in a line from byte `from` on, in a single pass.
 pub fn inline_parts(line: str, from: u64) -> (Vec<Span>, Vec<(u64, u64)>) {
-    let out: Vec<Span> = []
-    let pics: Vec<(u64, u64)> = []
-    if !may_have_style(line, from) { return (out, pics) }
+    if !may_have_style(line, from) { return ([], []) }
     let parsed = read_inline(line, from)
-    let style = parsed.style
+    (pieces(parsed.style, from), pictures_of(parsed))
+}
+
+/// Bytes of the same style in a row, as one piece each. Nothing if all of them are plain.
+fn pieces(style: Vec<u8>, from: u64) -> Vec<Span> {
+    let out: Vec<Span> = []
     let start = from
-    for i in from..line.len() {
-        if i + 1 == line.len() || style[i + 1] != style[i] {
+    for i in from..style.len() {
+        if i + 1 == style.len() || style[i + 1] != style[i] {
             out.push(Span { start, end: i + 1, style: style[i] })
             start = i + 1
         }
     }
     if out.len() == 1 && out[0].style == 0 { out.clear() }
-    for l in parsed.links { if l.picture && l.to_end > l.to { pics.push((l.to, l.to_end)) } }
-    (out, pics)
+    out
+}
+
+fn pictures_of(parsed: Inline) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for l in parsed.links { if l.picture && l.to_end > l.to { out.push((l.to, l.to_end)) } }
+    out
 }
 
 /// The styles in a line from byte `from` on, or none if all of it is plain.
@@ -248,6 +278,7 @@ fn read_inline(line: str, from: u64) -> Inline {
     let style: Vec<u8> = Vec.with_capacity(n)
     for _ in 0..n { style.push(0) }
     let links: Vec<Link> = []
+    let parts: Vec<Dressed> = []
     let runs: Vec<Run> = []
     // Square brackets that are still open: byte offset, whether it starts a picture, and the run index.
     let open: Vec<(u64, bool, u64)> = []
@@ -256,6 +287,7 @@ fn read_inline(line: str, from: u64) -> Inline {
         let c = line.byte(i)
         if c == '\\' && i + 1 < n && is_mark(line.byte(i + 1)) {
             paint(mut style, i, i + 1, MARK)
+            parts.push(dressed(i, i + 2, i + 1, i + 2))
             i += 2
         } else if c == '`' {
             let k = run_of(line, i)
@@ -263,6 +295,7 @@ fn read_inline(line: str, from: u64) -> Inline {
                 paint(mut style, i, end + k, CODE)
                 paint(mut style, i, i + k, MARK)
                 paint(mut style, end, end + k, MARK)
+                parts.push(dressed(i, end + k, i + k, end))
                 i = end + k
             } else { i += k }
         } else if c == '*' || c == '_' || c == '~' {
@@ -285,12 +318,13 @@ fn read_inline(line: str, from: u64) -> Inline {
                 if !picture || web { paint(mut style, text, i, LINK) }
                 paint(mut style, i, past, MARK)
                 links.push(Link { start: at, end: past, to, to_end, picture, web })
+                parts.push(dressed(at, past, text, i, picture && !web))
                 // Emphasis inside a link or picture alt cannot pair with delimiters outside it.
                 if run_from < runs.len() {
                     let inner: Vec<Run> = []
                     for r_i in run_from..runs.len() { inner.push(runs[r_i]) }
                     runs.truncate(run_from)
-                    pair_up(move inner, mut style)
+                    pair_up(move inner, mut style, mut parts)
                 }
                 // A link holds no other links, but a picture can be in one.
                 if !picture { open.clear() }
@@ -302,6 +336,7 @@ fn read_inline(line: str, from: u64) -> Inline {
             paint(mut style, i + 1, end - 1, LINK)
             paint(mut style, end - 1, end, MARK)
             links.push(Link { start: i, end, to: i + 1, to_end: end - 1 })
+            parts.push(dressed(i, end, i + 1, end - 1))
             i = end
         } else if web_at(line, from, i) is .Some(end) {
             paint(mut style, i, end, LINK)
@@ -309,8 +344,8 @@ fn read_inline(line: str, from: u64) -> Inline {
             i = end
         } else { i += 1 }
     }
-    pair_up(move runs, mut style)
-    Inline { style: move style, links: move links }
+    pair_up(move runs, mut style, mut parts)
+    Inline { style: move style, links: move links, dressed: move parts }
 }
 
 /// The next run of exactly `k` backticks from `from` on.
@@ -366,7 +401,8 @@ fn run_at(line: str, at: u64) -> Run {
 }
 
 /// Finds the runs that belong together, and styles what is between them.
-fn pair_up(move runs: Vec<Run>, mut style: Vec<u8>) {
+fn pair_up(move runs: Vec<Run>, mut style: Vec<u8>, mut parts: Vec<Dressed>) {
+    let first = parts.len()
     // Where looking for an opening run can stop, because an earlier look found nothing before it.
     let floor: [u64; 18] = [0; 18]
     let c: u64 = 0
@@ -392,11 +428,21 @@ fn pair_up(move runs: Vec<Run>, mut style: Vec<u8>) {
         paint(mut style, start - k, start, MARK)
         paint(mut style, start, end, if ch == '~' { STRUCK } else if two { BOLD } else { SLANT })
         paint(mut style, end, end + k, MARK)
+        parts.push(dressed(start - k, end + k, start, end))
         runs[o].n -= k
         runs[c].n -= k
         runs[c].at += k
         // What is left open in between can't reach past this pair.
         for i in o + 1..c { runs[i].n = 0 }
+    }
+    // Pairs around the same text stand one after the other, from the inside out.
+    let i = parts.len()
+    while i > first + 1 {
+        i -= 1
+        if parts[i].from == parts[i - 1].start && parts[i].to == parts[i - 1].end {
+            parts[i - 1].lo = parts[i].lo
+            parts[i - 1].hi = parts[i].hi
+        }
     }
 }
 

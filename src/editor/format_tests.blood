@@ -19,6 +19,7 @@ priv fn opened(text: str) -> Editor needs { Metrics } {
     }
     let e = Editor.open(plain, 900.0, 600.0)
     e.buf.select(sel.anchor, sel.caret)
+    e.uncover()
     e
 }
 
@@ -41,7 +42,7 @@ priv fn after(text: str, key: ui.KeyIn, m: ui.Mods = ui.Mods { cmd: true }) -> s
     let _ = e.input(press(key, m))
     let now = shown(e)
     // What a key writes is one step to undo, and the layout has kept up with it.
-    let fresh = Layout.new(e.buf.text, e.lay.width, e.lay.ty)
+    let fresh = Layout.new(e.buf.text, e.lay.width, e.lay.ty, [], e.near())
     assert fresh.height() == e.lay.height()
     for i in 0..fresh.paras.len() { assert fresh.paras[i].kind == e.lay.paras[i].kind && fresh.paras[i].spans == e.lay.paras[i].spans }
     if e.buf.undo() is .Some(_) { assert shown(e) == before }

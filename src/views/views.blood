@@ -624,7 +624,7 @@ priv fn draw_page(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: 
     let top: f32 = 0.0
     let y = e.top()
     for p in e.lay.paras {
-        let h = bloodnote.editor.look(p.kind, e.lay.ty).height
+        let h = p.row(e.lay.ty)
         for i in 0..p.lines.len() {
             // Pictures belong to the last line.
             if i + 1 == p.lines.len() { h += p.below }
@@ -668,9 +668,9 @@ priv fn draw_page(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: 
 @derive(Copy)
 struct Bit { from: u64, to: u64, style: u8, x: f32, w: f32 }
 
-/// One line. From back to front: what is behind code and behind words that were found, the selection,
-/// the Markdown marker, the text with its lines under and through it, the caret, and the pictures
-/// below.
+/// One line, with the pictures below it. From back to front: what is behind code and behind words that
+/// were found, the selection, the Markdown marker, the text with its lines under and through it, and
+/// the caret.
 priv fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: Vec<Picture>, p: bloodnote.editor.Para, start: u64, i: u64, row: u64, focused: bool, looking: bool, dimmed: bool, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     let lk = bloodnote.editor.look(p.kind, e.lay.ty)
     let left = e.left()
@@ -685,16 +685,21 @@ priv fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: 
     let at = body
     while at < line.end {
         let (to, style) = p.piece(at, line.end)
-        let w = v.measure_text(e.buf.text[start + at..start + to], ui.Font.sized(bloodnote.editor.size_of(lk, style), bloodnote.editor.face(lk, style)))
+        let hidden = style & bloodnote.editor.HIDDEN != 0
+        let w = if hidden { 0.0 } else { v.measure_text(e.buf.text[start + at..start + to], ui.Font.sized(bloodnote.editor.size_of(lk, style), bloodnote.editor.face(lk, style))) }
         bits.push(Bit { from: at, to, style, x, w })
         x += w
         at = to
     }
-    v.stack_ix(row, ui.Box { w: .Fill, h: .Fixed(lk.height + if last { p.below } else { 0.0 }) }) { mut v =>
-        if p.kind is .Code | .Fence { draw_code_row(e, p, start, i, lk.height, t, mut v) }
-        if p.kind is .Quote && i > 0 {
-            block("quote-bar", left + 3.0, 2.0, 2.0, lk.height - 4.0, ui.Style { bg: .Some(t.edge), radius: 1.0 }, mut v)
+    let tall = p.row(e.lay.ty)
+    v.stack_ix(row, ui.Box { w: .Fill, h: .Fixed(tall + if last { p.below } else { 0.0 }) }) { mut v =>
+        if last {
+            for pic in p.pics {
+                if pic.frame is .Some(k) && k < pictures.len() { draw_picture(pictures[k], pic, left + p.indent(), tall + pic.y, t, mut v) }
+            }
         }
+        if p.shut { return }
+        if p.kind is .Code | .Fence { draw_code_row(e, p, start, i, lk.height, t, mut v) }
         for k in 0..bits.len() {
             // Code and the backticks around it share one background.
             if bits[k].style & bloodnote.editor.CODE == 0 || (k > 0 && bits[k - 1].style & bloodnote.editor.CODE != 0) { continue }
@@ -714,11 +719,16 @@ priv fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: 
             if a == sel.lo() && b == sel.hi() { active_match = true; continue }
             let x0 = x_in_bits(e, p, start, i, if a > lo { a } else { lo }, bits, lk, mut v)
             let x1 = x_in_bits(e, p, start, i, if b < hi { b } else { hi }, bits, lk, mut v)
+            // It may be in an address that doesn't show.
+            if x1 <= x0 { continue }
             let h = std.f32.round(lk.size * 1.4)
             block("found${k}", x0 - 1.0, std.f32.round((lk.height - h) * 0.5), x1 - x0 + 2.0, h, ui.Style { bg: .Some(t.found), radius: 3.0 }, mut v)
         }
         if !sel.is_empty() && sel.lo() <= hi && sel.hi() > lo && !(sel.lo() == hi && !last) {
-            let x0 = x_in_bits(e, p, start, i, if sel.lo() > lo { sel.lo() } else { lo }, bits, lk, mut v)
+            let from = if sel.lo() > lo { sel.lo() } else { lo }
+            // There is nothing in the margin to select while a heading's marks are hidden.
+            if p.kind is .Heading(_) && !p.marked() && from < start + p.prefix { from = start + p.prefix }
+            let x0 = x_in_bits(e, p, start, i, from, bits, lk, mut v)
             let x1 = x_in_bits(e, p, start, i, if sel.hi() < hi { sel.hi() } else { hi }, bits, lk, mut v)
             // A selected line break shows as a sliver, so an empty line still looks selected.
             if sel.hi() > hi && last { x1 += 7.0 }
@@ -728,23 +738,25 @@ priv fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: 
                 block("sel-active", x0, lk.height - 2.0, x1 - x0, 1.5, ui.Style { bg: .Some(t.accent) }, mut v)
             }
         }
+        if p.kind is .Quote && (i > 0 || !p.marked()) { draw_marker(e, p, start, lk, t, mut v) }
         if i == 0 && p.prefix > 0 {
             let font = ui.Font.sized(lk.size, lk.face)
-            if p.tick > 0 {
+            if !p.marked() {
+                if p.kind is .Item { draw_marker(e, p, start, lk, t, mut v) }
+            } else if p.tick > 0 {
                 let mx = left + p.marker_x()
                 if p.kind is .Heading(_) && mx < 8.0 { mx = 8.0 }
                 words("mark", e.buf.text[start..start + p.tick], mx, lk.height, font, t.faint, mut v)
             }
             if p.kind is .Todo(done) { draw_box(x_at(e, p, start, i, start + p.tick, lk, mut v), done, lk, t, mut v) }
         }
-        // A line across the page shows how it is written only while someone is working on it.
-        let here = sel.lo() <= hi && sel.hi() >= lo
-        if p.kind is .Rule && !here {
+        // A line across the page shows how it is written only while the writer is on it.
+        if p.kind is .Rule && !p.near.here() {
             block("rule", left, std.f32.round(lk.height * 0.5), e.lay.width, 1.0, ui.Style { bg: .Some(t.faint) }, mut v)
         } else {
             let base_ink = match p.kind { .Quote | .Todo(true) => t.dim, .Rule | .Fence => t.faint, _ => t.text }
             let ink = if dimmed { if p.kind is .Quote | .Todo(true) | .Rule | .Fence { t.faint } else { t.dim } } else { base_ink }
-            for k in 0..bits.len() { draw_bit(e.buf.text[start + bits[k].from..start + bits[k].to], bits[k], k, !last && k + 1 == bits.len(), lk, ink, t, mut v) }
+            for k in 0..bits.len() { if bits[k].style & bloodnote.editor.HIDDEN == 0 { draw_bit(e.buf.text[start + bits[k].from..start + bits[k].to], bits[k], k, !last && k + 1 == bits.len(), lk, ink, t, mut v) } }
         }
         if focused && sel.caret >= lo && (sel.caret < hi || (last && sel.caret == hi)) {
             let cx = x_in_bits(e, p, start, i, sel.caret, bits, lk, mut v)
@@ -752,10 +764,30 @@ priv fn draw_line(e: bloodnote.editor.Editor, found: Vec<(u64, u64)>, pictures: 
             if h > lk.height { h = lk.height }
             block("caret", cx - 1.0, std.f32.round((lk.height - h) * 0.5), 2.0, h, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v)
         }
-        if !last { return }
-        for pic in p.pics {
-            if pic.frame is .Some(k) && k < pictures.len() { draw_picture(pictures[k], pic, left + p.indent(), lk.height + pic.y, t, mut v) }
+    }
+}
+
+/// What stands for a marker while it isn't shown as it is written: a line beside a quote, one for each
+/// quote it is in, and a dot for a bullet. A heading needs nothing, and a number stays as it is.
+fn draw_marker(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, lk: bloodnote.editor.Look, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let text = e.buf.text[start..start + p.prefix]
+    let left = e.left() + p.marker_x()
+    let font = ui.Font.sized(lk.size, lk.face)
+    if p.kind is .Quote {
+        for k in 0..text.len() {
+            if text.byte(k) != '>' { continue }
+            block("quote${k}", left + v.measure_text(text[0..k], font) + 3.0, 0.0, 2.0, lk.height, ui.Style { bg: .Some(t.edge), radius: 1.0 }, mut v)
         }
+    } else if p.kind is .Item {
+        let at: u64 = 0
+        while at < text.len() && text.byte(at) == ' ' { at += 1 }
+        if !bloodnote.editor.bullet(text, at) {
+            words("mark", text, left, lk.height, font, t.faint, mut v)
+            return
+        }
+        let side = std.f32.round(lk.size * 0.3)
+        let mid = left + v.measure_text(text[0..at], font) + v.measure_text(text[at..at + 1], font) * 0.5
+        block("bullet", std.f32.round(mid - side * 0.5), std.f32.round((lk.height - side) * 0.5) + 1.0, side, side, ui.Style { bg: .Some(t.dim), radius: side * 0.5 }, mut v)
     }
 }
 
@@ -829,6 +861,7 @@ fn x_in_bits(e: bloodnote.editor.Editor, p: bloodnote.editor.Para, start: u64, i
     for b in bits {
         if rel <= b.from { return b.x }
         if rel < b.to {
+            if b.style & bloodnote.editor.HIDDEN != 0 { return b.x }
             return b.x + v.measure_text(e.buf.text[start + b.from..start + rel], ui.Font.sized(bloodnote.editor.size_of(lk, b.style), bloodnote.editor.face(lk, b.style)))
         }
         if rel == b.to { return b.x + b.w }

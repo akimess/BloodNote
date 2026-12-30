@@ -276,7 +276,7 @@ fn develop(p: Picture, w: u64, h: u64) -> Option<image.Image> needs { std.sys.Fs
 
 /// Finds out which pictures the note has now and makes room for them. With `again`, it also looks
 /// whether their files have changed.
-pub fn State.see_pictures(mut s: State, again: bool) needs { std.sys.Fs } {
+pub fn State.see_pictures(mut s: State, again: bool) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     let rev = s.ed.buf.rev
     if !again && s.seen == .Some(rev) { return }
     s.seen = .Some(rev)
@@ -318,7 +318,7 @@ pub fn State.see_pictures(mut s: State, again: bool) needs { std.sys.Fs } {
 }
 
 /// Gives every picture its room on the page.
-fn State.hang_pictures(mut s: State) {
+fn State.hang_pictures(mut s: State) needs { bloodnote.editor.Metrics } {
     let frames: Vec<bloodnote.editor.Frame> = []
     for p in s.pictures { frames.push(bloodnote.editor.Frame { address: p.address.clone(), w: p.w.to_f32(), h: p.h.to_f32() }) }
     s.ed.hang(move frames)
@@ -353,7 +353,7 @@ fn State.next_picture(s: State, mut near: Vec<u64>) -> Option<(u64, u64, u64)> {
 }
 
 /// Gets the next picture ready, if there is one, and lets go of what isn't needed (farthest first).
-pub fn State.show_picture(mut s: State) needs { std.sys.Fs, Easel } {
+pub fn State.show_picture(mut s: State) needs { std.sys.Fs, Easel, bloodnote.editor.Metrics } {
     s.clear_easel()
     let near: Vec<u64> = []
     let .Some((k, w, h)) = s.next_picture(mut near) else { return }
@@ -420,7 +420,7 @@ fn State.clear_easel(mut s: State) needs { Easel } {
 
 /// Keeps up with the pictures after every message. They are read one at a time, so the text is there
 /// first and typing never waits for more than one of them.
-fn State.tend_pictures(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, Easel } {
+fn State.tend_pictures(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, Easel, bloodnote.editor.Metrics } {
     s.see_pictures(false)
     // Without a window there is nothing to draw on yet.
     if s.host == 0 { return }

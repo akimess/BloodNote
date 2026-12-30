@@ -108,7 +108,7 @@ pub fn State.look_on(mut s: State) {
 }
 
 /// The words were edited: shows the first match from where looking began, or that place if there is none.
-pub fn State.look_again(mut s: State) {
+pub fn State.look_again(mut s: State) needs { bloodnote.editor.Metrics } {
     s.recount()
     s.sought = s.lookup.field.value.clone()
     let from = s.lookup.from
@@ -118,7 +118,7 @@ pub fn State.look_again(mut s: State) {
 }
 
 /// Shows the next match, or the one before, and goes round at the ends of the note.
-pub fn State.next_match(mut s: State, down: bool) {
+pub fn State.next_match(mut s: State, down: bool) needs { bloodnote.editor.Metrics } {
     let n = s.lookup.at.len()
     if n == 0 { return }
     let sel = s.ed.buf.sel

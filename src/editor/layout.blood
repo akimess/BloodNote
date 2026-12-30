@@ -112,10 +112,40 @@ pub fn shown_size(w: f32, h: f32, room: f32, ty: Typeset) -> (f32, f32) {
 /// Whole points, and at least one, so even a thin line of a picture stays visible.
 fn whole(x: f32) -> f32 { if x < 1.0 { 1.0 } else { std.f32.round(x) } }
 
-/// A picture on a line: its address in the paragraph, which of the frames it is, and where it stands
-/// below the text.
+/// A picture on a line: its address in the paragraph, which of the frames it is, whether that can be
+/// shown, and where it stands below the text.
 @derive(Copy)
-pub struct Pic { from: u64, to: u64, frame: Option<u64> = .None, y: f32 = 0.0, w: f32 = 0.0, h: f32 = 0.0 }
+pub struct Pic { from: u64, to: u64, frame: Option<u64> = .None, there: bool = false, y: f32 = 0.0, w: f32 = 0.0, h: f32 = 0.0 }
+
+/// Where the writer is, which is where Markdown shows how it is written: the two ends of the selection,
+/// as far as they are in the text this is about. `all` shows it everywhere.
+@derive(Copy, Eq, Show)
+pub struct Near { all: bool = false, a: Option<u64> = .None, b: Option<u64> = .None }
+
+pub const EVERYWHERE: Near = Near { all: true }
+
+pub fn Near.at(a: u64, b: u64) -> Near { Near { a: .Some(a), b: .Some(b) } }
+
+/// Whether the writer is anywhere in this text.
+pub fn Near.here(n: Near) -> bool { n.all || n.a is .Some(_) || n.b is .Some(_) }
+
+/// Whether the writer is somewhere from byte `lo` to `hi`, both included.
+pub fn Near.touches(n: Near, lo: u64, hi: u64) -> bool {
+    if n.all { return true }
+    if n.a is .Some(a) && a >= lo && a <= hi { return true }
+    if n.b is .Some(b) && b >= lo && b <= hi { return true }
+    false
+}
+
+/// The same for the `len` bytes from `at` on, counted from there.
+fn Near.within(n: Near, at: u64, len: u64) -> Near {
+    if n.all { return n }
+    Near { a: inside(n.a, at, len), b: inside(n.b, at, len) }
+}
+
+fn inside(off: Option<u64>, at: u64, len: u64) -> Option<u64> {
+    if off is .Some(o) && o >= at && o <= at + len { .Some(o - at) } else { .None }
+}
 
 /// One line of the file, wrapped. `len` leaves out the newline.
 pub struct Para {
@@ -128,9 +158,13 @@ pub struct Para {
     prefix_w: f32
     /// The code block that is open after this line.
     after: Block
+    /// Where the writer was in it when it was wrapped. Marks further away are hidden.
+    near: Near
     /// The styles in the text after the marker, or none if it is plain.
     spans: Vec<Span>
     lines: Vec<Line>
+    /// Nothing but pictures shows, so there is no line of text above them.
+    shut: bool = false
     /// The pictures in it, and the room they take below its lines.
     pics: Vec<Pic> = []
     below: f32 = 0.0
@@ -159,13 +193,19 @@ pub fn Para.piece(p: Para, at: u64, to: u64) -> (u64, u8) {
     (if p.spans[lo].end < to { p.spans[lo].end } else { to }, p.spans[lo].style)
 }
 
+/// Whether byte `at` is out of sight.
+fn Para.hides(p: Para, at: u64) -> bool { p.spans.len() > 0 && at < p.len && p.piece(at, at + 1).1 & HIDDEN != 0 }
+
+/// Whether byte `at` is one of the marks, shown or not.
+pub fn Para.is_mark(p: Para, at: u64) -> bool { p.spans.len() > 0 && at < p.len && p.piece(at, at + 1).1 & MARK != 0 }
+
 /// How wide the text from byte `from` to `to` is. `width` measures a piece of it in one face and size.
 fn Para.across(p: Para, from: u64, to: u64, lk: Look, width: (u64, u64, u8, f32) -> f32) -> f32 {
     let x: f32 = 0.0
     let at = from
     while at < to {
         let (end, style) = p.piece(at, to)
-        x += width(at, end, face(lk, style), size_of(lk, style))
+        if style & HIDDEN == 0 { x += width(at, end, face(lk, style), size_of(lk, style)) }
         at = end
     }
     x
@@ -187,7 +227,20 @@ fn Para.beside(p: Para, off: u64, right: bool) -> u64 {
     if off <= p.tick || off >= p.prefix { off } else if right { p.prefix } else { p.tick }
 }
 
-pub fn Para.height(p: Para, ty: Typeset) -> f32 { p.lines.len().to_f32() * look(p.kind, ty).height + p.below }
+/// Whether the marker shows as it is written: a heading's or a quote's while the writer is on that line,
+/// and a bullet only while they are in front of the text.
+pub fn Para.marked(p: Para) -> bool {
+    match p.kind {
+        .Heading(_) | .Quote => p.near.here()
+        .Item => p.near.all || (p.prefix > 0 && p.near.touches(0, p.prefix - 1))
+        _ => true
+    }
+}
+
+/// How tall each of its lines of text is.
+pub fn Para.row(p: Para, ty: Typeset) -> f32 { if p.shut { 0.0 } else { look(p.kind, ty).height } }
+
+pub fn Para.height(p: Para, ty: Typeset) -> f32 { p.lines.len().to_f32() * p.row(ty) + p.below }
 
 /// Places the paragraph's pictures below each other. `line` is all of the paragraph.
 fn Para.place(mut p: Para, line: str, width: f32, ty: Typeset, frames: Vec<Frame>) {
@@ -197,7 +250,7 @@ fn Para.place(mut p: Para, line: str, width: f32, ty: Typeset, frames: Vec<Frame
         for k in 0..frames.len() {
             if line[pic.from..pic.to] != frames[k].address { continue }
             let (w, h) = shown_size(frames[k].w, frames[k].h, p.room(width), ty)
-            pic = Pic { from: pic.from, to: pic.to, frame: .Some(k), y: p.below + PIC_ABOVE, w, h }
+            pic = Pic { from: pic.from, to: pic.to, frame: .Some(k), there: frames[k].w > 0.0 && frames[k].h > 0.0, y: p.below + PIC_ABOVE, w, h }
             p.below += PIC_ABOVE + h + PIC_BELOW
             break
         }
@@ -228,25 +281,77 @@ pub struct Layout {
     frames: Vec<Frame> = []
 }
 
-pub fn Layout.new(text: str, width: f32, ty: Typeset = Typeset {}, move frames: Vec<Frame> = []) -> Layout needs { Metrics } {
-    let paras = wrap_all(text, width, ty, Block {}, frames)
+pub fn Layout.new(text: str, width: f32, ty: Typeset = Typeset {}, move frames: Vec<Frame> = [], near: Near = EVERYWHERE) -> Layout needs { Metrics } {
+    let paras = wrap_all(text, width, ty, Block {}, frames, 0, near)
     let total_h: f32 = 0.0
     for p in paras { total_h += p.height(ty) }
-    Layout { width, ty, paras: move paras, total_h, frames: move frames }
+    let l = Layout { width, ty, paras: move paras, total_h, frames: move frames }
+    let _ = l.uncover(text, near)
+    l
 }
 
 /// Makes room for these pictures, in place of the ones before.
-pub fn Layout.hang(mut l: Layout, text: str, move frames: Vec<Frame>) {
+pub fn Layout.hang(mut l: Layout, text: str, move frames: Vec<Frame>) needs { Metrics } {
     let at: u64 = 0
     let total_h: f32 = 0.0
     for i in 0..l.paras.len() {
         let len = l.paras[i].len
-        if l.paras[i].pics.len() > 0 { l.paras[i].place(text[at..at + len], l.width, l.ty, frames) }
+        // What a picture is written with shows only if the picture doesn't, so the text changes too.
+        if l.paras[i].pics.len() > 0 {
+            let before = if i > 0 { l.paras[i - 1].after } else { Block {} }
+            l.paras[i] = wrap(text[at..at + len], l.width, l.ty, before, frames, l.paras[i].near)
+        }
         total_h += l.paras[i].height(l.ty)
         at += len + 1
     }
     l.total_h = total_h
     l.frames = move frames
+}
+
+/// Shows how the Markdown at `near` is written, and hides it where the writer was before. Returns how
+/// much taller this made the page above the cursor's paragraph. It runs on every step of the cursor, so
+/// it goes through the note only once.
+pub fn Layout.uncover(mut l: Layout, text: str, near: Near) -> f32 needs { Metrics } {
+    let above: f32 = 0.0
+    let at: u64 = 0
+    // The code block that is open: the paragraph that opens it, and the byte that one starts at.
+    let block: Option<(u64, u64)> = .None
+    let last = l.paras.len() - 1
+    for i in 0..last + 1 {
+        let end = at + l.paras[i].len
+        let fence = l.paras[i].kind is .Fence
+        if fence && l.paras[i].after.n > 0 {
+            block = .Some((i, at))
+        } else if !fence {
+            let here = near.touches(at, end)
+            if here || l.paras[i].near.here() { above += l.uncover_para(text, i, at, if here { near.within(at, end - at) } else { Near {} }, near) }
+        }
+        if block is .Some((first, from)) && (i == last || (fence && l.paras[i].after.n == 0)) {
+            // The lines around the code show while the writer is anywhere in it.
+            let want = if near.touches(from, end) { EVERYWHERE } else { Near {} }
+            above += l.uncover_para(text, first, from, want, near)
+            if fence && i > first { above += l.uncover_para(text, i, at, want, near) }
+            block = .None
+        }
+        at = end + 1
+    }
+    above
+}
+
+/// The same for paragraph `i`, which starts at byte `at`. `want` is where the writer is in it.
+fn Layout.uncover_para(mut l: Layout, text: str, i: u64, at: u64, want: Near, near: Near) -> f32 needs { Metrics } {
+    if want == l.paras[i].near { return 0.0 }
+    if l.paras[i].spans.len() == 0 && !(l.paras[i].kind is .Fence) {
+        l.paras[i].near = want
+        return 0.0
+    }
+    let was = l.paras[i].height(l.ty)
+    let len = l.paras[i].len
+    let before = if i > 0 { l.paras[i - 1].after } else { Block {} }
+    l.paras[i] = wrap(text[at..at + len], l.width, l.ty, before, l.frames, want)
+    let more = l.paras[i].height(l.ty) - was
+    l.total_h += more
+    if near.b is .Some(caret) && at + len < caret { more } else { 0.0 }
 }
 
 /// The addresses of all pictures in the note, each one once.
@@ -268,8 +373,8 @@ pub fn Layout.look(l: Layout, i: u64) -> Look { look(l.paras[i].kind, l.ty) }
 
 pub fn Layout.height(l: Layout) -> f32 { l.total_h }
 
-/// Brings the layout in line with `text`, which `s` has just produced.
-pub fn Layout.edit(mut l: Layout, text: str, s: Splice) needs { Metrics } {
+/// Brings the layout in line with `text`, which `s` has just produced. `near` is where the writer is now.
+pub fn Layout.edit(mut l: Layout, text: str, s: Splice, near: Near = EVERYWHERE) needs { Metrics } {
     let first: u64 = 0
     let at: u64 = 0
     while first + 1 < l.paras.len() && at + l.paras[first].len < s.at {
@@ -286,7 +391,7 @@ pub fn Layout.edit(mut l: Layout, text: str, s: Splice) needs { Metrics } {
     let was = l.paras[last].after
     let removed_h: f32 = 0.0
     for i in first..last + 1 { removed_h += l.paras[i].height(l.ty) }
-    let fresh = wrap_all(text[at..end + s.inserted - s.removed], l.width, l.ty, before, l.frames)
+    let fresh = wrap_all(text[at..end + s.inserted - s.removed], l.width, l.ty, before, l.frames, at, near)
     let added_h: f32 = 0.0
     for p in fresh { added_h += p.height(l.ty) }
     let below = first + fresh.len()
@@ -319,21 +424,22 @@ fn Layout.reread(mut l: Layout, text: str, below: u64, start: u64, was: Block) n
         old = l.paras[i].after
         let old_h = l.paras[i].height(l.ty)
         let end = at + l.paras[i].len
-        l.paras[i] = wrap(text[at..end], l.width, l.ty, l.paras[i - 1].after, l.frames)
+        l.paras[i] = wrap(text[at..end], l.width, l.ty, l.paras[i - 1].after, l.frames, l.paras[i].near)
         l.total_h = l.total_h - old_h + l.paras[i].height(l.ty)
         at = end + 1
         i += 1
     }
 }
 
-fn wrap_all(text: str, width: f32, ty: Typeset, before: Block, frames: Vec<Frame>) -> Vec<Para> needs { Metrics } {
+/// Wraps the lines of `text`, which starts at byte `at` of the note.
+fn wrap_all(text: str, width: f32, ty: Typeset, before: Block, frames: Vec<Frame>, at: u64, near: Near) -> Vec<Para> needs { Metrics } {
     let out: Vec<Para> = []
     let from: u64 = 0
     let n = text.len()
     let b = before
     for i in 0..n + 1 {
         if i == n || text.byte(i) == '\n' {
-            let p = wrap(text[from..i], width, ty, b, frames)
+            let p = wrap(text[from..i], width, ty, b, frames, near.within(at + from, i - from))
             b = p.after
             out.push(move p)
             from = i + 1
@@ -342,25 +448,64 @@ fn wrap_all(text: str, width: f32, ty: Typeset, before: Block, frames: Vec<Frame
     out
 }
 
-fn wrap(line: str, width: f32, ty: Typeset, before: Block, frames: Vec<Frame>) -> Para needs { Metrics } {
+/// Hides the marks in a line, except where the writer is. A picture is hidden as a whole once it can be
+/// seen below. What would leave nothing to see or to click, like a link without words, stays.
+fn conceal(line: str, mut style: Vec<u8>, parts: Vec<Dressed>, pics: Vec<Pic>, near: Near) {
+    if near.all { return }
+    for d in parts {
+        if near.touches(d.lo, d.hi) { continue }
+        if d.picture {
+            let there = false
+            for pic in pics { if pic.there && pic.from >= d.start && pic.to <= d.end { there = true } }
+            if there { paint(mut style, d.start, d.end, HIDDEN) }
+        } else if past_spaces(line, d.from) < d.to {
+            paint(mut style, d.start, d.from, HIDDEN)
+            paint(mut style, d.to, d.end, HIDDEN)
+        }
+    }
+}
+
+/// Whether nothing of the paragraph shows but its pictures.
+fn Para.only_pictures(p: Para, line: str) -> bool {
+    let any = false
+    for pic in p.pics { if pic.there { any = true } }
+    if !any { return false }
+    for s in p.spans { if s.style & HIDDEN == 0 && past_spaces(line, s.start) < s.end { return false } }
+    true
+}
+
+/// Whether the marker at byte `at` is a bullet and not a number.
+pub fn bullet(line: str, at: u64) -> bool { at < line.len() && (line.byte(at) == '-' || line.byte(at) == '*' || line.byte(at) == '+') }
+
+fn wrap(line: str, width: f32, ty: Typeset, before: Block, frames: Vec<Frame>, near: Near) -> Para needs { Metrics } {
     let (kind, prefix, after) = read_line(line, before)
     let lk = look(kind, ty)
     let n = line.len()
     let boxed = kind is .Todo(_)
     let tick = if boxed { box_of(line, prefix) } else { prefix }
+    let indent = past_spaces(line, 0)
     let prefix_w = run_w(line, 0, tick, lk) + if boxed { box_room(lk) } else { 0.0 }
-    let plain = kind is .Code | .Fence | .Rule
-    let (sp, pic_ranges): (Vec<Span>, Vec<(u64, u64)>) = if plain { ([], []) } else { inline_parts(line, prefix) }
-    let p = Para { len: n, kind, prefix, tick, prefix_w, after, spans: move sp, lines: [] }
-    for (pfrom, pto) in pic_ranges { p.pics.push(Pic { from: pfrom, to: pto }) }
-    if p.pics.len() > 0 { p.place(line, width, ty, frames) }
+    let p = Para { len: n, kind, prefix, tick, prefix_w, after, near, spans: [], lines: [] }
+    if kind is .Fence {
+        // What is left of ```` ```js ```` is the name of the language.
+        if !near.here() { p.spans.push(Span { start: 0, end: indent + run_of(line, indent), style: MARK | HIDDEN }) }
+    } else if !(kind is .Code | .Rule) && may_have_style(line, prefix) {
+        let parsed = read_inline(line, prefix)
+        for (pfrom, pto) in pictures_of(parsed) { p.pics.push(Pic { from: pfrom, to: pto }) }
+        if p.pics.len() > 0 { p.place(line, width, ty, frames) }
+        let style = parsed.style.clone()
+        conceal(line, mut style, parsed.dressed, p.pics, near)
+        p.spans = pieces(style, prefix)
+        p.shut = kind is .Body && !near.here() && p.only_pictures(line)
+    }
     let room = p.room(width)
     let from: u64 = 0
     let at = prefix
     let x: f32 = 0.0
     while at < n {
         let word = at
-        while word < n && line.byte(word) != ' ' { word += 1 }
+        // A space that doesn't show, like one in a link's title, is no place to break the line.
+        while word < n && (line.byte(word) != ' ' || p.hides(word)) { word += 1 }
         let next = past_spaces(line, word)
         let w = p.text_w(line, at, word, lk)
         if x > 0.0 && x + w > room {
@@ -459,7 +604,7 @@ pub fn Layout.locate(l: Layout, off: u64) -> Spot {
     }
     let line: u64 = 0
     while line + 1 < l.paras[i].lines.len() && off - at >= l.paras[i].lines[line].end { line += 1 }
-    Spot { para: i, line, at, y: y + line.to_f32() * l.look(i).height }
+    Spot { para: i, line, at, y: y + line.to_f32() * l.paras[i].row(l.ty) }
 }
 
 fn Layout.x_of(l: Layout, text: str, s: Spot, off: u64) -> f32 needs { Metrics } {
@@ -506,8 +651,8 @@ fn Layout.line_at(l: Layout, y: f32) -> Option<Spot> {
         i += 1
     }
     if i == l.paras.len() { return .None }
-    let h = l.look(i).height
-    let line = ((y - top) / h).to_u64()
+    let h = l.paras[i].row(l.ty)
+    let line: u64 = if h > 0.0 { ((y - top) / h).to_u64() } else { 0 }
     if line >= l.paras[i].lines.len() { line = l.paras[i].lines.len() - 1 }
     .Some(Spot { para: i, line, at, y: top + line.to_f32() * h })
 }
@@ -516,7 +661,15 @@ fn Layout.line_at(l: Layout, y: f32) -> Option<Spot> {
 pub fn Layout.hit(l: Layout, text: str, x: f32, y: f32) -> u64 needs { Metrics } {
     let .Some(s) = l.line_at(y) else { return if y < 0.0 { 0 } else { text.len() } }
     let (lo, hi) = line_ends_at(l, text, s)
-    let marks = stops(text, lo, hi)
+    // There is no place for the caret inside what is hidden. Both sides of it are at the same point, and
+    // the one that counts is the one the click came from: on the last letter of a bold word, that is
+    // still in the word.
+    let marks: Vec<u64> = []
+    for m in stops(text, lo, hi) {
+        let off = m - s.at
+        if m > lo && m < hi && l.paras[s.para].hides(off - 1) && l.paras[s.para].hides(off) { continue }
+        marks.push(m)
+    }
     let a: u64 = 0
     let b = marks.len() - 1
     while a < b {
@@ -530,7 +683,7 @@ pub fn Layout.hit(l: Layout, text: str, x: f32, y: f32) -> u64 needs { Metrics }
 /// The to-do whose box is at the point `(x, y)`.
 pub fn Layout.box_at(l: Layout, text: str, x: f32, y: f32) -> Option<Spot> needs { Metrics } {
     let .Some(s) = l.line_at(y) else { return .None }
-    if y >= s.y + l.look(s.para).height { return .None }
+    if y >= s.y + l.paras[s.para].row(l.ty) { return .None }
     if s.line > 0 || !(l.paras[s.para].kind is .Todo(_)) { return .None }
     let left = l.x_of(text, s, s.at + l.paras[s.para].tick)
     // A little beside the box counts too, up to where the text starts.
@@ -540,8 +693,9 @@ pub fn Layout.box_at(l: Layout, text: str, x: f32, y: f32) -> Option<Spot> needs
 /// Where the link at the point `(x, y)` goes, as it is written in the note.
 pub fn Layout.link_at(l: Layout, text: str, x: f32, y: f32) -> Option<str> needs { Metrics } {
     let .Some(s) = l.line_at(y) else { return .None }
-    // A picture below the text is not part of the link.
-    if l.paras[s.para].spans.len() == 0 || y >= s.y + l.look(s.para).height { return .None }
+    // A picture below the text is not part of the link, and in code there are none.
+    if l.paras[s.para].kind is .Fence { return .None }
+    if l.paras[s.para].spans.len() == 0 || y >= s.y + l.paras[s.para].row(l.ty) { return .None }
     if x < l.paras[s.para].indent() { return .None }
     let line = l.paras[s.para].lines[s.line]
     if x > l.x_of(text, s, s.at + line.end) { return .None }
@@ -554,6 +708,6 @@ pub fn Layout.above_or_below(l: Layout, text: str, off: u64, down: bool, x: f32)
     let s = l.locate(off)
     // Below the last line there may be pictures to pass.
     let past = if s.line + 1 == l.paras[s.para].lines.len() { l.paras[s.para].below } else { 0.0 }
-    let y = if down { s.y + l.look(s.para).height + past + 1.0 } else { s.y - 1.0 }
+    let y = if down { s.y + l.paras[s.para].row(l.ty) + past + 1.0 } else { s.y - 1.0 }
     l.hit(text, x, y)
 }

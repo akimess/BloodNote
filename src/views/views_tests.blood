@@ -62,6 +62,45 @@ test "the wheel scrolls the page every time, both ways" {
     assert s.ed.scroll < was
 }
 
+test "the wheel and the touchpad go exactly as far as Blood says, everywhere" {
+    let s = page(200)
+    for i in 100..200u64 { s.names.push("n${i}.md"); s.find.docs.push(Doc.new("n${i}.md", "n${i}")) }
+    s.relist()
+    s.listing = true
+    provide { bloodnote.editor.Metrics.Fixed } { s.arrange() }
+    let w = ui.Scene.open<Msg>(1024, 960.0, 680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    // A notch of a mouse is a long way already, and a touchpad sends many small steps.
+    send(mut w, mut s, .Wheel { x: 600.0, y: 300.0, dy: 120.0, notch: true })
+    assert s.ed.scroll == 120.0
+    send(mut w, mut s, .Wheel { x: 600.0, y: 300.0, dy: 0.5, precise: true })
+    assert s.ed.scroll == 120.5
+    // The list, and the strip with the buttons above it.
+    send(mut w, mut s, .Wheel { x: 100.0, y: 300.0, dy: 120.0, notch: true })
+    assert s.list_scroll == 120.0
+    send(mut w, mut s, .Wheel { x: 100.0, y: 20.0, dy: 0.5, precise: true })
+    assert s.list_scroll == 120.5
+    // The keys, in a window too low for all of them.
+    s.win_h = 320.0
+    s.pane = .Some(.Help)
+    let low = ui.Scene.open<Msg>(1024, 960.0, 320.0)
+    let _ = low.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    send(mut low, mut s, .Wheel { x: 800.0, y: 200.0, dy: 20.0, notch: true })
+    assert s.keys_top == 20.0
+    send(mut low, mut s, .Wheel { x: 800.0, y: 200.0, dy: 0.5, precise: true })
+    assert s.keys_top == 20.5
+    // The matches of a search.
+    s.win_h = 680.0
+    s.pane = .None
+    s.finding = true
+    s.seek()
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v) })
+    send(mut w, mut s, .Wheel { x: 480.0, y: 300.0, dy: 120.0, notch: true })
+    assert s.find.top == 120.0 && s.ed.scroll == 120.5
+}
+
 test "a click after scrolling lands on the line under the pointer" {
     let s = page(200)
     let w = ui.Scene.open<Msg>(256, 960.0, 680.0)
@@ -196,7 +235,7 @@ test "the bar for finding words leaves the page open, and clicks on it stay off 
     assert s.looking && s.ed.buf.sel.caret > 0
     // The wheel scrolls the page, also from over the bar.
     send(mut w, mut s, .Wheel { x: 900.0, y: 36.0, dy: 100.0 })
-    assert s.ed.scroll == 300.0
+    assert s.ed.scroll == 100.0
     send(mut w, mut s, .Down { x: 480.0, y: 300.0 })
     send(mut w, mut s, .Up { x: 480.0, y: 300.0 })
     assert s.looking && s.ed.buf.sel.caret > 0
@@ -384,7 +423,7 @@ test "the field for a folder's name stands in the list, with room of its own" {
     click(mut w, mut s, 100.0, y)
     assert w.focused() == folder_id()
     // What is typed goes on arriving when the list has scrolled away, and brings the field back.
-    send(mut w, mut s, .Wheel { x: 100.0, y: 400.0, dy: 900.0 })
+    send(mut w, mut s, .Wheel { x: 100.0, y: 400.0, dy: 2700.0 })
     assert s.list_scroll > 900.0 && w.focused() == folder_id()
     send(mut w, mut s, .Commit { text: "Zoo" })
     assert s.folder_field.value == "Zoo" && w.focused() == folder_id()
@@ -514,7 +553,7 @@ test "the place to move to that is clicked after scrolling is the one the note g
         let sh = ui.FakeShell {}
         let _ = w.step_with(app, mut sh, ui.OutlineText {}, { app, mut v => draw(app.s, mut v) })
         let y = FINDER_TOP + FIELD_H + 6.0 + HIT_H * 2.5
-        live(mut w, mut app, .Wheel { x: 480.0, y, dy: HIT_H * 2.0 })
+        live(mut w, mut app, .Wheel { x: 480.0, y, dy: HIT_H * 6.0 })
         assert app.s.first_move() == 6
         live(mut w, mut app, .Down { x: 480.0, y })
         live(mut w, mut app, .Up { x: 480.0, y })

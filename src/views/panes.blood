@@ -81,7 +81,7 @@ fn draw_pane(s: State, p: Pane, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
             }
             v.on_input { move e =>
                 if is_echo(e) { .Take }
-                else if e.kind is .Wheel { dy, precise, .. } { .Send(.ScrollKeys(if precise { dy } else { dy * 3.0 })) }
+                else if e.kind is .Wheel { dy, .. } { .Send(.ScrollKeys(dy)) }
                 else { .Pass }
             }
         }

@@ -199,7 +199,7 @@ pub fn Editor.input(mut e: Editor, ev: ui.InputEvent) -> Want needs { Metrics } 
         .Move => e.drag(ev.x, ev.y)
         // Marks that come or go move the text, so that waits until the button is up again.
         .Up { .. } | .Cancel => { e.grab = .Off; e.uncover() }
-        .Wheel { dy, precise, .. } => { e.pressed = .None; e.scroll_to(e.scroll + if precise { dy } else { dy * 3.0 }) }
+        .Wheel { dy, .. } => { e.pressed = .None; e.scroll_to(e.scroll + dy) }
         .Text { text } => e.type_text(text)
         .Key { key, repeat } => {
             let c = chord(key, ev.mods)

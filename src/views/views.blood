@@ -230,7 +230,7 @@ fn draw_search(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                 draw_thumb(n, s.hits_seen(), s.find.top, w, t, mut v)
             }
             v.on_input { move e =>
-                if e.kind is .Wheel { dy, precise, .. } { .Send(.ScrollHits(if precise { dy } else { dy * 3.0 })) } else { .Pass }
+                if e.kind is .Wheel { dy, .. } { .Send(.ScrollHits(dy)) } else { .Pass }
             }
         }
     }
@@ -310,7 +310,7 @@ fn draw_move(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                 draw_thumb(n, s.hits_seen(), s.move_top, w, t, mut v)
             }
             v.on_input { move e =>
-                if e.kind is .Wheel { dy, precise, .. } { .Send(.ScrollMoves(if precise { dy } else { dy * 3.0 })) } else { .Pass }
+                if e.kind is .Wheel { dy, .. } { .Send(.ScrollMoves(dy)) } else { .Pass }
             }
         }
     }
@@ -408,7 +408,7 @@ fn draw_list(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
         if s.covers() { block("drawer-edge", PANEL - 1.0, 0.0, 1.0, s.win_h, ui.Style { bg: .Some(t.edge) }, mut v) }
     }
     v.on_input { move e =>
-        if e.kind is .Wheel { dy, precise, .. } { .Send(.ScrollList(if precise { dy } else { dy * 3.0 })) }
+        if e.kind is .Wheel { dy, .. } { .Send(.ScrollList(dy)) }
         else if e.kind is .Down { .. } { .Send(.Rest) }
         else { .Pass }
     }
@@ -429,7 +429,7 @@ fn draw_head(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     v.on_input { move e =>
         if is_echo(e) { .Take }
         else if e.kind is .Down { .. } { .Send(.Rest) }
-        else if e.kind is .Wheel { dy, precise, .. } { .Send(.ScrollList(if precise { dy } else { dy * 3.0 })) }
+        else if e.kind is .Wheel { dy, .. } { .Send(.ScrollList(dy)) }
         else { .Pass }
     }
 }

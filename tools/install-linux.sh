@@ -46,7 +46,7 @@ esac
 if [ "$ready" = no ]; then
   # The Blood installer puts it here, so prepend it ahead of older copies on PATH.
   export PATH="$HOME/.blood/bin:$PATH"
-  command -v blood > /dev/null || { echo "Blood 0.0.27 is missing. README.md says where to get it." >&2; exit 1; }
+  command -v blood > /dev/null || { echo "Blood 0.0.28 is missing. README.md says where to get it." >&2; exit 1; }
   # Not the usual clang: 23.1.0 to 23.1.6 can build some loops wrongly.
   export BLOOD_CC=${BLOOD_CC:-/usr/lib/llvm22/bin/clang}
   if ! command -v "$BLOOD_CC" > /dev/null || ! command -v ld.lld > /dev/null || [ ! -f /usr/local/lib/libwgpu_native.so ]; then

@@ -46,6 +46,8 @@ What is known so far:
 - The finished 0.1.7 download opened in that VM on the same day with the settings and pins of 0.1.6. Clicking into
   bold words, ticking a box, a picture, a link to a web page, replacing a word, and new folders and notes worked.
   Not tried on a real screen yet.
+- Blood 0.0.28 hasn't been tried on Windows yet. It changed how far the wheel scrolls, so repeat the tests, the
+  build and checks 10, 29, 38, 52, 87 and 128 with it. A touchpad should scroll smoothly, too.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -80,9 +82,9 @@ winget install LLVM.LLVM --version 21.1.8
 # Microsoft's C++ tools and Windows SDK (several GB)
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 
-# Blood 0.0.27 (no administrator rights needed)
-Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.27/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
-powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.27
+# Blood 0.0.28 (no administrator rights needed)
+Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.28
 ```
 
 If another version of Clang is already installed, try it first and note the version. Run `doctor`

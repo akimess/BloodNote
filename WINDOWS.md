@@ -55,6 +55,9 @@ What is known so far:
   pictures in. For check 147 the picture came from Edge, for check 122 the screenshot from Alt+Print Screen, and
   for check 148 a script put the files on the clipboard instead of Explorer. Not tried: Firefox, and Win+Shift+S.
   Not tried on a real screen yet.
+- The finished 0.1.8 download opened in that VM on the same day with the settings and pins of 0.1.7. Ticking a box,
+  copying a picture from one note into another, pasting a screenshot, and starting it again worked. Not tried on a
+  real screen yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules

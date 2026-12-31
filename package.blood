@@ -2,7 +2,7 @@
 Package {
     name: "bloodnote"
     // The latest release. Raise it before making the next one: Windows shows it in the program's details.
-    version: "0.1.7"
+    version: "0.1.8"
     entry: "bloodnote.main"
     // `Process` is for opening links in the browser, and for pictures on the clipboard on Linux.
     caps: [.Fs, .Env, .Clock, .Stdio, .Process]

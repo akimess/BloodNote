@@ -224,12 +224,15 @@ blood build -o build/bloodnote
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> | Make a to-do, or tick it. A click on its box does too |
 | <kbd>Ctrl</kbd> and a click | Open a web/mail link, or a relative `.md` note in your `Notes` folder |
 | <kbd>Tab</kbd> &nbsp; <kbd>Shift</kbd> <kbd>Tab</kbd> | Indent or outdent list items (single line or selection) |
+| <kbd>Ctrl</kbd> <kbd>C</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>V</kbd> | Copy or paste, also pictures |
 | <kbd>Ctrl</kbd> <kbd>Z</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>Y</kbd> | Undo or redo |
 | <kbd>Ctrl</kbd> <kbd>Home</kbd> / <kbd>↑</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>End</kbd> / <kbd>↓</kbd> | Jump to the top or bottom of the note |
 | <kbd>Esc</kbd> | Close search, find, move, the folder field, panels or the list |
 | <kbd>Ctrl</kbd> <kbd>Q</kbd> | Quit |
 
-Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Enter</kbd> carries a list or a to-do on, and ends it from an empty line. Paste a web address over selected words to turn them into a link, or paste the path of an image file to save it beside the note and insert it. On Linux you can also paste a copied image, such as a screenshot, if `wl-clipboard` (Wayland) or `xclip` (X11) is installed.
+Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Enter</kbd> carries a list or a to-do on, and ends it from an empty line. Paste a web address over selected words to turn them into a link.
+
+Pictures can be copied and pasted too. Paste a screenshot, a picture from a web page, or picture files from your file manager, and each one is saved beside the note and shows on the page. The path of a picture file works as well. To copy a picture out of a note, click it and press <kbd>Ctrl</kbd> <kbd>C</kbd>. On Linux, this takes `wl-clipboard` (Wayland) or `xclip` (X11).
 
 ## Markdown
 

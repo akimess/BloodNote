@@ -680,6 +680,27 @@ pub fn Layout.hit(l: Layout, text: str, x: f32, y: f32) -> u64 needs { Metrics }
     s.at + l.paras[s.para].beside(marks[a] - s.at, false)
 }
 
+/// Right behind what the picture at the point `(x, y)` is written with, or nothing if none is there.
+pub fn Layout.behind_picture(l: Layout, text: str, x: f32, y: f32) -> Option<u64> {
+    let s = l.line_at(y)?
+    let p = l.paras[s.para]
+    let into = y - s.y + s.line.to_f32() * p.row(l.ty) - p.lines.len().to_f32() * p.row(l.ty)
+    for pic in p.pics {
+        if pic.frame is .None || into < pic.y || into >= pic.y + pic.h || x < p.indent() || x >= p.indent() + pic.w { continue }
+        if picture_at(text[s.at..s.at + p.len], p.prefix, pic.from) is .Some((_, end, _)) { return .Some(s.at + end) }
+    }
+    .None
+}
+
+/// The address of the picture that is written around `off` or beside it.
+pub fn Layout.picture_by(l: Layout, text: str, off: u64) -> Option<str> {
+    let s = l.locate(off)
+    let p = l.paras[s.para]
+    // In code there are none.
+    if p.pics.len() == 0 { return .None }
+    if picture_at(text[s.at..s.at + p.len], p.prefix, off - s.at) is .Some((_, _, address)) { .Some(address) } else { .None }
+}
+
 /// The to-do whose box is at the point `(x, y)`.
 pub fn Layout.box_at(l: Layout, text: str, x: f32, y: f32) -> Option<Spot> needs { Metrics } {
     let .Some(s) = l.line_at(y) else { return .None }

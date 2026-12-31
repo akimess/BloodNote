@@ -19,6 +19,8 @@ enum Grab { Off, Letters, Words { lo: u64, hi: u64 }, Paras { lo: u64, hi: u64 }
 pub enum Want {
     Nothing
     Copy(str)
+    /// Copy the picture with this address.
+    CopyPicture(str)
     /// Copy this, and take out the selection only if that worked.
     Cut(str)
     Paste
@@ -212,8 +214,10 @@ pub fn Editor.input(mut e: Editor, ev: ui.InputEvent) -> Want needs { Metrics } 
     .Nothing
 }
 
+/// The place in the text at a point of the view. On a picture, that is right behind what it is written with.
 fn Editor.at_point(e: Editor, x: f32, y: f32) -> u64 needs { Metrics } {
-    e.lay.hit(e.buf.text, x - e.left(), y - e.top())
+    let (px, py) = (x - e.left(), y - e.top())
+    if e.lay.behind_picture(e.buf.text, px, py) is .Some(at) { at } else { e.lay.hit(e.buf.text, px, py) }
 }
 
 /// The page stays where it is, so that the next click of two or three lands on the same word. The first
@@ -311,7 +315,8 @@ fn Editor.press_key(mut e: Editor, key: ui.KeyIn, m: ui.Mods) -> Want needs { Me
             e.after(s)
         }
         .SelectAll => { e.buf.select(0, n); e.uncover() }
-        .Copy => if !e.buf.sel.is_empty() { return .Copy(e.buf.selected()) }
+        // A picture has nothing to select, so being at it is enough.
+        .Copy => if !e.buf.sel.is_empty() { return .Copy(e.buf.selected()) } else if e.lay.picture_by(e.buf.text, e.buf.sel.caret) is .Some(address) { return .CopyPicture(address) }
         .Cut => if !e.buf.sel.is_empty() { return .Cut(e.buf.selected()) }
         .Paste => return .Paste
         .Undo => { let s = e.buf.undo(); e.after(s) }

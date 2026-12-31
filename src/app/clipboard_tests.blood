@@ -13,10 +13,28 @@ layer Clipboard.Busy(ready: u64): Clipboard needs { std.sys.Fs, std.sys.Clock } 
     }
     fn has_text() -> bool { std.sys.Fs.exists("/clipboard") ?? false }
     fn get_image() -> Option<Vec<u8>> {
+        // Counts how often it is asked.
+        let _ = try { std.sys.write_text("/asked", "${std.sys.Fs.read_text("/asked") ?? ""}?")? }
+        if std.sys.Clock.now() < ready * 1000000 || lacking() { return .None }
         if try { std.sys.Fs.read("/clipboard.png")? } is .Ok(bytes) { .Some(move bytes) } else { .None }
     }
-    fn has_image() -> bool { std.sys.Fs.exists("/clipboard.bmp") ?? false }
+    fn has_image() -> bool { std.sys.Fs.exists("/clipboard.png") ?? false }
+    fn put_image(png: [u8]) -> bool {
+        if std.sys.Clock.now() < ready * 1000000 || lacking() { return false }
+        let _ = try { std.sys.Fs.remove("/clipboard")? }
+        try { std.sys.Fs.write("/clipboard.png", png.to_vec())? } is .Ok(_)
+    }
+    fn get_files() -> Vec<str> {
+        if std.sys.Clock.now() < ready * 1000000 { return [] }
+        let list = std.sys.Fs.read_text("/clipboard.files") ?? ""
+        if list == "" { [] } else { list.split("\n") }
+    }
+    fn has_files() -> bool { std.sys.Fs.exists("/clipboard.files") ?? false }
+    fn lacks_tool() -> bool { lacking() }
 }
+
+/// Whether the programs that Linux takes for pictures are missing.
+priv fn lacking() -> bool needs { std.sys.Fs } { std.sys.Fs.exists("/no-tools") ?? false }
 
 priv fn holds() -> str needs { std.sys.Fs } { bloodnote.editor.normalize(std.sys.Fs.read_text("/clipboard") ?? "(empty)") }
 
@@ -136,11 +154,11 @@ test "pasting an image path or clipboard PNG saves it beside the note and insert
         std.sys.write_text("/clipboard", "/tmp/loaf.png")?
         provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
         assert s.ed.buf.text == "![loaf](loaf.png)" && (std.sys.Fs.exists("/notes/loaf.png") ?? false)
-        // Pasting clipboard PNG bytes (when no text is on the clipboard) saves image.png.
+        // Pasting clipboard PNG bytes (when no text is on the clipboard) saves them under the time.
         std.sys.Fs.remove("/clipboard")?
         std.sys.Fs.write("/clipboard.png", png)?
         provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
-        assert s.ed.buf.text == "![loaf](loaf.png)![image](image.png)" && (std.sys.Fs.exists("/notes/image.png") ?? false)
+        assert s.ed.buf.text == "![loaf](loaf.png)![Pasted image](<Pasted image 19700101000000.png>)" && (std.sys.Fs.exists("/notes/Pasted image 19700101000000.png") ?? false)
         // Async clipboard retry schedules via cmds.after without blocking.
         let cmds = ui.Cmds.new<Msg>()
         provide { Clipboard.Busy(100000) } { s.carry_out_async(.Copy("hi"), mut cmds) }
@@ -149,13 +167,13 @@ test "pasting an image path or clipboard PNG saves it beside the note and insert
 }
 
 /// Asks for something and tries once, like the app does at the press of a key.
-priv fn ask_clip(mut s: State, want: bloodnote.editor.Want) needs { Clipboard, Browser, std.sys.Fs, bloodnote.editor.Metrics } {
+priv fn ask_clip(mut s: State, want: bloodnote.editor.Want) needs { Clipboard, Browser, std.sys.Fs, std.sys.Clock, bloodnote.editor.Metrics } {
     let cmds = ui.Cmds.new<Msg>()
     s.carry_out_async(want, mut cmds)
 }
 
 /// The timer of what waits goes off.
-priv fn ring(mut s: State) needs { Clipboard, std.sys.Fs, bloodnote.editor.Metrics } {
+priv fn ring(mut s: State) needs { Clipboard, std.sys.Fs, std.sys.Clock, bloodnote.editor.Metrics } {
     let cmds = ui.Cmds.new<Msg>()
     let number = s.clip_waits
     s.retry_clip(number, mut cmds)
@@ -229,9 +247,11 @@ test "of two things that wait for the clipboard, none is lost without a word" {
 test "a copied picture that can't be pasted is mentioned" {
     provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
         let s = with_selected("tea")
-        std.sys.write_text("/clipboard.bmp", "x")?
+        // Without the programs that Linux takes for it, nobody can even tell that there is one.
+        std.sys.write_text("/no-tools", "")?
         provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
-        assert s.ed.buf.text == "tea" && s.notice.starts_with("Not pasted: copied pictures")
+        assert s.ed.buf.text == "tea" && s.notice.contains("wl-clipboard")
+        std.sys.Fs.remove("/no-tools")?
         std.sys.write_text("/clipboard.png", "not a picture")?
         provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
         assert s.ed.buf.text == "tea" && s.notice.contains("damaged")
@@ -282,6 +302,6 @@ test "in code, the path of a picture stays a path, and a copied picture stays ou
         let s = with_selected("```\nx\n```")
         s.ed.buf.move_to(5, false)
         provide { Clipboard.Busy(0) } { run_clip(mut s, .Paste) }
-        assert s.ed.buf.text == "```\nx\n```" && s.notice.starts_with("Not pasted") && !(std.sys.Fs.exists("/notes/image.png") ?? false)
+        assert s.ed.buf.text == "```\nx\n```" && s.notice.starts_with("Not pasted") && pictures_in("/notes") == ""
     }
 }

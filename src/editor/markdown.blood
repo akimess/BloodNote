@@ -224,6 +224,17 @@ fn pictures_of(parsed: Inline) -> Vec<(u64, u64)> {
     out
 }
 
+/// The picture that is written around byte `off` of a line, or right beside it: where that starts and ends,
+/// and its address. Between two pictures it is the one before. Pictures on the web are links instead.
+pub fn picture_at(line: str, from: u64, off: u64) -> Option<(u64, u64, str)> {
+    let found: Option<(u64, u64, str)> = .None
+    for l in read_inline(line, from).links {
+        if !l.picture || l.web || l.to_end <= l.to || off < l.start || off > l.end { continue }
+        if found is .None { found = .Some((l.start, l.end, line[l.to..l.to_end].clone())) }
+    }
+    found
+}
+
 /// The styles in a line from byte `from` on, or none if all of it is plain.
 pub fn spans(line: str, from: u64) -> Vec<Span> { inline_parts(line, from).0 }
 

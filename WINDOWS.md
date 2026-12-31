@@ -51,6 +51,10 @@ What is known so far:
   notches, as a touchpad might send, add up to the same. So did a quick look at copy, cut and paste, ticking a box,
   moving a note with its picture, find, the settings and both themes. Not tried on a real screen or with a real
   touchpad yet.
+- Checks 72, 122 and 147 to 153 and the tests worked in that VM on 31 December 2026, with copying and pasting
+  pictures in. For check 147 the picture came from Edge, for check 122 the screenshot from Alt+Print Screen, and
+  for check 148 a script put the files on the clipboard instead of Explorer. Not tried: Firefox, and Win+Shift+S.
+  Not tried on a real screen yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -282,7 +286,7 @@ press the keys in BloodNote meanwhile:
 |---|---|---|
 | 70 | Keep it open for 0.1 s, and press Ctrl+X, Ctrl+C or Ctrl+V | All three work, just a moment later |
 | 71 | Keep it open for 2 s, and do the same | "Not cut", "Not copied" or "Not pasted" at the bottom. Ctrl+X leaves the text where it was |
-| 72 | Copy a picture, then press Ctrl+V. Do it again with an empty clipboard | Nothing happens, without a message or a wait |
+| 72 | Press Ctrl+V with an empty clipboard | Nothing happens, without a message or a wait |
 | 74 | Cut all of a 3 MB note, and paste it into a new one | The same text, to the letter |
 | 75 | Paste it once more into that note | "Not pasted: the note would be over 4 MB", and the note is unchanged |
 | 76 | Select all of that note, and paste again | The paste replaces it: the same text once, without a message |
@@ -379,7 +383,7 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 119 | Scroll a long list | The titles go under the buttons, which stay in place and still work |
 | 120 | Write `a **b c** d`, select only one of the stars, and press Ctrl+B. Try the same with Ctrl+Shift+X on `~~b c~~` | The style goes from the whole part, and the app stays open |
 | 121 | Open a note with a picture, close the app and start it again | The picture shows at once |
-| 122 | Copy the path of a picture file with a space and a bracket in its name, such as `my loaf (1).png`, and paste it. Then copy a screenshot and paste that | The first one shows below its line. For the second a line says that copied pictures don't work on Windows yet |
+| 122 | Copy the path of a picture file with a space and a bracket in its name, such as `my loaf (1).png`, and paste it. Then copy a screenshot and paste that | Both show below their lines. The second one is saved as `Pasted image` with the date and time |
 | 123 | Cut and paste a few times quickly while a remote desktop or clipboard manager is running | Nothing is lost and nothing lands in the wrong place. If the clipboard stays busy, a line says so |
 | 124 | Pin a note, open a folder in the list and close the app. Start `BloodNote.exe` once with another folder and once with a `.md` file in another folder, and write in both. Then start it as usual | Both open and save. The usual start has the same pin, open folder and last note as before |
 | 125 | Start `BloodNote.exe` with the full path of a note in `Notes\Travel` | That note opens, and the list shows the usual notes |
@@ -404,6 +408,13 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 144 | Write a heading, a quote, a list and a code block, and click into each | `#` and `>` show only on the line with the cursor, bullets are dots, and the lines around the code show while the cursor is in it |
 | 145 | Click a picture that stands on a line by itself, then another line | How it is written shows above it, and goes away again |
 | 146 | Drag over a few words with marks, copy them and paste them into Notepad | Nothing moves until you let go. The marks between the ends are in the copy |
+| 147 | In a browser, right-click a picture, copy it and paste it into a note | The picture and not its address, saved beside the note |
+| 148 | In Explorer, copy two pictures and a text file, and paste them | Both pictures under their own names, a line for each, with the cursor in view. "1 of 3 files not pasted" at the bottom |
+| 149 | Click a picture, press Ctrl+C and paste it into Paint. Use one that is partly see-through too | "Picture copied" at the bottom, and the picture in Paint, white where it was see-through |
+| 150 | Paste it back into the same note, and then into a note in another folder | The same file again and no new one. In the other folder, a copy with the same name |
+| 151 | Copy a photo of 12 megapixels or more from a note | "Picture copied" after two or three seconds at most |
+| 152 | Copy a picture from a shared folder, such as `\\host.lan\Data`, and paste it | "Not pasted", and nothing is copied |
+| 153 | Keep the clipboard open for 2 s, as in check 71, and press Ctrl+C on a picture, then do it again with Ctrl+V | "Not copied", and "Not pasted: the clipboard was busy" |
 
 Then measure, with the app open and untouched:
 

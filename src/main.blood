@@ -72,7 +72,7 @@ fn fonts_beside(exe: str, flavor: std.path.PathFlavor) -> str {
 }
 
 /// Runs one message through `update` with the window's platform layers wired in.
-fn dispatch(host: u64, mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { ui.WindowHost, WinClipboard, WinShell, std.sys.Fs, std.sys.Clock, std.sys.Process } {
+fn dispatch(host: u64, mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) needs { ui.WindowHost, WinClipboard, WinShell, bloodnote.titlebar.Win, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     provide { bloodnote.editor.Metrics.Window(host), Clipboard.Window(host), Browser.System, Fonts.Window(host), Easel.Window(host) } { update(mut s, move m, mut c) }
 }
 

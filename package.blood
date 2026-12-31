@@ -4,12 +4,12 @@ Package {
     // The latest release. Raise it before making the next one: Windows shows it in the program's details.
     version: "0.1.7"
     entry: "bloodnote.main"
-    // `Process` is for opening links in the browser.
+    // `Process` is for opening links in the browser, and for pictures on the clipboard on Linux.
     caps: [.Fs, .Env, .Clock, .Stdio, .Process]
     // No C of its own: this lets `Metrics.Window` measure text through the `ui` package, and
-    // `titlebar.blood`, `clipboard.blood`, `browser.blood` and `main.blood` make a few calls to Windows.
+    // `titlebar.blood`, `clipboard.blood`, `copied.blood`, `browser.blood` and `main.blood` make a few calls to Windows.
     ffi: Ffi {
-        symbols: ["GetModuleFileNameW", "GetCurrentThreadId", "FindWindowExW", "GetWindowThreadProcessId", "IsClipboardFormatAvailable", "DwmSetWindowAttribute", "ShellExecuteW"]
+        symbols: ["GetModuleFileNameW", "GetCurrentThreadId", "FindWindowExW", "GetWindowThreadProcessId", "IsClipboardFormatAvailable", "RegisterClipboardFormatW", "OpenClipboard", "CloseClipboard", "EmptyClipboard", "GetClipboardData", "SetClipboardData", "GlobalAlloc", "GlobalFree", "GlobalSize", "GlobalLock", "GlobalUnlock", "RtlMoveMemory", "DragQueryFileW", "DwmSetWindowAttribute", "ShellExecuteW"]
         windows: Link { libs: ["shell32"] }
     }
     // Linux takes the icon from the menu entry instead.

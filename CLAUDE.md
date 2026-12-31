@@ -10,7 +10,7 @@ propose another language or toolkit.
 
 Writing works (Markdown styling with to-do boxes and links, its marks hidden except where the cursor is, selection, clipboard, undo, two themes),
 and so do saving to plain `.md` files in the user's `Notes` folder and the folders in it, the list of notes
-at the side, a tree with buttons for new notes and folders, also inside other folders, pictures from this computer, quick search, finding and replacing words in the open note (Ctrl+F, Ctrl+H), moving notes and renaming folders, pinned notes, a word count, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
+at the side, a tree with buttons for new notes and folders, also inside other folders, pictures from this computer that can be pasted and copied, quick search, finding and replacing words in the open note (Ctrl+F, Ctrl+H), moving notes and renaming folders, pinned notes, a word count, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
 opens the note that was open last, or else the one changed last, and remembers the settings, the window size, the list with its open folders, and the pins. Tables aren't drawn.
 
 **Set `BLOODNOTE_DIR` to a scratch folder whenever you run the app**, so tests never touch the user's
@@ -23,6 +23,7 @@ real notes.
 | `src/main.blood` | Window, fonts, event loop |
 | `src/app/app.blood` | App state, messages, and when to save |
 | `src/app/clipboard.blood` | Cutting, copying and pasting |
+| `src/app/copied.blood` | Pictures on the clipboard: taking them from other programs, handing them over, and pasting picture files |
 | `src/app/browser.blood` | Opening links |
 | `src/app/lookup.blood` | Finding words in the open note: the bar's state and moving between matches |
 | `src/app/pictures.blood` | Pictures in the open note: finding their files, reading and turning them, and which ones to keep ready |

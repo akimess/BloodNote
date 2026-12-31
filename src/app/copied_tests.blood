@@ -1,0 +1,296 @@
+namespace bloodnote
+
+/// Puts a picture on the clipboard as another program would, and takes away the text.
+priv fn offer(w: u32, h: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = try { std.sys.Fs.remove("/clipboard")? }
+    paint_file("/clipboard.png", w, h)?
+}
+
+priv fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+/// The names of the files beside the notes in this folder that aren't notes.
+priv fn pictures_in(dir: str) -> str needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    if try { std.sys.Fs.list(dir)? } is .Ok(all) { for e in all { if picture_ending(e.name) is .Some(_) { out.push(e.name.clone()) } } }
+    out.sort()
+    std.text.join(out, ", ")
+}
+
+priv fn at_key(k: ui.KeyIn) -> ui.InputEvent {
+    ui.InputEvent { kind: .Key { key: k, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, mods: ui.Mods { cmd: true }, time_ns: 0 }
+}
+
+priv fn click_page(mut s: State, x: f32, y: f32) needs { bloodnote.editor.Metrics } {
+    for kind in [ui.InputKind.Down { button: .Left, clicks: 1 }, ui.InputKind.Up { button: .Left }] {
+        let _ = s.ed.input(ui.InputEvent { kind: kind.clone(), x, y, rect: ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, mods: ui.Mods {}, time_ns: 0 })
+    }
+}
+
+/// Presses Ctrl+C, and does what comes of it.
+priv fn copy(mut s: State) needs { Clipboard, Browser, std.sys.Fs, std.sys.Clock, bloodnote.editor.Metrics } {
+    let want = s.ed.input(at_key(.Char { ch: 'c' }))
+    run_clip(mut s, want)
+}
+
+test "a click on a picture and Ctrl+C copy that picture, to the letter" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note, Clipboard.Busy(0) } {
+        let s = album("Sea\nLook ![one](img/a.png) and ![two](b.png) here")?
+        paint_file("/notes/Trip/b.png", 60, 30)?
+        s.see_pictures(true)
+        for (pic, file) in [(1u64, "/notes/Trip/b.png"), (0, "/notes/Trip/img/a.png")] {
+            let p = s.ed.lay.paras[1]
+            let y = s.ed.top() + s.ed.lay.paras[0].height(s.ed.lay.ty) + p.height(s.ed.lay.ty) - p.below + p.pics[pic].y + 5.0
+            click_page(mut s, s.ed.left() + 5.0, y)
+            assert s.ed.buf.sel.is_empty()
+            copy(mut s)
+            assert s.notice == "Picture copied"
+            assert std.sys.Fs.read("/clipboard.png")? == std.sys.Fs.read(file)?
+        }
+        // With text selected it is the text, and away from pictures it is nothing.
+        s.ed.buf.select(4, 8)
+        copy(mut s)
+        assert holds() == "Look"
+        s.ed.buf.move_to(1, false)
+        assert s.ed.input(at_key(.Char { ch: 'c' })) is .Nothing
+    }
+}
+
+test "only pictures from this computer that show can be copied" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note, Clipboard.Busy(0) } {
+        let s = album("![web](https://a.b/c.png)\n![gone](gone.png)\n`![code](img/a.png)`")?
+        s.ed.buf.move_to(3, false)
+        assert s.ed.input(at_key(.Char { ch: 'c' })) is .Nothing
+        s.ed.buf.move_to(30, false)
+        copy(mut s)
+        assert s.notice.starts_with("Not copied") && !there("/clipboard.png")
+        s.ed.buf.move_to(s.ed.buf.len() - 4, false)
+        assert s.ed.input(at_key(.Char { ch: 'c' })) is .Nothing
+    }
+}
+
+test "a photo goes out as a PNG file, the right way up" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note, Clipboard.Busy(0) } {
+        let s = album("![p](photo.jpg)")?
+        let photo = image.jpeg_encode(image.Image { w: 48, h: 16, pixels: Vec.filled(48 * 16 * 4, 200u8) }, 90) ?? []
+        // This is how a camera says that it was held on its side.
+        let turned: Vec<u8> = b"\xff\xd8\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00".to_vec()
+        for i in 2..photo.len() { turned.push(photo[i]) }
+        std.sys.Fs.write("/notes/Trip/photo.jpg", turned)?
+        s.see_pictures(true)
+        assert s.pictures[0].w == 16 && s.pictures[0].h == 48
+        s.ed.buf.move_to(0, false)
+        copy(mut s)
+        let out = std.sys.Fs.read("/clipboard.png")?
+        assert image.probe(out, image.Caps {}) is .Some(h) && h.format is .Png && h.w == 16 && h.h == 48
+        // Pasted into a note somewhere else, it is the photo itself again, under its own name.
+        std.sys.write_text("/notes/Bay.md", "Bay\n")?
+        s.open_note("Bay.md")
+        s.ed.buf.move_to(4, false)
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text == "Bay\n![photo](photo.jpg)" && std.sys.Fs.read("/notes/photo.jpg")? == turned
+    }
+}
+
+test "a picture copied and pasted within a folder stays a single file" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note, Clipboard.Busy(0) } {
+        let s = album("![b](b.png)\n")?
+        paint_file("/notes/Trip/b.png", 60, 30)?
+        s.see_pictures(true)
+        s.ed.buf.move_to(0, false)
+        copy(mut s)
+        s.ed.buf.move_to(s.ed.buf.len(), false)
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text == "![b](b.png)\n![b](b.png)" && pictures_in("/notes/Trip") == "b.png"
+        // Another picture is not taken for it, and neither is it once its file is gone.
+        offer(9, 9)?
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text.ends_with("![Pasted image](<Pasted image 19700101000000.png>)")
+        s.ed.buf.move_to(s.ed.buf.len(), false)
+        copy(mut s)
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text.ends_with(".png>)![Pasted image](<Pasted image 19700101000000.png>)")
+        s.ed.buf.move_to(0, false)
+        copy(mut s)
+        s.ed.buf.move_to(s.ed.buf.len(), false)
+        std.sys.Fs.remove("/notes/Trip/b.png")?
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text.ends_with("![Pasted image](<Pasted image 19700101000000 2.png>)")
+    }
+}
+
+test "files copied in a file manager are pasted under their own names, a line for each" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note, Clipboard.Busy(0) } {
+        let s = album("")?
+        std.sys.Fs.make_dir_all("/pics")?
+        paint_file("/pics/my cat.png", 4, 4)?
+        paint_file("/pics/dog.png", 5, 5)?
+        std.sys.write_text("/pics/list.txt", "x")?
+        std.sys.write_text("/pics/fake.png", "x")?
+        std.sys.write_text("/clipboard.files", "/pics/my cat.png\n/pics/dog.png")?
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text == "![my cat](<my cat.png>)\n![dog](dog.png)" && pictures_in("/notes/Trip") == "dog.png, my cat.png" && s.notice == ""
+        // One that is beside the note already is not copied again.
+        std.sys.write_text("/clipboard.files", "/notes/Trip/dog.png")?
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text.ends_with(")![dog](dog.png)") && pictures_in("/notes/Trip") == "dog.png, my cat.png"
+        // What can't be pasted is mentioned, and what leads to another computer isn't even looked at.
+        let before = s.ed.buf.text.clone()
+        // The cursor stays in view, although the pictures above it take up room.
+        for i in 0..6u64 { paint_file("/pics/tall${i}.png", 300, 400)? }
+        let t = album("")?
+        std.sys.write_text("/clipboard.files", "/pics/tall0.png\n/pics/tall1.png\n/pics/tall2.png\n/pics/tall3.png\n/pics/tall4.png\n/pics/tall5.png")?
+        run_clip(mut t, .Paste)
+        let y = t.ed.top() + t.ed.lay.locate(t.ed.buf.sel.caret).y
+        assert t.ed.lay.height() > 2000.0 && y > 0.0 && y < t.ed.view_h
+        std.sys.write_text("/clipboard.files", "/pics/list.txt\n/pics/fake.png\n//pics/dog.png")?
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text == before && s.notice.starts_with("Not pasted: only pictures")
+        std.sys.write_text("/clipboard.files", "/pics/list.txt\n/pics/dog.png")?
+        run_clip(mut s, .Paste)
+        // This is another file with a name that is taken, so it gets its own.
+        assert s.ed.buf.text == "${before}![dog](<dog 2.png>)" && s.notice.starts_with("1 of 2 files not pasted")
+    }
+}
+
+test "the paths of several pictures become pictures, and any other lines stay text" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note, Clipboard.Busy(0) } {
+        std.sys.Fs.make_dir_all("/pics")?
+        paint_file("/pics/a.png", 4, 4)?
+        paint_file("/pics/b.png", 5, 5)?
+        let s = album("")?
+        std.sys.write_text("/clipboard", "/pics/a.png\r\nfile:///pics/b.png\r\n")?
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text == "![a](a.png)\n![b](b.png)"
+        for text in ["/pics/a.png\nis nice", "/pics/a.png\n/pics/gone.png", "/pics/a.png\n//pics/b.png"] {
+            let t = album("")?
+            std.sys.write_text("/clipboard", text)?
+            run_clip(mut t, .Paste)
+            assert t.ed.buf.text == text && pictures_in("/notes/Trip") == "a.png, b.png"
+        }
+    }
+}
+
+test "a picture from a browser is pasted, and not the address beside it" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note, Clipboard.Busy(0) } {
+        let s = album("")?
+        offer(4, 4)?
+        std.sys.write_text("/clipboard", "https://a.b/loaf.png")?
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text == "![Pasted image](<Pasted image 19700101000000.png>)"
+        // Any other text counts, as from a table that also hands over what it looks like.
+        std.sys.write_text("/clipboard", "tea\t2")?
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text.ends_with(")tea\t2")
+        // So does the address in code, or by itself.
+        let t = album("```\nx\n```")?
+        t.ed.buf.move_to(5, false)
+        std.sys.write_text("/clipboard", "https://a.b/loaf.png")?
+        run_clip(mut t, .Paste)
+        assert t.ed.buf.text == "```\nxhttps://a.b/loaf.png\n```"
+        std.sys.Fs.remove("/clipboard.png")?
+        let u = album("")?
+        run_clip(mut u, .Paste)
+        assert u.ed.buf.text == "https://a.b/loaf.png"
+    }
+}
+
+test "an address that the app copied itself is pasted without looking for a picture" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note, Clipboard.Busy(0) } {
+        // On X11 it would be asking itself, and stand still until that takes too long.
+        let s = with_selected("https://a.b/c")
+        run_clip(mut s, .Copy("https://a.b/c"))
+        s.ed.buf.move_to(13, false)
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text == "https://a.b/chttps://a.b/c" && !there("/asked")
+        s.ed.buf.select(0, 13)
+        run_clip(mut s, .Cut("https://a.b/c"))
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text == "https://a.b/chttps://a.b/c" && !there("/asked")
+        // One from elsewhere may have a picture beside it.
+        std.sys.write_text("/clipboard", "https://a.b/d")?
+        run_clip(mut s, .Paste)
+        assert there("/asked")
+    }
+}
+
+test "a picture waits for a busy clipboard, both ways" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
+        let s = album("![one](img/a.png)")?
+        s.ed.buf.move_to(0, false)
+        provide { Clipboard.Busy(100) } { copy(mut s) }
+        assert s.notice == "Picture copied" && there("/clipboard.png") && s.leaving is .None
+        s.ed.buf.move_to(s.ed.buf.len(), false)
+        // The clock is at 100 now.
+        provide { Clipboard.Busy(200) } { run_clip(mut s, .Paste) }
+        assert s.ed.buf.text.len() > 20 && s.notice == "Picture copied"
+        provide { Clipboard.Busy(100000) } {
+            run_clip(mut s, .Paste)
+            assert s.notice.starts_with("Not pasted: the clipboard was busy")
+            copy(mut s)
+            assert s.notice.starts_with("Not copied: the clipboard") && s.leaving is .None
+        }
+        std.sys.write_text("/no-tools", "")?
+        provide { Clipboard.Busy(0) } { copy(mut s) }
+        assert s.notice.starts_with("Not copied: install wl-clipboard")
+    }
+}
+
+test "a pasted picture keeps its own kind of file" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note, Clipboard.Busy(0) } {
+        let s = album("")?
+        std.sys.Fs.write("/clipboard.png", image.jpeg_encode(image.Image { w: 8, h: 8, pixels: Vec.filled(256, 90u8) }, 90) ?? [])?
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text == "![Pasted image](<Pasted image 19700101000000.jpg>)" && s.pictures[0].trouble == ""
+    }
+}
+
+test "plain pixels for Windows programs and back" {
+    // Three wide, so that every line needs filling up. One pixel is see-through.
+    let pixels: Vec<u8> = []
+    for i in 0..6u64 { for b in [(i * 40).to_u8(), (i * 7).to_u8(), 200u8, if i == 4 { 0u8 } else { 255u8 }] { pixels.push(b) } }
+    let raw = dib_of(image.Image { w: 3, h: 2, pixels: pixels.clone() })
+    assert raw.len() == 40 + 12 * 2
+    let back = image.decode(png_of(raw), image.Caps {})?
+    assert back.w == 3 && back.h == 2
+    for i in 0..24u64 { assert back.pixels[i] == if i / 4 == 4 { 255u8 } else { pixels[i] } }
+    // However it is cut off, it makes no picture and does no harm.
+    for n in 0..raw.len() { assert png_of(raw[0..n]).len() == 0 }
+}
+
+test "a picture that nobody could see is shown after all" {
+    // Four bytes a pixel, with a mask for how much of each one shows, and nothing in there.
+    let raw: Vec<u8> = []
+    for (n, size) in [(108u64, 4u64), (1, 4), (1, 4), (1, 2), (32, 2), (3, 4), (4, 4), (0, 4), (0, 4), (0, 4), (0, 4), (0xff0000, 4), (0xff00, 4), (0xff, 4), (0xff000000, 4)] {
+        for i in 0..size { raw.push((n >> (i * 8) & 255).to_u8()) }
+    }
+    while raw.len() < 108 { raw.push(0) }
+    for b in [30u8, 20, 10, 0] { raw.push(b) }
+    let back = image.decode(png_of(raw), image.Caps {})?
+    assert back.pixels == [10, 20, 30, 255]
+}
+
+test "a PNG file ends where it says, whatever follows" {
+    let png = image.png_encode(image.Image { w: 2, h: 2, pixels: Vec.filled(16, 9u8) }) ?? []
+    let more = png.clone()
+    for _ in 0..13u64 { more.push(7) }
+    assert png_len(png) == .Some(png.len()) && png_len(more) == .Some(png.len())
+    for n in 0..png.len() { assert png_len(png[0..n]) is .None }
+    assert png_len(b"\x89PNG\r\n\x1a\n\xff\xff\xff\xffIDAT\x00\x00\x00\x00") is .None
+}
+
+test "a list of files as Linux hands it over" {
+    assert files_in("# from here\r\nfile:///home/me/a%20b.png\r\nhttps://a.b/c.png\r\nfile:////server/x.png\r\nfile:///b.png") == ["/home/me/a b.png", "/b.png"]
+}
+
+test "a program gets a picture byte for byte, or the app finds out that it didn't" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.SystemProcess } {
+        let big: Vec<u8> = Vec.filled(300000, 137u8)
+        assert hand_to("test $(wc -c) -eq 300000", big)
+        // What it leaves behind lives on: on Linux, that is what hands the picture to other programs.
+        assert hand_to("cat > /dev/null; f=/tmp/bloodnote-test-$$PPID; rm -f $$f; (sleep 0.2; echo ok > $$f) &", big)
+        assert (output_of("f=/tmp/bloodnote-test-$$PPID; sleep 0.6; cat $$f; rm -f $$f", 100) ?? []).len() == 3
+        // One that doesn't want it all, one that fails, and one that isn't there.
+        assert !hand_to("exit 3", big) && !hand_to("cat > /dev/null; exit 1", big) && !hand_to("no-such-program", big)
+    }
+}

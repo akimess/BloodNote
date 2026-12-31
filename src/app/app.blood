@@ -191,6 +191,12 @@ pub struct State {
     /// What waits for a busy clipboard, and how often something had to.
     clip_pending: Option<PendingClip> = .None
     clip_waits: u64 = 0
+    /// A picture that waits for the clipboard, and what tells the one copied last from others, with the
+    /// file it came from.
+    leaving: Option<Outgoing> = .None
+    sent: Option<(image.ContentDigest, str)> = .None
+    /// The text copied last, if it was the address of a web page.
+    own_address: str = ""
     /// How the page is set.
     ty: bloodnote.editor.Typeset = bloodnote.editor.Typeset {}
     /// The font the writer chose, and whether this computer lacks it.

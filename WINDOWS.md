@@ -46,8 +46,11 @@ What is known so far:
 - The finished 0.1.7 download opened in that VM on the same day with the settings and pins of 0.1.6. Clicking into
   bold words, ticking a box, a picture, a link to a web page, replacing a word, and new folders and notes worked.
   Not tried on a real screen yet.
-- Blood 0.0.28 hasn't been tried on Windows yet. It changed how far the wheel scrolls, so repeat the tests, the
-  build and checks 10, 29, 38, 52, 87 and 128 with it. A touchpad should scroll smoothly, too.
+- With Blood 0.0.28, which changed how far the wheel scrolls, the tests, the build, checks 10, 29, 52 and 87 and the
+  wheel in checks 38 and 128 worked in that VM on 31 December 2026. A notch scrolls 100 points, and quarter
+  notches, as a touchpad might send, add up to the same. So did a quick look at copy, cut and paste, ticking a box,
+  moving a note with its picture, find, the settings and both themes. Not tried on a real screen or with a real
+  touchpad yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules

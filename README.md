@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/bloodnote.png" width="900" alt="BloodNote with a bread recipe open and the list of notes beside it. The list is a tree: a pinned note on top, then folders, one of them with another folder in it, then the other notes. The recipe has headings, a picture of a loaf, to-dos with boxes to tick, a link, code, and bold, italic and struck out words, all without Markdown marks. Only the words with the cursor in them show the stars around them. The left half shows the dark theme, the right half the light one. Two small buttons, Aa and a question mark, sit in the bottom right corner.">
+  <img src="assets/readme/bloodnote.png" width="900" alt="BloodNote with a bread recipe open and the list of notes beside it. The list is a tree: a pinned note on top, then folders, one of them with another folder in it, then the other notes. The recipe has headings, a photo of two sourdough loaves, to-dos with boxes to tick, a link, code, and bold, italic and struck out words, all without Markdown marks. Only the words with the cursor in them show the stars around them. The left half shows the dark theme, the right half the light one. Two small buttons, Aa and a question mark, sit in the bottom right corner.">
 </p>
 
 <table>

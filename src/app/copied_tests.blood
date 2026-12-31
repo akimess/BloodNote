@@ -213,6 +213,22 @@ test "an address that the app copied itself is pasted without looking for a pict
     }
 }
 
+test "a picture that also comes as text is pasted as a picture" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note, Clipboard.Busy(0) } {
+        // `xclip` gives the bytes of a picture to whoever asks for text.
+        let s = album("")?
+        std.sys.Fs.write("/clipboard.png", std.sys.Fs.read("/notes/Trip/img/a.png")?)?
+        std.sys.write_text("/clipboard", "?PNG\r\n\0\0\0\rIHDR")?
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text == "![Pasted image](<Pasted image 19700101000000.png>)"
+        // Text stays text, even an odd one, when there is no picture.
+        std.sys.Fs.remove("/clipboard.png")?
+        s.ed.buf.select(0, s.ed.buf.len())
+        run_clip(mut s, .Paste)
+        assert s.ed.buf.text.ends_with("IHDR") && s.ed.buf.text.starts_with("?PNG")
+    }
+}
+
 test "a picture waits for a busy clipboard, both ways" {
     provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Browser.Note } {
         let s = album("![one](img/a.png)")?

@@ -133,6 +133,8 @@ fn is_web_address(text: str) -> bool { bloodnote.editor.address(std.text.trim(te
 /// Pastes what the clipboard holds, or answers that it is busy.
 fn State.paste(mut s: State) -> bool needs { Clipboard, std.sys.Fs, std.sys.Clock, bloodnote.editor.Metrics } {
     let text = Clipboard.get()
+    // On X11, `xclip` gives the bytes of a picture to whoever asks for text.
+    if text is .Some(raw) && std.text.contains(raw, "\0") && Clipboard.get_image() is .Some(bytes) { s.paste_picture(bytes); return true }
     // On X11, looking for a picture beside what the app copied itself would be asking itself.
     if text is .Some(words) && (!is_web_address(words) || words == s.own_address || s.ed.in_code()) { s.apply_paste_text(words); return true }
     if text is .None {

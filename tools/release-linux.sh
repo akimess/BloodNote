@@ -15,7 +15,7 @@ fi
 name=BloodNote-$version-linux-x64
 wgpu=/usr/local/lib/libwgpu_native.so
 export PATH="$HOME/.blood/bin:$PATH"
-blood=${BLOOD_HOME:-$HOME/.blood}/toolchains/v0.0.28
+blood=${BLOOD_HOME:-$HOME/.blood}/toolchains/v0.0.30
 # Not the usual clang: 23.1.0 to 23.1.6 can build some loops wrongly.
 clang=/usr/lib/llvm22/bin/clang
 

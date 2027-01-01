@@ -92,9 +92,9 @@ winget install LLVM.LLVM --version 21.1.8
 # Microsoft's C++ tools and Windows SDK (several GB)
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 
-# Blood 0.0.28 (no administrator rights needed)
-Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
-powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.28
+# Blood 0.0.30 (no administrator rights needed)
+Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-blood.ps1" -Version 0.0.30
 ```
 
 If another version of Clang is already installed, try it first and note the version. Run `doctor`
@@ -150,7 +150,7 @@ Ask the user to try anything you can't drive yourself, and mark those results as
 | 6 | Press Ctrl+Z until nothing changes, then Ctrl+Y | The original text comes back exactly, then the edits return |
 | 7 | Click, double-click a word, drag over several lines | The cursor lands where clicked, the word is selected, the lines are selected |
 | 8 | Copy, cut and paste, also to and from Notepad | Text is unchanged, including `café 日本 👋`. Copied line breaks are CRLF on the clipboard |
-| 9 | Look at `日本 👋` in BloodNote | Real characters. They show as empty boxes on Linux |
+| 9 | Look at `日本 👋` in BloodNote | Real characters. `日本` shows as empty boxes on Linux |
 | 10 | Scroll with the wheel, both ways | Moves every notch |
 | 11 | Resize the window, narrow and wide | Text wraps again, and the column stays centred |
 | 12 | If a Chinese, Japanese or Korean keyboard is set up, type with it | Finished words are inserted. The unfinished text is not shown yet; that's known |

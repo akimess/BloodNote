@@ -125,11 +125,11 @@ replace the folder. Your notes and settings are kept elsewhere.
 
    Clang 21.1.8 is the version Blood's interface library has been reported to work with on Windows.
 
-2. Install Blood 0.0.28. Its installer needs no administrator rights:
+2. Install Blood 0.0.30. Its installer needs no administrator rights:
 
    ```powershell
-   Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.ps1 -OutFile install-blood.ps1
-   powershell -ExecutionPolicy Bypass -File install-blood.ps1 -Version 0.0.28
+   Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.ps1 -OutFile install-blood.ps1
+   powershell -ExecutionPolicy Bypass -File install-blood.ps1 -Version 0.0.30
    ```
 
 3. In a new PowerShell window, get the code, build it and add it to your Start menu:
@@ -172,7 +172,7 @@ It installs for you alone, in `~/.local`, so you can delete the unpacked folder 
 same with the new version. `BloodNote/install.sh remove` takes the app away and leaves your notes and settings.
 To try it without installing, run `BloodNote/bloodnote`.
 
-**Or build it yourself** on Arch Linux or Omarchy. Install [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28), then:
+**Or build it yourself** on Arch Linux or Omarchy. Install [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30), then:
 
 ```sh
 git clone https://github.com/akimess/BloodNote.git
@@ -258,8 +258,8 @@ Tables aren't drawn yet and show as you wrote them. Only links to web pages, mai
 - **Light on your computer:** it uses next to no processor time while you think, and about 100 MB of memory.
 - **Tested on** Omarchy and Windows 11. The Linux download was also tried on bare copies of Ubuntu 24.04,
   Debian 13, Fedora 43 and Arch Linux. Windows 10 should work, but nobody has tried it yet.
-- **On Linux**, Japanese and Chinese characters and emoji show as empty boxes for now. The file keeps them
-  as they are.
+- **On Linux**, Japanese, Chinese and Korean characters show as empty boxes for now. The file keeps them as
+  they are.
 - **Notes over 8 MB** aren't opened, and are left as they are. Pasting stops at **4 MB** per note.
 
 ## Made with

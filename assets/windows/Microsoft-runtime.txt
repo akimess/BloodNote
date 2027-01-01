@@ -1,0 +1,13 @@
+vcruntime140.dll
+
+This file is part of the Microsoft Visual C++ Runtime, version 14.44.35211.0.
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+BloodNote needs it to start, and a new Windows doesn't have it. It comes
+unmodified from Microsoft's own package:
+https://aka.ms/vs/17/release/vc_redist.x64.exe
+
+It is not covered by BloodNote's MIT License. Microsoft's license terms for
+Visual Studio apply to it. It is listed there as a file that may be
+distributed with a program:
+https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution

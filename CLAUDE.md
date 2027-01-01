@@ -50,7 +50,7 @@ real notes.
 | `src/views/theme.blood` | Colours |
 | `src/views/titlebar.blood` | The title bar's colours on Windows 11 |
 | `*_tests.blood` | Tests, beside the code they cover |
-| `assets/` | The bundled fonts, the app icon and the README's pictures |
+| `assets/` | The bundled fonts, the app icon, the README's pictures, and what goes into the Linux and Windows downloads |
 | `tools/` | Setup, build, install and release scripts |
 | `reports/` | The latest test report from Windows. It describes the user's PC, so it is never committed |
 
@@ -83,7 +83,9 @@ Blood warns about it. The Linux scripts use Clang 22 by themselves.
 
 `tools/install-linux.sh` and `tools\windows.ps1 install` put the app into the user's home folder and
 menu, so run them only if the user agrees. `tools/release-linux.sh VERSION` makes the Linux download in
-`build/`, with `tools/install-linux.sh` inside it as `install.sh`. Blood gets missing packages by itself.
+`build/`, with `tools/install-linux.sh` inside it as `install.sh`. `tools/release-windows.sh VERSION FOLDER`, also on
+Linux, makes the two Windows downloads from an app that was built on Windows: the zip, and the installer from
+`tools/installer.nsi`. Blood gets missing packages by itself.
 
 `blood lint` also reports on Blood's own packages. Only lines about `bloodnote` or files in this
 repository matter.

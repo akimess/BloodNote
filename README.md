@@ -109,12 +109,15 @@ Notes/
 
 You need 64-bit Windows 10 or 11 and a processor with AVX2 (roughly 2013 or newer).
 
-**Download it:** get the `.zip` from the [latest release](https://github.com/akimess/BloodNote/releases/latest),
-unpack the whole folder where you want to keep it, and open `BloodNote.exe`. To update, close BloodNote and
-replace the folder. Your notes and settings are kept elsewhere.
+**Install it:** get the file that ends in `setup.exe` from the
+[latest release](https://github.com/akimess/BloodNote/releases/latest) and open it. It puts BloodNote in your
+Start menu, for you alone and without an administrator. To update, do the same with the new version. To take
+BloodNote away, use **Installed apps** in the Windows settings. Your notes and settings stay either way.
 
-- Windows may warn you the first time, because the app isn't signed. Choose **More info**, then **Run anyway**.
-- Keep the other files in the folder beside `BloodNote.exe`. It needs them to start.
+**Or without installing:** get the `.zip`, unpack the whole folder where you want to keep it, and open
+`BloodNote.exe`. It needs the other files beside it to start. To update, close BloodNote and replace the folder.
+
+Windows may warn you about either one, because they aren't signed. Choose **More info**, then **Run anyway**.
 
 **Or build it yourself**, which also adds it to your Start menu:
 

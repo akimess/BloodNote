@@ -96,6 +96,9 @@ function Remove-App {
     $link = Get-StartMenuEntry
     if (Test-Path -LiteralPath $Installed) { Remove-Item -LiteralPath $Installed -Recurse -Force }
     if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force }
+    # The installer puts the app in the same folder, and into the list of apps in the Windows settings.
+    $listed = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BloodNote'
+    if (Test-Path -LiteralPath $listed) { Remove-Item -LiteralPath $listed -Recurse }
     Write-Output 'BloodNote is removed. Your notes and settings are still there.'
 }
 

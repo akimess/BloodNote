@@ -58,6 +58,12 @@ What is known so far:
 - The finished 0.1.8 download opened in that VM on the same day with the settings and pins of 0.1.7. Ticking a box,
   copying a picture from one note into another, pasting a screenshot, and starting it again worked. Not tried on a
   real screen yet.
+- With Blood 0.0.30, the tests, the build and checks 149, 150, 154 and 159 to 166 worked in that VM on 1 January
+  2027, and so did changing the name of a note that another one links to, moving it, and opening it from there. For
+  check 165 `Uninstall.exe` was used, not the Windows settings. Not tried there: checks 155 and 158, renaming a
+  folder in check 157, the installer at another scaling than 150%, and the warning about an unknown app, which comes
+  up for files from the internet. The wheel wasn't tried again, as Blood hasn't changed it since 0.0.28. Not tried
+  on a real screen yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules
@@ -423,6 +429,21 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 156 | Change the first line of a note that two others link to, and wait for it to be saved | "… is now …. Links in 2 other notes were changed to match". Ctrl+click on the links still opens it, and their words are the same |
 | 157 | Move that note with Ctrl+Shift+M, then rename the folder | The links follow both times |
 | 158 | Mark one of the two notes read-only, and change the name again | "Not changed:" and its name. The file stays as it was |
+
+Then the installer. `tools/release-windows.sh` makes it on Linux, from `build\BloodNote.exe` and
+`build\vcruntime140.dll`. Start it with the same stand-in folders as for check 66. The entry in the list of
+installed apps is real even so, so finish with check 165:
+
+| # | Do this | Expect |
+|---|---|---|
+| 159 | Open the installer, and look at each page, also on a screen with another scaling | Sharp text and picture, no administrator prompt, and nothing to decide but **Install** |
+| 160 | Choose **Finish** with "Open BloodNote" ticked | BloodNote opens in front of the other windows |
+| 161 | Look at the Start menu folder, and at **Installed apps** in the Windows settings | One BloodNote in each, with the icon. The second shows the version and the size |
+| 162 | Run the installer of a newer version while BloodNote is open, and choose **Retry** before and after closing it | "BloodNote is open" until it is closed. Then it updates, and the notes and settings are the same |
+| 163 | Run it with `/S` while BloodNote is open, and then again when it is closed | Exit code 2 and no change. Then exit code 0, and the new version is there |
+| 164 | Put a file of your own into the program folder, and install over a copy from `tools\windows.ps1 install` | The update works, and your file is still there |
+| 165 | Uninstall from the Windows settings, or with `Uninstall.exe` in the program folder | The program, the Start menu entry and the one in the list are gone. The notes, the settings and your file are there |
+| 166 | Install again, and run `tools\windows.ps1 remove` | The entry in the list goes away too |
 
 Then measure, with the app open and untouched:
 

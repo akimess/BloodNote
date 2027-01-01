@@ -60,10 +60,11 @@ What is known so far:
   real screen yet.
 - With Blood 0.0.30, the tests, the build and checks 149, 150, 154 and 159 to 166 worked in that VM on 1 January
   2027, and so did changing the name of a note that another one links to, moving it, and opening it from there. For
-  check 165 `Uninstall.exe` was used, not the Windows settings. Not tried there: checks 155 and 158, renaming a
-  folder in check 157, the installer at another scaling than 150%, and the warning about an unknown app, which comes
-  up for files from the internet. The wheel wasn't tried again, as Blood hasn't changed it since 0.0.28. Not tried
-  on a real screen yet.
+  check 165 `Uninstall.exe` was used, not the Windows settings. Not tried there: check 155, the installer at another
+  scaling than 150%, and the warning about an unknown app, which comes up for files from the internet. The wheel
+  wasn't tried again, as Blood hasn't changed it since 0.0.28. Not tried on a real screen yet.
+- The finished 0.1.9 installer and zip opened in that VM on the same day with the settings, the theme and the pins of
+  0.1.8, and checks 157 and 158 worked with them. Not tried on a real screen yet.
 - Also not tried: Windows 10, other graphics cards, and Chinese, Japanese or Korean input.
 
 ## Ground rules

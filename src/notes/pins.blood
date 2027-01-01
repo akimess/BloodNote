@@ -18,7 +18,7 @@ pub fn State.held(s: State) -> u64 {
 }
 
 /// Pins the open note, or lets it go.
-pub fn State.flip_pin(mut s: State) needs { std.sys.Fs } {
+pub fn State.flip_pin(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     if s.note.name == "" {
         if std.text.trim(s.ed.buf.text) == "" {
             s.mention("Nothing to pin yet")

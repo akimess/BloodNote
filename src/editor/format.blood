@@ -378,16 +378,35 @@ pub fn Editor.put_link(mut e: Editor, f: Fix) needs { Metrics } {
 }
 
 /// Where the addresses of all links and pictures are in the text, in order.
-pub fn Editor.addresses(e: Editor) -> Vec<(u64, u64)> {
+pub fn Editor.addresses(e: Editor) -> Vec<(u64, u64)> { addresses_in(e.buf.text) }
+
+/// The same for a text that isn't on the page.
+pub fn addresses_in(text: str) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
+    let block = Block {}
     let start: u64 = 0
-    for p in e.lay.paras {
-        if !(p.kind is .Code | .Fence | .Rule) {
-            for l in read_inline(e.buf.text[start..start + p.len], p.prefix).links { if l.to_end > l.to { out.push((start + l.to, start + l.to_end)) } }
+    for line in text.split("\n") {
+        let (kind, mark, next) = read_line(line, block)
+        block = next
+        if !(kind is .Code | .Fence | .Rule) {
+            for l in read_inline(line, mark).links { if l.to_end > l.to { out.push((start + l.to, start + l.to_end)) } }
         }
-        start += p.len + 1
+        start += line.len() + 1
     }
     out.sort_by { a, b => a.0.cmp(b.0) }
+    out
+}
+
+/// `text` after `fixes`, which stand in order.
+pub fn fixed(text: str, fixes: Vec<Fix>) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    for f in fixes {
+        out.push(text[at..f.at])
+        out.push(f.with)
+        at = f.at + f.out
+    }
+    out.push(text[at..text.len()])
     out
 }
 
@@ -409,4 +428,32 @@ pub fn Editor.replace_all(mut e: Editor, at: Vec<(u64, u64)>, with: str) -> u64 
     let count = fixes.len()
     e.make(fixes, end, end)
     count
+}
+
+/// Where the `[[` right before the cursor starts, if that can become a link: not in code, and not as
+/// part of a picture or behind a backslash.
+pub fn Editor.link_start(e: Editor) -> Option<u64> {
+    let caret = e.buf.sel.caret
+    if !e.buf.sel.is_empty() || caret < 2 { return .None }
+    let at = caret - 2
+    let s = e.lay.locate(caret)
+    let p = e.lay.paras[s.para]
+    if at < s.at || p.kind is .Code | .Fence | .Rule || e.buf.text[at..caret] != "[[" { return .None }
+    if at > s.at && (e.buf.text.byte(at - 1) == '!' || e.buf.text.byte(at - 1) == '\\') { return .None }
+    for l in spans(e.buf.text[s.at..s.at + p.len], p.prefix) { if l.style & CODE != 0 && l.start <= at - s.at && at - s.at < l.end { return .None } }
+    .Some(at)
+}
+
+/// What stands between the `[[` at `at` and the cursor. Nothing if they are no longer on one line.
+pub fn Editor.link_words(e: Editor, at: u64) -> Option<str> {
+    let caret = e.buf.sel.caret
+    if !e.buf.sel.is_empty() || caret < at + 2 || e.buf.text[at..at + 2] != "[[" { return .None }
+    let words: str = e.buf.text[at + 2..caret].clone()
+    if std.text.contains(words, "\n") { .None } else { .Some(words) }
+}
+
+/// Puts `with` in place of everything from `at` to the cursor, as one step, and goes on behind it.
+pub fn Editor.finish(mut e: Editor, at: u64, with: str) needs { Metrics } {
+    let end = at + with.len()
+    e.make([Fix { at, out: e.buf.sel.caret - at, with: with.clone() }], end, end)
 }

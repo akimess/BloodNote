@@ -50,7 +50,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         let ctrl = ui.Mods { cmd: true }
         let alt = ui.Mods { opt: true }
         v.key(.Char { ch: '\\' }, ctrl, .ToggleList)
-        v.key(.Escape, ui.Mods {}, if s.naming { .EndFolder } else if s.looking { .EndLookup } else { .HideList })
+        v.key(.Escape, ui.Mods {}, if s.links_at() is .Some(_) { .EndLink } else if s.naming { .EndFolder } else if s.looking { .EndLookup } else { .HideList })
         v.key(.Char { ch: 'd' }, ctrl, .Delete)
         // With Shift, some systems send the capital letter.
         let back = ui.Mods { cmd: true, shift: true }
@@ -80,6 +80,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.listing { draw_list(s, t, mut v) }
         if s.looking { draw_lookup(s, t, mut v) }
         if s.notice != "" { draw_notice(s, t, mut v) }
+        draw_links(s, t, mut v)
         if s.pane is .None { draw_buttons(s, t, mut v) }
         if s.finding { draw_search(s, t, mut v) }
         if s.moving { draw_move(s, t, mut v) }
@@ -227,7 +228,7 @@ fn draw_search(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                     }
                     for i in first..end { draw_hit(s.find.hits[i], words_of(s.find.field.value), i, i == s.find.pick, w, t, mut v) }
                 }
-                draw_thumb(n, s.hits_seen(), s.find.top, w, t, mut v)
+                draw_thumb(n, s.hits_seen(), s.find.top, FIELD_H + 6.0, w, t, mut v)
             }
             v.on_input { move e =>
                 if e.kind is .Wheel { dy, .. } { .Send(.ScrollHits(dy)) } else { .Pass }
@@ -237,12 +238,12 @@ fn draw_search(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
 }
 
 /// Shows which `seen` of `n` rows under the field are on screen, unless all of them are.
-fn draw_thumb(n: u64, seen: u64, top: f32, w: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+fn draw_thumb(n: u64, seen: u64, top: f32, from: f32, w: f32, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
     if n <= seen { return }
     let track = seen.to_f32() * HIT_H - 8.0
     let thumb_h = track * seen.to_f32() / n.to_f32()
     if thumb_h < 20.0 { thumb_h = 20.0 }
-    let thumb_y = FIELD_H + 10.0 + (track - thumb_h) * top / ((n - seen).to_f32() * HIT_H)
+    let thumb_y = from + 4.0 + (track - thumb_h) * top / ((n - seen).to_f32() * HIT_H)
     block("scroll", w - 5.0, std.f32.round(thumb_y), 2.0, std.f32.round(thumb_h), ui.Style { bg: .Some(t.edge), radius: 1.0 }, mut v)
 }
 
@@ -307,12 +308,51 @@ fn draw_move(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
                         }
                     }
                 }
-                draw_thumb(n, s.hits_seen(), s.move_top, w, t, mut v)
+                draw_thumb(n, s.hits_seen(), s.move_top, FIELD_H + 6.0, w, t, mut v)
             }
             v.on_input { move e =>
                 if e.kind is .Wheel { dy, .. } { .Send(.ScrollMoves(dy)) } else { .Pass }
             }
         }
+    }
+}
+
+/// The notes to link to, beside the `[[` that is being written.
+fn draw_links(s: State, t: bloodnote.theme.Theme, mut v: ui.View<Msg>) {
+    let .Some((left, top, seen)) = s.links_at() else { return }
+    let w = s.links_w()
+    let n = s.link.names.len()
+    let first = s.first_link()
+    v.row("links", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }) { mut v =>
+        let look = ui.Style { bg: .Some(t.panel), border: .Some(t.edge), border_w: 1.0, radius: 10.0, clip_children: true }
+        v.stack("frame", ui.Box { w: .Fixed(w), h: .Fixed(links_h(seen)), style: v.style(look) }) { mut v =>
+            v.col("rows", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.rect("gap", ui.Box { w: .Fill, h: .Fixed(LINKS_PAD) })
+                for i in first..first + seen {
+                    if i >= n { break }
+                    let picked = i == s.link.pick
+                    v.stack_ix(i, ui.Box { w: .Fixed(w), h: .Fixed(HIT_H) }) { mut v =>
+                        v.on_click(.PickLink(i))
+                        if picked {
+                            block("pick-bg", 0.0, 0.0, w, HIT_H, ui.Style { bg: .Some(t.code) }, mut v)
+                            block("here", 6.0, 11.0, 2.0, 16.0, ui.Style { bg: .Some(t.accent), radius: 1.0 }, mut v)
+                        }
+                        let font = app_font(15.0)
+                        let small = app_font(13.0)
+                        let folder = bloodnote.library.folder_of(s.link.names[i])
+                        let (title, title_w) = fit_measured(bloodnote.library.label_of(s.link.names[i]), if folder == "" { w - 40.0 } else { w * 0.6 }, font, mut v)
+                        line_of("title", title, 20.0, title_w + 24.0, HIT_H, ui.Style { font, color: .Some(if picked { t.text } else { t.dim }), hover_color: .Some(t.text), inherit_hover: true }, mut v)
+                        if folder != "" {
+                            let x = 20.0 + title_w + 10.0
+                            let (place, place_w) = fit_measured(folder, w - 20.0 - x, small, mut v)
+                            line_of_dy("folder", place, x, place_w + 24.0, HIT_H, 1.0, ui.Style { font: small, color: .Some(t.dim) }, mut v)
+                        }
+                    }
+                }
+            }
+            draw_thumb(n, seen, s.link.top, 0.0, w, t, mut v)
+        }
+        v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(.ScrollLinks(dy)) } else { .Pass } }
     }
 }
 

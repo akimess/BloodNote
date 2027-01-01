@@ -1,0 +1,312 @@
+/// Links between notes: what they mean, changing them when a note or a folder gets another name, so that
+/// they still lead where they did, and the list of notes that comes up after `[[`.
+namespace bloodnote
+
+const LINKS_W: f32 = 340.0
+/// Notes on show in the list before it scrolls, in a window tall enough for them.
+const LINKS_SEEN: u64 = 6
+/// Between the list and the line it belongs to, and the edge of the window.
+const LINKS_GAP: f32 = 6.0
+/// Above the first note and below the last.
+const LINKS_PAD: f32 = 5.0
+
+/// An address in two parts: the file, and a `#heading` after a note's file, which stays as it is.
+fn parted(address: str) -> (str, str) {
+    for i in 3..address.len() {
+        if address.byte(i) == '#' && std.text.lower(address[i - 3..i]) == ".md" {
+            return (address[0..i].clone(), address[i..address.len()].clone())
+        }
+    }
+    (address.clone(), "")
+}
+
+/// The names in the notes folder that an address in a note in `folder` can mean, the best first: seen
+/// from that folder, or else from the notes folder, which is how some programs write it. None of them
+/// has to be there, and nothing leads out of the notes folder or into a hidden one.
+fn meant(folder: str, address: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(file) = local_file(parted(address).0) else { return out }
+    if is_slash(file.byte(0)) { return out }
+    if name_from(folder, file) is .Some(name) { out.push(name) }
+    if folder != "" && name_from("", file) is .Some(name) && !out.contains(name) { out.push(name) }
+    out
+}
+
+fn name_from(folder: str, file: str) -> Option<str> {
+    let parts: Vec<str> = []
+    if folder != "" { for part in folder.split("/") { parts.push(part.clone()) } }
+    for part in std.text.replace(file, "\\", "/").split("/") {
+        if part == "" || part == "." { continue }
+        if part == ".." {
+            if parts.len() == 0 { return .None }
+            parts.truncate(parts.len() - 1)
+            continue
+        }
+        if part.starts_with(".") { return .None }
+        parts.push(part.clone())
+    }
+    if parts.len() == 0 { .None } else { .Some(std.text.join(parts, "/")) }
+}
+
+/// The address of `name` for a note in `folder`.
+fn way_to(folder: str, name: str) -> str { std.path.relative_in(.Posix, "/${folder}", "/${name}") }
+
+/// The note or folder `was` in the notes folder `dir` has the name `now`.
+struct Renamed { dir: str, was: str, now: str }
+
+/// The name that `name` has after that, or nothing if it has nothing to do with it. Outside Linux,
+/// capitals make no difference to where a link leads.
+fn Renamed.of(r: Renamed, name: str) -> Option<str> { swapped(name, r.was, r.now) }
+
+fn swapped(name: str, was: str, now: str) -> Option<str> {
+    // The notes folder itself never gets another name.
+    if was == "" { return .None }
+    let at: u64 = 0
+    for _ in was.split("/") {
+        if at > 0 { at += 1 }
+        while at < name.len() && name.byte(at) != '/' { at += 1 }
+        if at > name.len() { return .None }
+    }
+    let head: str = name[0..at].clone()
+    let same = head == was || (!(std.os.target() is .Linux) && std.text.lower(head) == std.text.lower(was))
+    if same { .Some("${now}${name[at..name.len()]}") } else { .None }
+}
+
+/// The changes that make the links in `text` lead where they did before. It is in a note that is in
+/// `folder` now, and was in `from`.
+fn Renamed.strays(r: Renamed, from: str, folder: str, text: str) -> Vec<bloodnote.editor.Fix> needs { std.sys.Fs } {
+    let fixes: Vec<bloodnote.editor.Fix> = []
+    // Only links with words of their own lead to files, and most notes have none.
+    if !std.text.contains(text, "](") { return fixes }
+    for (at, end) in bloodnote.editor.addresses_in(text) {
+        let address: str = text[at..end].clone()
+        let before = meant(from, address)
+        // Most links have nothing to do with it, and for those nobody has to look at the disk.
+        let concerned = from != folder
+        for name in before { if r.of(name) is .Some(_) || swapped(name, r.now, r.was) is .Some(_) { concerned = true } }
+        if !concerned { continue }
+        let led: Option<str> = .None
+        let rooted = false
+        for i in 0..before.len() {
+            let there = r.of(before[i])
+            // What is at the new name now was not there before.
+            if there is .None && swapped(before[i], r.now, r.was) is .Some(_) { continue }
+            let name = there ?? before[i].clone()
+            if is_there(r.dir, name) {
+                led = .Some(name)
+                rooted = name_from(from, unescaped(parted(address).0)) != .Some(before[i].clone())
+                break
+            }
+        }
+        let .Some(to) = led else { continue }
+        if leads_now(r.dir, folder, address) == .Some(to.clone()) { continue }
+        // A link that was written as seen from the notes folder stays one, where that still works.
+        let way = if rooted && leads_now(r.dir, folder, escaped(to)) == .Some(to.clone()) { to.clone() } else { way_to(folder, to) }
+        let with = if at > 0 && text.byte(at - 1) == '<' { pointed(way) } else { escaped(way) }
+        fixes.push(bloodnote.editor.Fix { at, out: end - at, with: "${with}${parted(address).1}" })
+    }
+    fixes
+}
+
+fn is_there(dir: str, name: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(bloodnote.library.path_of(dir, name)) ?? false }
+
+/// The name of the file that an address in a note in `folder` leads to.
+fn leads_now(dir: str, folder: str, address: str) -> Option<str> needs { std.sys.Fs } {
+    for name in meant(folder, address) { if is_there(dir, name) { return .Some(name.clone()) } }
+    .None
+}
+
+/// The note or folder `was` has the name `now`, so links to it change in all notes that the list knows.
+/// Answers what there is to say about that. `open` says whether the open note is among them.
+pub fn State.mend(mut s: State, was: str, now: str, open: bool = true) -> str needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    let r = Renamed { dir: s.note.dir.clone(), was: was.clone(), now: now.clone() }
+    let changed: u64 = 0
+    let stuck: Vec<str> = []
+    if open {
+        let from = swapped(s.note.folder, now, was) ?? s.note.folder.clone()
+        let fixes = r.strays(from, s.note.folder, s.ed.buf.text)
+        if fixes.len() > 0 {
+            s.ed.readdress(fixes)
+            let _ = s.keep(false)
+        }
+    }
+    for name in s.names.clone() {
+        if name == s.note.name { continue }
+        let folder = bloodnote.library.folder_of(name)
+        let from = swapped(folder, now, was) ?? folder.clone()
+        let .Some(note) = bloodnote.library.open(r.dir, name) else { continue }
+        let fixes = r.strays(from, folder, note.saved)
+        if fixes.len() == 0 { continue }
+        let done = if try { note.amend(fixes)? } is .Ok(yes) { yes } else { false }
+        if !done {
+            stuck.push(bloodnote.library.label_of(name))
+            continue
+        }
+        changed += 1
+        // A note that was open earlier still has its undo steps and its place, so it goes along.
+        for i in 0..s.parked.len() {
+            if s.parked[i].note.name == name && bloodnote.editor.fixed(s.parked[i].note.saved, fixes) == note.saved && s.parked[i].ed.buf.text == s.parked[i].note.saved {
+                s.parked[i].ed.readdress(fixes)
+                s.parked[i].note.saved = note.saved.clone()
+            }
+        }
+    }
+    let out: str = if changed == 0 { "" } else { "Links in ${changed} other ${if changed == 1 { "note" } else { "notes" }} were changed to match" }
+    if stuck.len() > 0 {
+        if out != "" { out.push(". ") }
+        out.push("Not changed: ${if stuck.len() > 3 { "${stuck.len()} notes" } else { std.text.join(stuck, ", ") }}")
+    }
+    out
+}
+
+/// The list of notes to link to.
+pub struct Linking {
+    /// Where the `[[` is in the text, and the line it is on in the page.
+    at: u64 = 0
+    x: f32 = 0.0
+    y: f32 = 0.0
+    h: f32 = 0.0
+    /// The cursor and the text's `rev` at the last look.
+    caret: u64 = 0
+    rev: u64 = 0
+    /// All notes but the open one, without their text.
+    docs: Vec<Doc> = []
+    /// The names of those that match what is written after the `[[`, the best first.
+    names: Vec<str> = []
+    pick: u64 = 0
+    top: f32 = 0.0
+}
+
+/// Brings the list in line with the page after a key or a click. `opening` says that a bracket has just
+/// been typed, which is what brings it up.
+pub fn State.link_on(mut s: State, opening: bool) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    if opening && s.ed.link_start() is .Some(at) {
+        if s.stale { s.restock() }
+        let docs: Vec<Doc> = []
+        for name in s.names { if name != s.note.name { docs.push(Doc.new(name, "")) } }
+        s.linking = true
+        s.link = Linking { at, docs }
+        s.seek_link()
+        return
+    }
+    if !s.linking { return }
+    if s.ed.buf.rev != s.link.rev { s.seek_link() }
+    // Whoever moves the cursor has something else in mind.
+    else if s.ed.buf.sel.caret != s.link.caret || !s.ed.buf.sel.is_empty() { s.end_link() }
+}
+
+/// Looks for the notes that match what is written after the `[[` now.
+fn State.seek_link(mut s: State) needs { bloodnote.editor.Metrics } {
+    let .Some(words) = s.ed.link_words(s.link.at) else { s.end_link(); return }
+    if words.ends_with("]]") {
+        // Written out in full, as other programs want it.
+        if s.note_called(words[0..words.len() - 2]) is .Some(name) { s.link_up(name) } else { s.end_link() }
+        return
+    }
+    let query = words_of(words[0..if words.ends_with("]") { words.len() - 1 } else { words.len() }])
+    let ranked: Vec<(u64, u64)> = []
+    for i in 0..s.link.docs.len() { if s.link.docs[i].score(query) is .Some(n) { ranked.push((n, i)) } }
+    ranked.sort_by({ a, b => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } })
+    s.link.names = []
+    for (_, i) in ranked { if s.link.names.len() < HITS { s.link.names.push(s.link.docs[i].name.clone()) } }
+    s.link.pick = 0
+    s.link.top = 0.0
+    s.link.rev = s.ed.buf.rev
+    s.link.caret = s.ed.buf.sel.caret
+    let here = s.ed.lay.caret(s.ed.buf.text, s.link.at)
+    s.link.x = here.x
+    s.link.y = here.y
+    s.link.h = here.h
+}
+
+/// The note with this name, with or without its folders. Of several, the one in the open note's folder
+/// comes first. Capitals make no difference.
+fn State.note_called(s: State, called: str) -> Option<str> {
+    let low = std.text.lower(std.text.trim(called))
+    for beside in [true, false] {
+        for d in s.link.docs {
+            if beside && bloodnote.library.folder_of(d.name) != s.note.folder { continue }
+            if d.title_low == low || (!beside && std.text.lower(d.name) == "${low}.md") { return .Some(d.name.clone()) }
+        }
+    }
+    .None
+}
+
+/// Writes the link to `name` in place of the `[[` and what comes after it.
+fn State.link_up(mut s: State, name: str) needs { bloodnote.editor.Metrics } {
+    let link = link_to(bloodnote.library.label_of(name), way_to(s.note.folder, name))
+    let at = s.link.at
+    s.end_link()
+    s.ed.finish(at, link)
+}
+
+/// Links to note `i` of the list.
+pub fn State.pick_link(mut s: State, i: u64) needs { bloodnote.editor.Metrics } {
+    if !s.linking || i >= s.link.names.len() { return }
+    let name = s.link.names[i].clone()
+    s.link_up(name)
+}
+
+pub fn State.end_link(mut s: State) {
+    s.linking = false
+    s.link = Linking {}
+}
+
+/// Where the list is in the window, and how many notes it shows: below the line it belongs to, or above
+/// it if there is more room. Nothing while it is not on screen.
+pub fn State.links_at(s: State) -> Option<(f32, f32, u64)> {
+    let n = s.link.names.len()
+    let y = s.ed.top() + s.link.y
+    if !s.linking || n == 0 || y + s.link.h <= 0.0 || y >= s.win_h { return .None }
+    let most = if n < LINKS_SEEN { n } else { LINKS_SEEN }
+    let below = rows_in(s.win_h - y - s.link.h)
+    let above = rows_in(y)
+    let down = below >= most || below >= above
+    let fit = if down { below } else { above }
+    let seen = if fit == 0 { 1 } else if fit < most { fit } else { most }
+    let x = s.page_left() + s.ed.left() + s.link.x
+    let edge = s.win_w - s.links_w() - LINKS_GAP
+    .Some((std.f32.round(if x < edge { x } else { edge }), std.f32.round(if down { y + s.link.h + LINKS_GAP } else { y - LINKS_GAP - links_h(seen) }), seen))
+}
+
+/// The notes that fit into `room` points of height, with the gaps around the list.
+fn rows_in(room: f32) -> u64 {
+    let free = room - LINKS_GAP * 2.0 - LINKS_PAD * 2.0
+    if free > 0.0 { (free / HIT_H).to_u64() } else { 0 }
+}
+
+pub fn links_h(seen: u64) -> f32 { seen.to_f32() * HIT_H + LINKS_PAD * 2.0 }
+
+pub fn State.links_w(s: State) -> f32 { if s.win_w < LINKS_W + LINKS_GAP * 2.0 { s.win_w - LINKS_GAP * 2.0 } else { LINKS_W } }
+
+/// The first note of the list on screen.
+pub fn State.first_link(s: State) -> u64 { (s.link.top / HIT_H + 0.5).to_u64() }
+
+/// Takes the keys that belong to the list while it is on screen. All others go to the page.
+pub fn State.link_key(mut s: State, ev: ui.InputEvent) -> bool needs { bloodnote.editor.Metrics } {
+    let .Some((_, _, seen)) = s.links_at() else { return false }
+    if ev.mods.cmd || ev.mods.ctrl || ev.mods.opt || ev.mods.shift { return false }
+    let n = s.link.names.len()
+    let pick = s.link.pick
+    if ev.kind is .Key { key, .. } {
+        match key {
+            .Up => if pick > 0 { s.link.pick = pick - 1 }
+            .Down => if pick + 1 < n { s.link.pick = pick + 1 }
+            .Enter | .Tab => { s.pick_link(pick); return true }
+            _ => return false
+        }
+        s.link.top = showing(s.link.pick, s.link.top, n, seen)
+        return true
+    }
+    false
+}
+
+/// Scrolls the list with the wheel. The choice goes along at the edges, so Enter never links to a note
+/// that is out of view.
+pub fn State.roll_links(mut s: State, by: f32) {
+    let .Some((_, _, seen)) = s.links_at() else { return }
+    s.link.top = kept_in(s.link.top + by, s.link.names.len(), seen)
+    let first = s.first_link()
+    if s.link.pick < first { s.link.pick = first }
+    if s.link.pick > first + seen - 1 { s.link.pick = first + seen - 1 }
+}

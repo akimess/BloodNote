@@ -226,7 +226,7 @@ fn stamp(path: str) -> Option<(i64, u64)> needs { std.sys.Fs } {
     if st.modified.ns == 0 { .None } else { .Some((st.modified.ns, st.len)) }
 }
 
-pub fn State.start_search(mut s: State) needs { std.sys.Fs } {
+pub fn State.start_search(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     s.close_overlays()
     // The page is written first, so it can be found by what it says now. If that fails it stays
     // on the page with its warning, and is searched as it is there.

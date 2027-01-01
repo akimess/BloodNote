@@ -64,3 +64,19 @@ test "Windows gets addresses the way it reads them" {
         assert WinShell.open(0, utf16_z("open"), utf16_z("C:\\bloodnote no such file.txt"), 0, 0, 1) == 2
     }
 }
+
+test "a link to a heading in a note opens the note" {
+    assert parted("Rome.md#Hotels") == ("Rome.md", "#Hotels") && parted("C#.MD#a.md#b") == ("C#.MD", "#a.md#b")
+    for plain in ["Rome.md", "a#b.png", "#top", ".md", "#"] { assert parted(plain) == (plain.clone(), "") }
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed, Browser.Note } {
+        std.sys.Fs.make_dir_all(NOTES)?
+        std.sys.write_text("/notes/A.md", "A")?
+        std.sys.write_text("/notes/C#.md", "C")?
+        let s = blank()
+        s.open_note("A.md")
+        s.follow("C#.md#Loops")
+        assert s.note.name == "C#.md"
+        s.follow("A.md#")
+        assert s.note.name == "A.md"
+    }
+}

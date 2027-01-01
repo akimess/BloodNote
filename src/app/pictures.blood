@@ -110,13 +110,22 @@ fn escaped(path: str) -> str {
 }
 
 /// How a picture beside the note is written in it.
-fn picture_link(says: str, file: str) -> str {
+fn picture_link(says: str, file: str) -> str { "!${link_to(says, file)}" }
+
+/// A link with the words `says` to `file`, seen from the note's folder.
+fn link_to(says: str, file: str) -> str {
     let text = std.text.replace(says, "\\", "\\\\")
     for sign in ["[", "]", "*", "`", "<"] { text = std.text.replace(text, sign, "\\${sign}") }
-    let to = escaped(file)
-    // Points keep a name with spaces easy to read, if there is nothing else in it to look out for.
-    if to != file && to == std.text.replace(file, " ", "%20") { to = "<${file}>" }
-    "![${text}](${to})"
+    let to = pointed(file)
+    if to != escaped(file) { to = "<${to}>" }
+    "[${text}](${to})"
+}
+
+/// The address that means `path` between points. Those keep a name with spaces easy to read, if there is
+/// nothing else in it to look out for.
+fn pointed(path: str) -> str {
+    let to = escaped(path)
+    if to == std.text.replace(path, " ", "%20") { path.clone() } else { to }
 }
 
 fn hex(c: u8) -> Option<u8> {

@@ -1,0 +1,140 @@
+namespace bloodnote
+
+/// Writes these notes, each with its text, and answers a page that has read the folder.
+priv fn bookcase(notes: Vec<(str, str)>) -> State needs { std.sys.Fs, bloodnote.editor.Metrics } fails { std.sys.IoError } {
+    for (name, text) in notes {
+        std.sys.Fs.make_dir_all(bloodnote.library.path_of(NOTES, bloodnote.library.folder_of(name)))?
+        std.sys.write_text(bloodnote.library.path_of(NOTES, name), text)?
+    }
+    let s = blank()
+    s.restock()
+    s
+}
+
+/// Gives the open note another first line, and goes on to the next one, which names the file.
+priv fn retitle(mut s: State, title: str) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    let end = line_end(s.ed.buf.text, 0)
+    s.ed.buf.select(0, end)
+    s.ed.type_text(title)
+    let _ = s.keep(true)
+}
+
+/// Gives a folder another name, the way the field in the list does.
+priv fn rename(mut s: State, folder: str, name: str) needs { std.sys.Fs, bloodnote.editor.Metrics } {
+    s.start_rename_folder(folder)
+    s.folder_field.set(name)
+    s.make_folder()
+}
+
+test "links in other notes follow a note to its new name, and nothing else in them changes" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let plan = "Plan\n[a](Rome.md) ![p](Rome.png) Rome.md [b](<Rome.md> \"Rome.md\") `[c](Rome.md)` [d](Oslo.md)\n```\n[e](Rome.md)\n```\n[f](Rome.md#Hotels) [g](./Rome.md) [h](https://a.b/Rome.md)"
+        let s = bookcase([("Rome.md", "Rome\nsun, and [me](Rome.md)"), ("Oslo.md", "Oslo"), ("Plan.md", plan), ("Work/Log.md", "Log\n[a](../Rome.md) [b](Rome.md)"), ("Work/Rome.md", "Rome\nanother one")])?
+        s.open_note("Rome.md")
+        retitle(mut s, "Rome trip")
+        assert s.note.name == "Rome trip.md"
+        assert read("Plan.md") == "Plan\n[a](Rome%20trip.md) ![p](Rome.png) Rome.md [b](<Rome trip.md> \"Rome.md\") `[c](Rome.md)` [d](Oslo.md)\n```\n[e](Rome.md)\n```\n[f](Rome%20trip.md#Hotels) [g](Rome%20trip.md) [h](https://a.b/Rome.md)"
+        // A link that means the note beside it is none of this.
+        assert read("Work/Log.md") == "Log\n[a](../Rome%20trip.md) [b](Rome.md)"
+        // The note itself as well, and it is saved.
+        assert s.ed.buf.text == "Rome trip\nsun, and [me](Rome%20trip.md)" && read("Rome trip.md") == s.ed.buf.text && !s.unsaved()
+        assert s.notice == "Rome is now Rome trip. Links in 2 other notes were changed to match"
+        // And back again.
+        retitle(mut s, "Rome")
+        assert read("Plan.md").contains("[a](Rome.md)") && read("Plan.md").contains("[f](Rome.md#Hotels)") && read("Work/Log.md") == "Log\n[a](../Rome.md) [b](Rome.md)"
+    }
+}
+
+test "links follow a note to another folder" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = bookcase([("Rome.md", "Rome\n[p](Plan.md)"), ("Plan.md", "Plan\n[a](Rome.md)"), ("Work/Log.md", "Log\n[a](../Rome.md) [b](Rome.md)"), ("Travel/Oslo.md", "Oslo\n[a](Rome.md) [b](../Rome.md)")])?
+        s.open_note("Rome.md")
+        s.start_move()
+        s.move_field.set("Travel")
+        s.apply_move(0)
+        assert s.note.name == "Travel/Rome.md" && read("Travel/Rome.md") == "Rome\n[p](Plan.md)"
+        assert read("Plan.md") == "Plan\n[a](Travel/Rome.md)"
+        // Where a link was written as seen from the notes folder, it still is.
+        assert read("Work/Log.md") == "Log\n[a](../Travel/Rome.md) [b](Travel/Rome.md)"
+        // This one leads there without a change, and the other one would not.
+        assert read("Travel/Oslo.md") == "Oslo\n[a](Rome.md) [b](Rome.md)"
+        assert s.notice == "Moved to Travel. Links in 3 other notes were changed to match"
+    }
+}
+
+test "links into a folder with a new name still lead there, also to pictures" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = bookcase([("Plan.md", "Plan\n[a](Travel/Rome.md) ![b](<Travel/my loaf.png>) [c](Travel/plan.pdf) [d](Travel/Gone.md) [e](Travels/Bern.md)"), ("Travel/Rome.md", "Rome\n[a](Oslo.md) [b](../Plan.md) [c](Travel/Oslo.md)"), ("Travel/Oslo.md", "Oslo"), ("Travels/Bern.md", "Bern")])?
+        for file in ["Travel/my loaf.png", "Travel/plan.pdf"] { std.sys.write_text(std.path.join(NOTES, file), "x")? }
+        s.open_note("Plan.md")
+        rename(mut s, "Travel", "Trips")
+        assert s.ed.buf.text == "Plan\n[a](Trips/Rome.md) ![b](<Trips/my loaf.png>) [c](Trips/plan.pdf) [d](Travel/Gone.md) [e](Travels/Bern.md)" && read("Plan.md") == s.ed.buf.text
+        // Within the folder, only what is written as seen from the notes folder needs a change.
+        assert read("Trips/Rome.md") == "Rome\n[a](Oslo.md) [b](../Plan.md) [c](Trips/Oslo.md)"
+        assert s.notice == "Links in 1 other note were changed to match"
+    }
+}
+
+test "a note that takes a name keeps others' links away from itself" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        // Both mean the loose note, one of them because there is none beside it.
+        let s = bookcase([("Rome.md", "Rome"), ("Travel/Oslo.md", "Oslo"), ("Travel/Plan.md", "Plan\n[a](Rome.md) [b](../Rome.md)")])?
+        s.open_note("Travel/Oslo.md")
+        retitle(mut s, "Rome")
+        assert s.note.name == "Travel/Rome.md" && read("Travel/Plan.md") == "Plan\n[a](../Rome.md) [b](../Rome.md)"
+    }
+}
+
+test "only the addresses in a file change, whatever its line endings are, and the list keeps its order" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = bookcase([("Win.md", "\u{feff}Win\r\n[a](Rome.md)\r\nx\r\n"), ("Mixed.md", "Mixed\r\n[a](Rome.md)\nx\ry [b](Rome.md)\r\n"), ("New.md", "New"), ("Rome.md", "Rome")])?
+        for (name, ns) in [("Win.md", -40i64), ("Mixed.md", -30i64), ("New.md", -20i64), ("Rome.md", -10i64)] {
+            std.sys.Fs.set_times(std.path.join(NOTES, name), .Omit, .At(std.time.Timestamp { ns: ns * 1_000_000_000 }))?
+        }
+        s.restock()
+        assert s.names == ["Rome.md", "New.md", "Mixed.md", "Win.md"]
+        let was = std.sys.Fs.stat("/notes/Win.md")?.modified.ns
+        s.open_note("Rome.md")
+        retitle(mut s, "Roma")
+        assert read("Win.md") == "\u{feff}Win\r\n[a](Roma.md)\r\nx\r\n" && read("Mixed.md") == "Mixed\r\n[a](Roma.md)\nx\ry [b](Roma.md)\r\n"
+        assert s.names == ["Roma.md", "New.md", "Mixed.md", "Win.md"]
+        s.restock()
+        assert s.names == ["Roma.md", "New.md", "Mixed.md", "Win.md"]
+        // The time does change a little, or programs that copy notes elsewhere would pass this one over.
+        assert std.sys.Fs.stat("/notes/Win.md")?.modified.ns > was
+    }
+}
+
+test "a note that was open before keeps its undo and its place when a link in it changes" {
+    provide { std.sys.MemFs, bloodnote.editor.Metrics.Fixed } {
+        let s = bookcase([("Plan.md", "Plan\n[a](Rome.md)\nend"), ("Rome.md", "Rome")])?
+        s.open_note("Plan.md")
+        s.ed.go_to(s.ed.buf.len())
+        s.ed.type_text("ing")
+        s.open_note("Rome.md")
+        retitle(mut s, "Rome trip")
+        s.open_note("Plan.md")
+        assert s.ed.buf.text == "Plan\n[a](Rome%20trip.md)\nending" && s.ed.buf.sel.caret == s.ed.buf.len() && !s.unsaved()
+        let _ = s.ed.buf.undo()
+        let _ = s.ed.buf.undo()
+        assert s.ed.buf.text == "Plan\n[a](Rome.md)\nend"
+    }
+}
+
+test "a read-only note keeps its links, and the writer is told" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, bloodnote.editor.Metrics.Fixed } {
+        std.r#test.with_temp_dir("bloodnote") { root =>
+            for (name, text) in [("Rome.md", "Rome"), ("Plan.md", "Plan\n[a](Rome.md)"), ("Log.md", "Log\n[a](Rome.md)")] { std.sys.write_text(std.path.join(root, name), text)? }
+            bloodnote.library.protect(std.path.join(root, "Plan.md"), true)?
+            let s = blank()
+            s.note.dir = root.clone()
+            s.restock()
+            s.open_note("Rome.md")
+            retitle(mut s, "Roma")
+            bloodnote.library.protect(std.path.join(root, "Plan.md"), false)?
+            assert std.sys.Fs.read_text(std.path.join(root, "Plan.md"))? == "Plan\n[a](Rome.md)"
+            assert std.sys.Fs.read_text(std.path.join(root, "Log.md"))? == "Log\n[a](Roma.md)"
+            assert s.notice == "Rome is now Roma. Links in 1 other note were changed to match. Not changed: Plan"
+        }?
+    }
+}

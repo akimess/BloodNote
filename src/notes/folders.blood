@@ -114,11 +114,15 @@ pub fn State.finish_rename_folder(mut s: State) needs { std.sys.Fs, bloodnote.ed
                 }
                 s.doc_cache.clear()
                 s.remember()
-                // The files of the note's pictures have a new path as well.
-                s.see_pictures(true)
             }
             s.restock()
             s.show_folder(now)
+            if now != old {
+                let said = s.mend(old, now)
+                // The files of the note's pictures have a new path as well.
+                s.see_pictures(true)
+                s.mention(said)
+            }
         }
         .Err(e) => s.mention("Can't rename folder: ${if e.kind is .Exists { "the name is taken" } else { e.kind.message() }}")
     }
@@ -177,7 +181,7 @@ fn add_folder_ancestors(folder: str, mut out: Vec<str>) {
 }
 
 /// Opens the quiet Move Note modal (`Ctrl+Shift+M`).
-pub fn State.start_move(mut s: State) needs { std.sys.Fs } {
+pub fn State.start_move(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     if !s.keep(true) { return }
     if s.note.name == "" {
         s.mention("Write something before moving this note")
@@ -306,8 +310,9 @@ pub fn State.apply_move(mut s: State, i: u64) needs { std.sys.Fs, bloodnote.edit
             s.remember()
             s.lead_back(before, led)
             s.see_pictures(true)
+            let said = s.mend(before, now, false)
             let where = if s.note.folder == "" { "Notes" } else { s.note.folder.clone() }
-            s.mention("Moved to ${where}")
+            s.mention("Moved to ${where}${if said == "" { "" } else { ". ${said}" }}")
         }
         .Err(e) => s.mention("Not moved: ${e.kind.message()}")
     }

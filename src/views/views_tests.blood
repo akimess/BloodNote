@@ -590,3 +590,142 @@ test "after a click beside a list that covers the page, typing goes into the not
         assert !app.s.listing && w.focused() == editor_id()
     }
 }
+
+/// The whole app in a window of this height, with these notes and the first of them open.
+priv fn writer(names: Vec<str>, height: f32) -> (ui.Scene<Msg>, Live) needs { ui.WindowHost, Clipboard, Browser, Fonts, Easel, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    for name in names {
+        std.sys.Fs.make_dir_all(bloodnote.library.path_of("/notes", bloodnote.library.folder_of(name)))?
+        std.sys.write_text(bloodnote.library.path_of("/notes", name), bloodnote.library.label_of(name))?
+    }
+    let s = page(0)
+    s.fit(960.0, height)
+    s.restock()
+    s.open_note(names[0])
+    s.ed.go_to(s.ed.buf.len())
+    let app = Live { s: move s }
+    let w = ui.Scene.open<Msg>(1024, 960.0, height)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, { app, mut v => draw(app.s, mut v) })
+    live(mut w, mut app, .Focus { id: editor_id() })
+    (move w, move app)
+}
+
+priv fn type_in(mut w: ui.Scene<Msg>, mut app: Live, text: str) needs { ui.WindowHost, Clipboard, Browser, Fonts, Easel, bloodnote.editor.Metrics, std.sys.Fs, std.sys.Clock } {
+    for c in text.chars() {
+        let sign: str = ""
+        sign.push_char(c)
+        live(mut w, mut app, .Commit { text: sign })
+    }
+}
+
+test "two brackets bring up the other notes, and the chosen one becomes a link" {
+    provide { ui.WindowHost, std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Clipboard.Busy(0), Browser.Note, Fonts.Here, Easel.Note } {
+        let (w, app) = writer(["Work/Log.md", "Work/Plan (old).md", "Oslo trip.md", "Travel/Oslo.md", "Bern.md"], 680.0)?
+        type_in(mut w, mut app, "\nsee [")
+        assert !app.s.linking
+        type_in(mut w, mut app, "[")
+        assert app.s.linking && app.s.link.names.len() == 4 && app.s.links_at() is .Some(_)
+        type_in(mut w, mut app, "oslo")
+        assert app.s.link.names == ["Travel/Oslo.md", "Oslo trip.md"] || app.s.link.names == ["Oslo trip.md", "Travel/Oslo.md"]
+        let second = app.s.link.names[1].clone()
+        live(mut w, mut app, press(.Down, false, false))
+        live(mut w, mut app, press(.Down, false, false))
+        assert app.s.link.pick == 1
+        live(mut w, mut app, press(.Enter, false, false))
+        let first = if second == "Oslo trip.md" { "[Oslo trip](<../Oslo trip.md>)" } else { "[Oslo](../Travel/Oslo.md)" }
+        assert app.s.ed.buf.text == "Log\nsee ${first}" && !app.s.linking && app.s.ed.buf.sel.caret == app.s.ed.buf.len()
+        // Writing goes on right behind it, and one step takes it back to what was typed.
+        live(mut w, mut app, press(.Char { ch: 'z' }, true, false))
+        assert app.s.ed.buf.text == "Log\nsee [[oslo" && !app.s.linking
+        // A click does the same, and the page keeps the keyboard.
+        type_in(mut w, mut app, "\n[[plan")
+        let .Some((x, y, _)) = app.s.links_at() else { assert false; return }
+        live(mut w, mut app, .Down { x: x + 60.0, y: y + LINKS_PAD + HIT_H * 0.5 })
+        live(mut w, mut app, .Up { x: x + 60.0, y: y + LINKS_PAD + HIT_H * 0.5 })
+        assert app.s.ed.buf.text.ends_with("\n[Plan (old)](<Plan%20%28old%29.md>)") || app.s.ed.buf.text.ends_with("\n[Plan (old)](Plan%20%28old%29.md)")
+        assert w.focused() == editor_id()
+        // It opens like any other link.
+        app.s.follow("Plan%20%28old%29.md")
+        assert app.s.note.name == "Work/Plan (old).md"
+    }
+}
+
+test "the list of notes goes away by itself when something else is meant" {
+    provide { ui.WindowHost, std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Clipboard.Busy(0), Browser.Note, Fonts.Here, Easel.Note } {
+        let (w, app) = writer(["Log.md", "Oslo.md", "Bern.md"], 680.0)?
+        type_in(mut w, mut app, "\n[[")
+        live(mut w, mut app, press(.Escape, false, false))
+        assert !app.s.linking && app.s.ed.buf.text == "Log\n[["
+        live(mut w, mut app, press(.Enter, false, false))
+        assert app.s.ed.buf.text == "Log\n[[\n"
+        // With no note that matches, the keys do what they always do. Going back brings the list back.
+        type_in(mut w, mut app, "[[xy")
+        assert app.s.linking && app.s.links_at() is .None
+        for _ in 0..2u64 { live(mut w, mut app, press(.Backspace, false, false)) }
+        assert app.s.links_at() is .Some(_)
+        live(mut w, mut app, press(.Left, false, false))
+        assert !app.s.linking
+        live(mut w, mut app, press(.End, false, false))
+        for other in [press(.Char { ch: 'p' }, true, false), press(.Char { ch: 'f' }, true, false), press(.F { n: 1 }, false, false)] {
+            type_in(mut w, mut app, "[[")
+            assert app.s.linking
+            live(mut w, mut app, other)
+            assert !app.s.linking
+            live(mut w, mut app, press(.Escape, false, false))
+            live(mut w, mut app, .Focus { id: editor_id() })
+        }
+        // A click elsewhere on the page.
+        type_in(mut w, mut app, "[[")
+        live(mut w, mut app, .Down { x: 500.0, y: 500.0 })
+        live(mut w, mut app, .Up { x: 500.0, y: 500.0 })
+        assert !app.s.linking
+        // In code, after a picture's mark and behind a backslash, brackets are only brackets.
+        for text in ["\n`a[[` ", "\n![[", "\n\\[[", "\n```\n[["] {
+            type_in(mut w, mut app, text)
+            assert !app.s.linking || text.starts_with("\n`a")
+        }
+    }
+}
+
+test "a link written out the way other programs want it becomes one that works" {
+    provide { ui.WindowHost, std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Clipboard.Busy(0), Browser.Note, Fonts.Here, Easel.Note } {
+        let (w, app) = writer(["Work/Log.md", "Oslo.md", "Work/Oslo.md", "Travel/Bern.md"], 680.0)?
+        type_in(mut w, mut app, "\n[[oslo]] [[Travel/Bern]] [[Bern]] [[Nowhere]] [[a]")
+        assert app.s.ed.buf.text == "Log\n[Oslo](Oslo.md) [Bern](../Travel/Bern.md) [Bern](../Travel/Bern.md) [[Nowhere]] [[a]"
+    }
+}
+
+test "the list of notes stays in the window, and Enter takes one that shows" {
+    provide { ui.WindowHost, std.sys.MemFs, bloodnote.editor.Metrics.Fixed, std.sys.Clock.Test, Clipboard.Busy(0), Browser.Note, Fonts.Here, Easel.Note } {
+        let names: Vec<str> = ["Log.md"]
+        for i in 10..40u64 { names.push("N${i}.md") }
+        let (w, app) = writer(names, 680.0)?
+        type_in(mut w, mut app, "\n[[")
+        let .Some((x, y, seen)) = app.s.links_at() else { assert false; return }
+        assert seen == LINKS_SEEN && app.s.link.names.len() == 30
+        live(mut w, mut app, .Wheel { x: x + 30.0, y: y + 50.0, dy: HIT_H * 4.0 })
+        assert app.s.first_link() == 4 && app.s.link.pick == 4 && app.s.ed.scroll == 0.0
+        for i in 5..30u64 {
+            live(mut w, mut app, press(.Down, false, false))
+            assert app.s.link.pick == i && i >= app.s.first_link() && i < app.s.first_link() + seen
+        }
+        let last = app.s.link.names[29].clone()
+        live(mut w, mut app, press(.Tab, false, false))
+        assert app.s.ed.buf.text == "Log\n[${bloodnote.library.label_of(last)}](${last})"
+        // Wherever the line is, all of the list fits. Near the bottom it is above the line.
+        for height in [320.0f32, 400.0, 680.0] {
+            let above = false
+            for _ in 0..40u64 {
+                type_in(mut w, mut app, "\n[[")
+                app.s.fit(960.0, height)
+                let .Some((x, y, seen)) = app.s.links_at() else { assert false; return }
+                assert seen >= 2 && y >= 0.0 && y + links_h(seen) <= height && x >= 0.0 && x + app.s.links_w() <= 960.0
+                let line = app.s.ed.top() + app.s.link.y
+                assert y >= line + app.s.link.h || y + links_h(seen) <= line
+                if y < line { above = true }
+                app.s.end_link()
+            }
+            assert above
+        }
+    }
+}

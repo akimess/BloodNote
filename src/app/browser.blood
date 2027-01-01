@@ -57,31 +57,11 @@ pub layer Browser.System: Browser needs { std.sys.Process, WinShell } {
     }
 }
 
-/// Resolves a relative `.md` link inside the notes folder, preventing path traversal outside `dir`.
+/// The note that a link in a note in `folder` leads to, if it is there.
 fn local_note(dir: str, folder: str, raw: str) -> Option<str> needs { std.sys.Fs } {
-    let clean = unescaped(raw)
-    let low = std.text.lower(clean)
-    if !low.ends_with(".md") || std.text.contains(clean, "://") || low.starts_with("file:") || low.starts_with("data:") { return .None }
-    if clean.len() == 0 || is_slash(clean.byte(0)) { return .None }
-    if std.os.target() is .Windows && !is_plain_windows(clean) { return .None }
-    // Try relative to the current note's folder first, then relative to the notes root.
-    for base in [folder.clone(), ""] {
-        let parts: Vec<str> = []
-        if base != "" { for p in base.split("/") { parts.push(p.clone()) } }
-        let escaped = for seg in std.text.replace(clean, "\\", "/").split("/") {
-            if seg == "" || seg == "." { continue }
-            if seg == ".." {
-                if parts.len() == 0 { break true }
-                parts.truncate(parts.len() - 1)
-                continue
-            }
-            if seg.starts_with(".") { break true }
-            parts.push(seg.clone())
-        } else { false }
-        if escaped || parts.len() == 0 { continue }
-        let name = std.text.join(parts, "/")
-        let path = bloodnote.library.path_of(dir, name)
-        if try { std.sys.Fs.stat(path)? } is .Ok(st) && st.kind is .File { return .Some(name) }
+    for name in meant(folder, raw) {
+        if !std.text.lower(name).ends_with(".md") { continue }
+        if try { std.sys.Fs.stat(bloodnote.library.path_of(dir, name))? } is .Ok(st) && st.kind is .File { return .Some(name.clone()) }
     }
     .None
 }
@@ -101,7 +81,7 @@ fn State.follow(mut s: State, link: str) needs { Browser, std.sys.Fs, bloodnote.
 }
 
 /// Copies the open note's path to the clipboard and opens its folder in the file manager.
-pub fn State.reveal_note(mut s: State) needs { Browser, Clipboard, std.sys.Fs } {
+pub fn State.reveal_note(mut s: State) needs { Browser, Clipboard, std.sys.Fs, bloodnote.editor.Metrics } {
     if s.note.name == "" && !s.keep(true) { return }
     let path = if s.note.name == "" { s.note.dir.clone() } else { bloodnote.library.path_of(s.note.dir, s.note.name) }
     let copied = Clipboard.put(path)

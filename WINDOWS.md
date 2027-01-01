@@ -418,6 +418,11 @@ Some **bold**, *italic*, ***both***, ~~gone~~ and `code`, with a [link](https://
 | 151 | Copy a photo of 12 megapixels or more from a note | "Picture copied" after two or three seconds at most |
 | 152 | Copy a picture from a shared folder, such as `\\host.lan\Data`, and paste it | "Not pasted", and nothing is copied |
 | 153 | Keep the clipboard open for 2 s, as in check 71, and press Ctrl+C on a picture, then do it again with Ctrl+V | "Not copied", and "Not pasted: the clipboard was busy" |
+| 154 | Type `[[` and a part of another note's name, and press Enter. Type `[[Rome]]` in full, with a note called Rome | A list under the cursor, shorter with each letter. Both become links, like `[Rome](Rome.md)` |
+| 155 | Type `[[`, use ↓, the wheel and the mouse in the list, then press Escape | The marked row moves and a click chooses. Escape only closes the list, and the text stays |
+| 156 | Change the first line of a note that two others link to, and wait for it to be saved | "… is now …. Links in 2 other notes were changed to match". Ctrl+click on the links still opens it, and their words are the same |
+| 157 | Move that note with Ctrl+Shift+M, then rename the folder | The links follow both times |
+| 158 | Mark one of the two notes read-only, and change the name again | "Not changed:" and its name. The file stays as it was |
 
 Then measure, with the app open and untouched:
 

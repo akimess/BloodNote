@@ -76,10 +76,13 @@ Notes/
 
 - **Names:** a note's file is renamed when its first line changes. Files you named yourself keep their
   names.
+- **Links between notes:** when a note or a folder gets another name or place inside BloodNote, links to it in
+  your other notes are changed to match. Only the address changes, never your words, and a line at the bottom
+  says in how many notes. A read-only note keeps its links, and that line names it.
 - **New notes and folders:** the buttons above the list find a note, start a new one, and make a folder.
   Point at a folder for the same inside it: its page button starts a note there, and its folder button makes
   a folder in that folder, as deep as you like. `Travel/Italy` as a name makes both at once.
-- **Changing folders:** pointing at a folder also shows a pencil to rename it, and a bin if it is empty. Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> to move the open note to another folder (or create one on the fly). Its pictures stay where they are, and its links to them and to other notes are changed to match. Hidden folders, links to
+- **Changing folders:** pointing at a folder also shows a pencil to rename it, and a bin if it is empty. Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> to move the open note to another folder (or create one on the fly). Its pictures stay where they are, and its links to them still work. Hidden folders, links to
   folders, and folders that only hold other files, such as pictures, are left out.
 - **Trash:** <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> brings back what you deleted since starting the
   app. For older notes, move the file out of `.trash` yourself. It has the same folders as your notes.
@@ -222,6 +225,7 @@ blood build -o build/bloodnote
 | <kbd>Ctrl</kbd> <kbd>E</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>`</kbd> | Inline code, and back |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>X</kbd> | Strikethrough, and back |
 | <kbd>Ctrl</kbd> <kbd>Enter</kbd> | Make a to-do, or tick it. A click on its box does too |
+| <kbd>[</kbd> <kbd>[</kbd> | Link to another note. Type a part of its name and press <kbd>Enter</kbd> |
 | <kbd>Ctrl</kbd> and a click | Open a web/mail link, or a relative `.md` note in your `Notes` folder |
 | <kbd>Tab</kbd> &nbsp; <kbd>Shift</kbd> <kbd>Tab</kbd> | Indent or outdent list items (single line or selection) |
 | <kbd>Ctrl</kbd> <kbd>C</kbd> &nbsp; <kbd>Ctrl</kbd> <kbd>V</kbd> | Copy or paste, also pictures |
@@ -231,6 +235,8 @@ blood build -o build/bloodnote
 | <kbd>Ctrl</kbd> <kbd>Q</kbd> | Quit |
 
 Undo, redo, copy, cut, paste and select all are where you expect them. <kbd>Enter</kbd> carries a list or a to-do on, and ends it from an empty line. Paste a web address over selected words to turn them into a link.
+
+To link to another note, type `[[`. A list of your notes comes up, and the more you type, the shorter it gets. The one you choose becomes an ordinary Markdown link, which other programs understand too. Writing `[[Rome]]` in full does the same.
 
 Pictures can be copied and pasted too. Paste a screenshot, a picture from a web page, or picture files from your file manager, and each one is saved beside the note and shows on the page. The path of a picture file works as well. To copy a picture out of a note, click it and press <kbd>Ctrl</kbd> <kbd>C</kbd>. On Linux, this takes `wl-clipboard` (Wayland) or `xclip` (X11).
 
@@ -244,7 +250,7 @@ You see bold words, not the stars around them. Put the cursor on a word and its 
 | `**bold**` &nbsp; `*italic*` &nbsp; `~~gone~~` | **Bold**, *italic* and ~~struck out~~ text |
 | `- [ ] milk` &nbsp; `- [x] eggs` | To-dos, open and done |
 | `- one` &nbsp; `1. one` &nbsp; `> said` | Lists and quotes |
-| `[a page](https://example.com)` | Links. Plain web addresses work too |
+| `[a page](https://example.com)` &nbsp; `[Rome](Travel/Rome.md)` | Links, also to other notes. Plain web addresses work too |
 | `![the harbour](harbour.jpg)` | A picture. Click it to see how it is written |
 | `` `code` `` | Code in a line. Three backticks above and below make a block |
 | `---` | A line across the page |

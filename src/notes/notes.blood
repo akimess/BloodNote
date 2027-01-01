@@ -324,6 +324,7 @@ fn State.turn_to(mut s: State, move note: bloodnote.library.Note, move ed: blood
     s.looked = s.kept
     // The matches that the bar has found are places in the note before.
     if s.looking { s.end_lookup() }
+    s.end_link()
     s.relist()
     s.arrange()
     // Room for the pictures comes first, so whoever goes on to a place in the note finds it.

@@ -9,7 +9,7 @@ propose another language or toolkit.
 ## State
 
 Writing works (Markdown styling with to-do boxes and links, its marks hidden except where the cursor is, selection, clipboard, undo, two themes),
-and so do saving to plain `.md` files in the user's `Notes` folder and the folders in it, the list of notes
+and so do saving to plain `.md` files in the user's `Notes` folder and the folders in it, links between notes that follow a new name or place, a list of notes to link to after `[[`, the list of notes
 at the side, a tree with buttons for new notes and folders, also inside other folders, pictures from this computer that can be pasted and copied, quick search, finding and replacing words in the open note (Ctrl+F, Ctrl+H), moving notes and renaming folders, pinned notes, a word count, deleting to a `.trash` folder, and two panels: the keys (F1) and the settings (Ctrl+,). The app
 opens the note that was open last, or else the one changed last, and remembers the settings, the window size, the list with its open folders, and the pins. Tables aren't drawn.
 
@@ -34,6 +34,7 @@ real notes.
 | `src/notes/notes.blood` | The list of notes and folders, and moving between notes |
 | `src/notes/folders.blood` | Making folders, also in other folders, renaming and removing them, starting notes in them, and moving notes |
 | `src/notes/search.blood` | Quick search: matching, ranking and opening |
+| `src/notes/links.blood` | Links between notes: what they mean, changing them when a name changes, and the list after `[[` |
 | `src/notes/pins.blood` | Pinned notes: their order, and keeping up with new names |
 | `src/notes/trash.blood` | Deleting notes and bringing them back |
 | `src/editor/buffer.blood` | Text, selection, undo |
@@ -61,6 +62,10 @@ A note's name is its path inside the notes folder, with `/` on every system: `Tr
 
 Whatever moves the cursor or the selection must call `Editor.uncover` after it, so that the right marks show.
 While the mouse button is down that waits, or the text would move under the pointer.
+
+Whatever gives a note or a folder another name must call `State.mend` after it, so that links in other notes
+follow. It changes files that nobody has open, so it only writes with `Note.amend`, which refuses if the file
+isn't what was just read.
 
 The app makes no network requests, and pictures must not change that. On Windows even a path such as
 `//server/a.png` contacts another computer, so `picture_file` refuses those.

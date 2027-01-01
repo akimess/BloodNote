@@ -66,6 +66,10 @@ pub enum Msg {
     /// Open the picked match.
     OpenPick
     OpenHit(u64)
+    /// The list of notes after `[[`: link to this one, scroll it, or put it away.
+    PickLink(u64)
+    ScrollLinks(f32)
+    EndLink
     /// Find words in the open note, or find & replace, or put that away.
     Lookup
     Replace
@@ -179,6 +183,9 @@ pub struct State {
     finding: bool = false
     find: Search = Search {}
     doc_cache: Vec<CachedDoc> = []
+    /// The list of notes to link to is up, or waits for words that match one.
+    linking: bool = false
+    link: Linking = Linking {}
     /// The bar for finding/replacing words in the open note, focus state, and last search term.
     looking: bool = false
     replacing: bool = false
@@ -258,7 +265,7 @@ fn State.mention(mut s: State, text: str) { if !s.alarm { s.tell(text, false) } 
 
 /// Saves the note if it needs it. `leaving` means the writer is done with it for now, so its file
 /// can take its final name. Answers whether the text is safe.
-pub fn State.keep(mut s: State, leaving: bool) -> bool needs { std.sys.Fs } {
+pub fn State.keep(mut s: State, leaving: bool) -> bool needs { std.sys.Fs, bloodnote.editor.Metrics } {
     let settled = leaving || past_first_line(s.ed.buf.text, s.ed.buf.sel.caret)
     s.waited = 0
     let before = s.note.name.clone()
@@ -272,7 +279,8 @@ pub fn State.keep(mut s: State, leaving: bool) -> bool needs { std.sys.Fs } {
             s.kept = s.ed.buf.rev
             s.refused = .None
             // When another program changed the file, the new name is that of a new one.
-            if s.note.name != before && !(how is .Apart(_)) { s.repin(before, s.note.name) }
+            let renamed = before != "" && s.note.name != before && !(how is .Apart(_))
+            if renamed { s.repin(before, s.note.name) }
             // Writing a note moves it to the top of the list, below the pinned ones, which stay in place.
             let top = s.held()
             let first = s.pins.contains(s.note.name) || (top < s.names.len() && s.names[top] == s.note.name)
@@ -284,6 +292,11 @@ pub fn State.keep(mut s: State, leaving: bool) -> bool needs { std.sys.Fs } {
             }
             if how is .Apart(name) { s.tell("Changed elsewhere too. Yours is now ${name}", false) }
             else if s.alarm { s.tell("", false) }
+            if renamed {
+                let now = s.note.name.clone()
+                let said = s.mend(before, now)
+                if said != "" { s.mention("${bloodnote.library.label_of(before)} is now ${bloodnote.library.label_of(now)}. ${said}") }
+            }
             true
         }
         .Err(e) => {
@@ -300,7 +313,7 @@ fn State.warn(mut s: State, why: str) {
 }
 
 /// Saves once typing pauses, or after a few seconds without a pause.
-pub fn State.tick(mut s: State) needs { std.sys.Fs } {
+pub fn State.tick(mut s: State) needs { std.sys.Fs, bloodnote.editor.Metrics } {
     if !s.unsaved() { return }
     s.waited += 1
     let paused = s.ed.buf.rev == s.looked && !s.alarm
@@ -389,7 +402,7 @@ const WARNED_MS: u64 = 1200
 const APART_MS: u64 = 600
 
 /// Whether the app may close at `now`: the note is safe, or the writer has been warned and asks again.
-pub fn State.may_quit(mut s: State, now: u64) -> bool needs { std.sys.Fs } {
+pub fn State.may_quit(mut s: State, now: u64) -> bool needs { std.sys.Fs, bloodnote.editor.Metrics } {
     let warned = s.refused is .Some(rev) && rev == s.ed.buf.rev
     let meant = warned && now >= s.warned_at && now - s.warned_at >= WARNED_MS && now >= s.asked_at && now - s.asked_at >= APART_MS
     if s.keep(true) || meant {
@@ -424,6 +437,8 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
         s.end_lookup()
         cmds.focus(editor_id())
     }
+    // The notes to link to belong to what is being typed, and make way for everything else.
+    if s.linking && !(msg is .Editor(_) | .PickLink(_) | .ScrollLinks(_) | .Tick | .ShowPicture | .RetryClip(_) | .Hush(_)) { s.end_link() }
     // A folder's name that is still being written is dropped for anything else but a look around.
     let naming = s.naming
     if s.naming && (msg is .New | .NewBeside | .NewIn(_) | .DropFolder(_) | .MoveNote | .Open(_) | .Step { .. } | .Delete | .Undelete | .Find | .Lookup | .Replace | .Show(_)) { s.end_folder() }
@@ -432,13 +447,16 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             cmds.focus(editor_id())
             if s.shared { s.mention("Another BloodNote window has this folder open") }
         }
-        .Editor(ev) => {
+        .Editor(ev) => if !s.link_key(ev) {
             // A click on the page puts away a list that covers it.
             if ev.kind is .Down { .. } && s.listing && s.covers() { s.show_list(false) }
             if ev.kind is .Down { .. } && s.looking { s.lookup_focused = false; s.lookup_on_replace = false; cmds.focus(editor_id()) }
             if ev.kind is .Down { .. } && s.naming { s.end_folder() }
+            if ev.kind is .Down { .. } { s.end_link() }
+            let opening = ev.kind is .Text { text } && text.ends_with("[")
             let want = s.ed.input(ev)
             s.carry_out_async(want, mut cmds)
+            s.link_on(opening)
             if s.looking { s.look_on() }
         }
         .Window { w, h, scale, focused } => {
@@ -557,6 +575,12 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { ui.Wi
             s.open_hit(i)
             cmds.focus(editor_id())
         }
+        .PickLink(i) => {
+            s.pick_link(i)
+            cmds.focus(editor_id())
+        }
+        .ScrollLinks(by) => s.roll_links(by)
+        .EndLink => s.end_link()
         .Lookup => {
             s.start_lookup()
             s.replacing = false
